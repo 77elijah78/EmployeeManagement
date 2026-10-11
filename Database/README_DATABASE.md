@@ -1,0 +1,107 @@
+# Database Setup Guide — Client/Server Architecture
+
+```
+┌──────────────────┐          Network          ┌──────────────────────┐
+│  WinForms App    │ ◄──── TCP 1433 ────────► │  SQL Server          │
+│  (Client PC 1)   │                           │  (Server Machine)    │
+├──────────────────┤                           │                      │
+│  WinForms App    │ ◄──── TCP 1433 ────────► │  EmployeeManagement  │
+│  (Client PC 2)   │                           │  DB                  │
+├──────────────────┤                           │                      │
+│  WinForms App    │ ◄──── TCP 1433 ────────► │                      │
+│  (Client PC 3)   │                           └──────────────────────┘
+└──────────────────┘
+```
+
+## Step 1: Install SQL Server on the Server
+
+Download and install one of these on the **server machine**:
+- [SQL Server 2022 Express](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) (free)
+- [SQL Server 2022 Developer](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) (free for dev)
+
+During setup, enable:
+- ✅ **SQL Server Authentication** (Mixed Mode)
+- ✅ Set a **sa** password
+
+## Step 2: Configure SQL Server for Network Access
+
+1. Open **SQL Server Configuration Manager**
+2. Go to **SQL Server Network Configuration → Protocols**
+3. Enable **TCP/IP**
+4. Double-click TCP/IP → **IP Addresses** tab → scroll to **IPAll**
+5. Set **TCP Port** = `1433`
+6. **Restart** the SQL Server service
+
+## Step 3: Open Firewall Port
+
+On the **server machine**, open port 1433:
+
+```powershell
+# Run in PowerShell as Administrator
+New-NetFirewallRule -DisplayName "SQL Server" -Direction Inbound -Protocol TCP -LocalPort 1433 -Action Allow
+```
+
+## Step 4: Run the SQL Scripts
+
+Open **SSMS** on the server and run the scripts **in order**:
+
+```
+01_CreateDatabase.sql      → Creates the database
+02_CreateTables.sql        → Creates all tables
+03_CreateIndexes.sql       → Creates search indexes
+04_SeedAdmin.sql           → Creates the admin user
+05_SeedDepartments.sql     → Seeds default departments
+06_CreateAppLogin.sql      → Creates a SQL login for the app (CHANGE THE PASSWORD!)
+```
+
+## Step 5: Configure the App
+
+On each **client PC**, open `Data/DatabaseHelper.cs` and set:
+
+```csharp
+private const string ServerConnectionString =
+    "Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourStrongPassword@2026;TrustServerCertificate=True;";
+```
+
+Replace `192.168.1.100` with your server's IP address.
+
+Then in `Services/AppSettings.cs`:
+
+```csharp
+public static bool UseMockData { get; set; } = false;
+```
+
+## Step 6: Test the Connection
+
+Run the app → Sign in with `admin` / `Admin@123`
+
+If it connects, you're done. All clients will share the same database.
+
+## Connection String Examples
+
+```
+-- Same machine (localhost)
+Server=localhost;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+
+-- Named instance on same machine
+Server=.\SQLEXPRESS;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+
+-- Remote server by IP
+Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+
+-- Remote server by hostname
+Server=db-server.company.local;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+
+-- Windows Authentication (same domain)
+Server=192.168.1.100;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;
+```
+
+## Troubleshooting
+
+| Problem | Solution |
+|---------|----------|
+| Can't connect | Check firewall port 1433 is open |
+| Login failed | Check username/password in connection string matches 06_CreateAppLogin.sql |
+| TCP/IP error | Enable TCP/IP in SQL Server Configuration Manager, restart service |
+| Named instance | Use `Server=IP\INSTANCENAME` (e.g., `192.168.1.100\SQLEXPRESS`) |
+| Timeout | Check the server IP is reachable: `ping 192.168.1.100` |

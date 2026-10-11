@@ -1,0 +1,22 @@
+# Build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.bak
+*.log
+
+# Database
+*.mdf
+*.ldf
+*.db
+*.sqlite
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+
+# Environment
+.env

@@ -1,0 +1,122 @@
+using Dapper;
+using EmployeeManagement.Data;
+using EmployeeManagement.Models;
+
+namespace EmployeeManagement.Services;
+
+/// <summary>
+/// Time recording service — 2 categories only: Remote & InCompany.
+/// Measured in DAYS (1 = full day, 0.5 = half day).
+/// </summary>
+public static class TimeRecordService
+{
+    public static List<TimeRecord> GetByEmployee(int empId)
+        => AppSettings.UseMockData ? MockByEmp(empId) : SqlByEmp(empId);
+
+    public static List<TimeRecord> GetByDepartment(string dept, DateTime? from = null, DateTime? to = null)
+        => AppSettings.UseMockData ? MockByDept(dept, from, to) : SqlByDept(dept, from, to);
+
+    public static List<TimeRecord> GetByDateRange(DateTime from, DateTime to)
+        => AppSettings.UseMockData ? MockByRange(from, to) : SqlByRange(from, to);
+
+    public static List<TimeRecord> GetAll(DateTime? from = null, DateTime? to = null)
+        => AppSettings.UseMockData ? MockAll(from, to) : SqlAll(from, to);
+
+    /// <summary>Summary: total Remote days and InCompany days.</summary>
+    public static (double remoteDays, double inCompanyDays) GetSummary(int? empId = null, string? dept = null, DateTime? from = null, DateTime? to = null)
+    {
+        var records = AppSettings.UseMockData ? MockDataStore.TimeRecords.AsEnumerable() : SqlAllRaw();
+        if (empId.HasValue) records = records.Where(r => r.EmployeeId == empId.Value);
+        if (!string.IsNullOrEmpty(dept)) records = records.Where(r => r.EmployeeDepartment == dept);
+        if (from.HasValue) records = records.Where(r => r.RecordDate >= from.Value);
+        if (to.HasValue) records = records.Where(r => r.RecordDate <= to.Value);
+
+        var list = records.ToList();
+        return (
+            list.Where(r => r.Category == "Remote").Sum(r => r.Days),
+            list.Where(r => r.Category == "InCompany").Sum(r => r.Days)
+        );
+    }
+
+    public static int Create(TimeRecord rec)
+        => AppSettings.UseMockData ? MockCreate(rec) : SqlCreate(rec);
+
+    public static void Delete(int id)
+    { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
+
+    // ═══════ MOCK ═══════
+    private static List<TimeRecord> MockByEmp(int empId)
+        => MockDataStore.TimeRecords.Where(r => r.EmployeeId == empId).OrderByDescending(r => r.RecordDate).ToList();
+
+    private static List<TimeRecord> MockByDept(string dept, DateTime? from, DateTime? to)
+    {
+        var empIds = MockDataStore.Employees.Where(e => e.Department == dept).Select(e => e.Id).ToHashSet();
+        var q = MockDataStore.TimeRecords.Where(r => empIds.Contains(r.EmployeeId));
+        if (from.HasValue) q = q.Where(r => r.RecordDate >= from.Value);
+        if (to.HasValue) q = q.Where(r => r.RecordDate <= to.Value);
+        return q.OrderByDescending(r => r.RecordDate).ToList();
+    }
+
+    private static List<TimeRecord> MockByRange(DateTime from, DateTime to)
+        => MockDataStore.TimeRecords.Where(r => r.RecordDate >= from && r.RecordDate <= to).OrderByDescending(r => r.RecordDate).ToList();
+
+    private static List<TimeRecord> MockAll(DateTime? from, DateTime? to)
+    {
+        var q = MockDataStore.TimeRecords.AsEnumerable();
+        if (from.HasValue) q = q.Where(r => r.RecordDate >= from.Value);
+        if (to.HasValue) q = q.Where(r => r.RecordDate <= to.Value);
+        return q.OrderByDescending(r => r.RecordDate).ToList();
+    }
+
+    private static int MockCreate(TimeRecord rec)
+    {
+        rec.Id = MockDataStore.NextTimeRecordId();
+        var emp = MockDataStore.Employees.FirstOrDefault(e => e.Id == rec.EmployeeId);
+        if (emp != null) { rec.EmployeeName = emp.FullName; rec.EmployeeDepartment = emp.Department; }
+        MockDataStore.TimeRecords.Insert(0, rec);
+        return rec.Id;
+    }
+
+    private static void MockDelete(int id) => MockDataStore.TimeRecords.RemoveAll(r => r.Id == id);
+
+    // ═══════ SQL ═══════
+    private const string Sel = @"SELECT t.*,(e.FirstName+' '+e.LastName) AS EmployeeName, e.Department AS EmployeeDepartment FROM dbo.TimeLogs t JOIN dbo.Employees e ON e.Id=t.EmployeeId";
+
+    private static List<TimeRecord> SqlByEmp(int empId)
+    { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.EmployeeId=@E ORDER BY t.LogDate DESC", new { E = empId }).AsList(); }
+
+    private static List<TimeRecord> SqlByDept(string dept, DateTime? from, DateTime? to)
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        var sql = $"{Sel} WHERE e.Department=@D";
+        if (from.HasValue) sql += " AND t.LogDate>=@F";
+        if (to.HasValue) sql += " AND t.LogDate<=@T";
+        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", new { D = dept, F = from, T = to }).AsList();
+    }
+
+    private static List<TimeRecord> SqlByRange(DateTime from, DateTime to)
+    { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.LogDate>=@F AND t.LogDate<=@T ORDER BY t.LogDate DESC", new { F = from, T = to }).AsList(); }
+
+    private static List<TimeRecord> SqlAll(DateTime? from, DateTime? to)
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        var sql = Sel + " WHERE 1=1";
+        if (from.HasValue) sql += " AND t.LogDate>=@F";
+        if (to.HasValue) sql += " AND t.LogDate<=@T";
+        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", new { F = from, T = to }).AsList();
+    }
+
+    private static IEnumerable<TimeRecord> SqlAllRaw()
+    { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} ORDER BY t.LogDate DESC").AsList(); }
+
+    private static int SqlCreate(TimeRecord rec)
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        return c.ExecuteScalar<int>(
+            @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
+              VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT SCOPE_IDENTITY();", rec);
+    }
+
+    private static void SqlDelete(int id)
+    { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("DELETE FROM dbo.TimeLogs WHERE Id=@Id", new { Id = id }); }
+}

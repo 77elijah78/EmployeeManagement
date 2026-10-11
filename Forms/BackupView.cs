@@ -1,0 +1,141 @@
+using EmployeeManagement.Helpers;
+using EmployeeManagement.Services;
+
+namespace EmployeeManagement.Forms;
+
+public class BackupView : UserControl
+{
+    private ListBox lstBackups = null!;
+    private Label lblMsg = null!;
+    private TextBox txtFolder = null!;
+
+    public BackupView() { DoubleBuffered = true; BackColor = ThemeManager.BackDark; AutoScroll = true; BuildUI(); FormKit.WatchRight(this, FormKit.PagePad); }
+
+    private void BuildUI()
+    {
+        var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
+        // Capped at the window's own width so a narrow window narrows the card instead of
+        // clipping its left edge.
+        int cardW = FormKit.ContentWidth(this, FormKit.PagePad, 700);
+        int cw = cardW - FormKit.CardPad * 2;
+
+        // ── Backup actions card ──
+        var card = new Panel { Size = new Size(cardW, 10), BackColor = Color.Transparent };
+        FormKit.Right(this, card, FormKit.PagePad, s.Y, cardW);
+        var c = new Stack(card, FormKit.CardPad, 18);
+
+        c.Title(S.Backup);
+        txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400), 400, FormKit.CardPad);
+        txtFolder.Text = BackupService.GetDefaultBackupFolder();
+
+        var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 90, FormKit.ControlH);
+        btnBrowse.Click += (s2, e) =>
+        {
+            using var fbd = new FolderBrowserDialog { InitialDirectory = txtFolder.Text };
+            if (fbd.ShowDialog() == DialogResult.OK) { txtFolder.Text = fbd.SelectedPath; RefreshList(); }
+        };
+
+        var btnOpen = UIFactory.GhostButton(S.OpenFolder, 0, 0, 110, FormKit.ControlH);
+        btnOpen.Click += (s2, e) => { try { System.Diagnostics.Process.Start("explorer.exe", txtFolder.Text); } catch { } };
+
+        var pathRow = new FormKit.Row(card, FormKit.CardPad, c.Y, FormKit.ControlH);
+        pathRow.Add(btnBrowse);
+        pathRow.Add(btnOpen);
+        c.Gap(FormKit.ControlH + FormKit.RowGap);
+
+        var btnBackup = UIFactory.AccentButton(S.BackupNow, 0, 0, 150, FormKit.ControlH);
+        btnBackup.Click += BtnBackup_Click;
+        var btnRestore = UIFactory.DangerButton(S.RestoreBackup, 0, 0, 130, FormKit.ControlH);
+        btnRestore.Click += BtnRestore_Click;
+        var btnClean = UIFactory.GhostButton(S.CleanOldBackups, 0, 0, 200, FormKit.ControlH);
+        btnClean.Click += (s2, e) => { BackupService.CleanOldBackups(txtFolder.Text, 10); RefreshList(); lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = $"{S.CleanOldBackups} ({S.KeepLast} 10)"; };
+
+        var btnRow = new FormKit.Row(card, FormKit.CardPad, c.Y, FormKit.ControlH);
+        btnRow.Add(btnBackup);
+        btnRow.Add(btnRestore);
+        btnRow.Add(btnClean);
+        c.Gap(FormKit.ControlH + FormKit.RowGap);
+
+        lblMsg = new ModernTextLabel
+        {
+            Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
+            MaximumSize = new Size(cw, FormKit.CaptionH * 2 + 4),
+        };
+        FormKit.Right(card, lblMsg, FormKit.CardPad, c.Y);
+        c.Gap(FormKit.SectionGap);
+
+        card.Height = c.Y + FormKit.CardPad;
+        s.Below(card);
+
+        // ── Backup history ──
+        s.Section(S.BackupHistory, cardW);
+        int y = s.Y;
+
+        var listHost = new Panel { Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium };
+        listHost.Paint += (s2, e) =>
+        {
+            using var pen = new Pen(ThemeManager.Border, 1);
+            e.Graphics.DrawRectangle(pen, 0, 0, listHost.Width - 1, listHost.Height - 1);
+        };
+        FormKit.Right(this, listHost, FormKit.PagePad, y, cardW);
+
+        lstBackups = new ListBox
+        {
+            Dock = DockStyle.Fill,
+            RightToLeft = RightToLeft.Yes,
+            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body,
+            // The host panel above already draws the frame; a second border inside it reads as
+            // a double edge, and the stock one is a sunken 3D line in a colour the theme owns.
+            BorderStyle = BorderStyle.None,
+        };
+        listHost.Controls.Add(lstBackups);
+
+        RefreshList();
+    }
+
+    private void RefreshList()
+    {
+        lstBackups.Items.Clear();
+        var files = BackupService.GetBackupFiles(txtFolder.Text);
+        if (files.Length == 0) { lstBackups.Items.Add(S.NoBackupsFound); return; }
+        foreach (var f in files)
+        {
+            var info = new FileInfo(f);
+            lstBackups.Items.Add($"{info.Name}    |    {info.CreationTime:yyyy-MM-dd HH:mm}    |    {info.Length / 1024:N0} KB");
+        }
+    }
+
+    private void BtnBackup_Click(object? sender, EventArgs e)
+    {
+        lblMsg.Text = "";
+        if (AppSettings.UseMockData) { lblMsg.ForeColor = ThemeManager.Warning; lblMsg.Text = S.BackupNotAvailable; return; }
+
+        try
+        {
+            var path = Path.Combine(txtFolder.Text, BackupService.GenerateBackupFileName());
+            BackupService.BackupSqlDatabase(path);
+            lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = $"{S.BackupSuccess}: {Path.GetFileName(path)}";
+            RefreshList();
+        }
+        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = $"{S.Error}: {ex.Message}"; }
+    }
+
+    private void BtnRestore_Click(object? sender, EventArgs e)
+    {
+        lblMsg.Text = "";
+        if (AppSettings.UseMockData) { lblMsg.ForeColor = ThemeManager.Warning; lblMsg.Text = S.BackupNotAvailable; return; }
+
+        using var ofd = new OpenFileDialog { Title = S.RestoreBackup, Filter = "Backup (*.bak)|*.bak", InitialDirectory = txtFolder.Text };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
+
+        if (MessageBox.Show(S.RestoreWarning, S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+
+        try
+        {
+            BackupService.RestoreSqlDatabase(ofd.FileName);
+            lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = S.RestoreSuccess;
+        }
+        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = $"{S.Error}: {ex.Message}"; }
+    }
+}

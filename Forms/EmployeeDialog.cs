@@ -1,0 +1,192 @@
+using EmployeeManagement.Helpers;
+using EmployeeManagement.Models;
+using EmployeeManagement.Services;
+
+namespace EmployeeManagement.Forms;
+
+public class EmployeeDialog : Form
+{
+    private readonly Employee? existing;
+    private TextBox txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
+                    txtPassport = null!, txtAddress = null!, txtPhone = null!,
+                    txtPosition = null!, txtBankAccount = null!, txtCompanyCode = null!;
+    private TextBox dtpHire = null!, dtpBirth = null!, dtpExit = null!; // Shamsi date boxes
+    private ComboBox cmbDept = null!;
+    private CheckBox chkActive = null!, chkHasExit = null!;
+    private Label lblError = null!;
+
+    public EmployeeDialog(Employee? emp)
+    {
+        existing = emp;
+        InitializeComponent();
+        if (existing != null) PopulateFields();
+    }
+
+    private void InitializeComponent()
+    {
+        Text = existing == null ? S.AddEmployee : S.EditEmployee;
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+        BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; AutoScroll = true;
+
+        const int fieldW = 250;
+        var f = new Stack(this, FormKit.CardPad, FormKit.CardPad);
+        var cols = FormKit.Columns(2, fieldW, FormKit.CardPad, FormKit.ColGap);
+        int cw = FormKit.ColumnsWidth(2, fieldW);
+
+        f.Title(existing == null ? S.AddNewEmployee : S.EditEmployee);
+        f.Line(existing != null
+            ? $"{S.EmpNumber}: {existing.EmployeeNumber}  ·  {S.HireDate}: {ShamsiDate.ToShamsi(existing.HireDate)}"
+            : S.EmpNumberAuto,
+            ThemeManager.Small, existing != null ? ThemeManager.Accent : ThemeManager.TextMuted);
+
+        // ── IDENTITY ──
+        f.Section(S.SectionIdentity, cw);
+
+        f.BeginFieldRow();
+        txtFirst = f.RowField(S.FirstName, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0], required: true);
+        txtLast = f.RowField(S.LastName, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[1], required: true);
+        f.EndFieldRow();
+
+        f.BeginFieldRow();
+        txtFather = f.RowField(S.FatherName, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
+        txtNatCode = f.RowField(S.NationalCode, UIFactory.ModernTextBox(0, 0, fieldW, rtl: false), fieldW, cols[1], required: true);
+        f.EndFieldRow();
+        txtNatCode.MaxLength = 10;
+        txtNatCode.PlaceholderText = S.PlaceholderNC;
+
+        f.BeginFieldRow();
+        dtpBirth = f.RowField(S.BirthDate, UIFactory.ShamsiDateBox(0, 0, fieldW, new DateTime(1990, 1, 1)), fieldW, cols[0]);
+        txtPassport = f.RowField(S.Passport, UIFactory.ModernTextBox(0, 0, fieldW, rtl: false), fieldW, cols[1]);
+        f.EndFieldRow();
+        txtPassport.MaxLength = 30;
+
+        // ── CONTACT ──
+        f.Section(S.SectionContact, cw);
+
+        f.BeginFieldRow();
+        txtPhone = f.RowField(S.Phone, UIFactory.ModernTextBox(0, 0, fieldW, rtl: false), fieldW, cols[0]);
+        txtBankAccount = f.RowField(S.BankAccount, UIFactory.ModernTextBox(0, 0, fieldW, rtl: false), fieldW, cols[1]);
+        f.EndFieldRow();
+        txtPhone.MaxLength = 20;
+        txtPhone.PlaceholderText = S.PlaceholderPhone;
+        txtBankAccount.MaxLength = 24;
+        txtBankAccount.PlaceholderText = S.PlaceholderBank;
+
+        txtAddress = f.Field(S.Address, UIFactory.ModernTextBox(0, 0, cw), cw);
+        txtAddress.PlaceholderText = S.PlaceholderAddress;
+
+        // ── EMPLOYMENT ──
+        f.Section(S.SectionEmployment, cw);
+
+        f.BeginFieldRow();
+        cmbDept = f.RowField(S.Department, UIFactory.ModernCombo(0, 0, fieldW), fieldW, cols[0], required: true);
+        txtPosition = f.RowField(S.Position, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[1]);
+        f.EndFieldRow();
+        try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
+        if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
+
+        f.BeginFieldRow();
+        txtCompanyCode = f.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
+        dtpHire = f.RowField(S.HireDate, UIFactory.ShamsiDateBox(0, 0, fieldW), fieldW, cols[1]);
+        f.EndFieldRow();
+
+        chkActive = Check(S.Active, true);
+        chkHasExit = Check($"{S.ExitDate}:", false);
+        chkHasExit.CheckedChanged += (s, e) => dtpExit.Enabled = chkHasExit.Checked;
+
+        dtpExit = UIFactory.ShamsiDateBox(0, 0, 160);
+        dtpExit.Enabled = false;
+
+        var exitRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.InputH);
+        exitRow.Add(chkActive);
+        exitRow.Space(FormKit.ItemGap + 8);
+        exitRow.Add(chkHasExit);
+        exitRow.Space(FormKit.ItemGap);
+        exitRow.Add(dtpExit, 160);
+        f.Gap(FormKit.InputH + FormKit.RowGap);
+
+        lblError = new ModernTextLabel
+        {
+            Font = ThemeManager.Small, ForeColor = ThemeManager.Danger, BackColor = Color.Transparent,
+            MaximumSize = new Size(cw, FormKit.CaptionH * 2 + 4),
+        };
+        FormKit.Right(this, lblError, FormKit.CardPad, f.Y);
+        f.Gap(FormKit.SectionGap);
+
+        var btnSave = UIFactory.AccentButton(existing == null ? S.AddEmployee : S.Save, 0, 0, 180, FormKit.ControlH);
+        btnSave.Click += BtnSave_Click;
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 120, FormKit.ControlH);
+        btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+        var btnRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.ControlH);
+        btnRow.Add(btnSave);
+        btnRow.Add(btnCancel);
+        f.Gap(FormKit.ControlH);
+
+        // Size the dialog to the flow it just built. Doing this after the fact is what left the
+        // dialog over 1000px tall — taller than most screens — with its Save button below the
+        // fold. Capped to the working area so a long form scrolls instead of running off.
+        int clientH = Math.Min(f.Y + FormKit.CardPad, Screen.PrimaryScreen?.WorkingArea.Height - 80 ?? 1000);
+        int clientW = FormKit.ColumnsWidth(2, fieldW) + FormKit.CardPad * 2;
+        ClientSize = new Size(clientW, clientH);
+    }
+
+    private static CheckBox Check(string text, bool value) => new()
+    {
+        Text = text, Checked = value, AutoSize = true, RightToLeft = RightToLeft.Yes,
+        ForeColor = ThemeManager.TextSecondary, Font = ThemeManager.Body, BackColor = Color.Transparent,
+    };
+
+    private void PopulateFields()
+    {
+        if (existing == null) return;
+        txtFirst.Text = existing.FirstName; txtLast.Text = existing.LastName;
+        txtFather.Text = existing.FatherName; txtNatCode.Text = existing.NationalCode;
+        txtPassport.Text = existing.PassportNumber;
+        dtpBirth.Text = ShamsiDate.ToShamsi(existing.BirthDate); dtpBirth.Tag = existing.BirthDate;
+        txtPhone.Text = existing.Phone; txtAddress.Text = existing.Address;
+        txtBankAccount.Text = existing.BankAccount; txtCompanyCode.Text = existing.CompanyCode;
+        txtPosition.Text = existing.Position;
+        dtpHire.Text = ShamsiDate.ToShamsi(existing.HireDate); dtpHire.Tag = existing.HireDate;
+        chkActive.Checked = existing.IsActive;
+        if (existing.ExitDate.HasValue) { chkHasExit.Checked = true; dtpExit.Text = ShamsiDate.ToShamsi(existing.ExitDate.Value); dtpExit.Tag = existing.ExitDate.Value; }
+        for (int i = 0; i < cmbDept.Items.Count; i++)
+            if (cmbDept.Items[i]?.ToString() == existing.Department) { cmbDept.SelectedIndex = i; break; }
+    }
+
+    private void BtnSave_Click(object? sender, EventArgs e)
+    {
+        lblError.Text = "";
+        if (string.IsNullOrWhiteSpace(txtFirst.Text)) { lblError.Text = S.FirstNameRequired; txtFirst.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(txtLast.Text)) { lblError.Text = S.LastNameRequired; txtLast.Focus(); return; }
+        if (cmbDept.SelectedItem == null) { lblError.Text = S.SelectDepartment; return; }
+        var nc = txtNatCode.Text.Trim();
+        if (string.IsNullOrWhiteSpace(nc)) { lblError.Text = S.NCRequired; txtNatCode.Focus(); return; }
+        if (nc.Length != 10 || !nc.All(char.IsDigit)) { lblError.Text = S.NC10Digits; txtNatCode.Focus(); return; }
+        if (existing == null)
+        {
+            // Same rule as the Excel import: a national code already in the system is a
+            // duplicate, whatever the name or phone say.
+            var dup = EmployeeService.FindByNationalCode(nc);
+            if (dup != null) { lblError.Text = $"{S.DuplicateInSystem}: {dup.FullName}"; txtNatCode.Focus(); return; }
+        }
+        var ba = txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", "");
+        if (!string.IsNullOrEmpty(ba) && ba.Length != 24) { lblError.Text = S.BankAccount24; txtBankAccount.Focus(); return; }
+        if (chkHasExit.Checked && UIFactory.GetShamsiDate(dtpExit) < UIFactory.GetShamsiDate(dtpHire)) { lblError.Text = S.ExitAfterHire; return; }
+
+        var emp = existing ?? new Employee();
+        emp.FirstName = txtFirst.Text.Trim(); emp.LastName = txtLast.Text.Trim();
+        emp.FatherName = txtFather.Text.Trim(); emp.NationalCode = nc;
+        emp.PassportNumber = txtPassport.Text.Trim(); emp.BirthDate = UIFactory.GetShamsiDate(dtpBirth);
+        emp.Address = txtAddress.Text.Trim(); emp.Phone = txtPhone.Text.Trim(); emp.Email = "";
+        emp.Department = cmbDept.Text; emp.Position = txtPosition.Text.Trim();
+        emp.BankAccount = txtBankAccount.Text.Trim(); emp.CompanyCode = txtCompanyCode.Text.Trim();
+        emp.HireDate = UIFactory.GetShamsiDate(dtpHire); emp.IsActive = chkActive.Checked;
+        emp.ExitDate = chkHasExit.Checked ? UIFactory.GetShamsiDate(dtpExit) : null;
+        string[] cols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
+        if (existing == null) emp.AvatarColor = cols[Random.Shared.Next(cols.Length)];
+
+        try { if (existing == null) EmployeeService.Create(emp); else EmployeeService.Update(emp); DialogResult = DialogResult.OK; Close(); }
+        catch (Exception ex) { lblError.Text = ex.Message; }
+    }
+}

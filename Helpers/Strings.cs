@@ -1,0 +1,402 @@
+namespace EmployeeManagement.Helpers;
+
+/// <summary>
+/// All UI strings in one place. Change any value here and it updates everywhere.
+/// Currently set to Farsi (Persian). Change to English or any language.
+/// </summary>
+public static class S
+{
+    // ═══════════════════════════════════════════════════════════
+    //  APP / GENERAL
+    // ═══════════════════════════════════════════════════════════
+    public const string AppTitle            = "سیستم مدیریت کارکنان";
+    public const string Login               = "ورود به سیستم";
+    public const string SignIn              = "ورود";
+    public const string SignOut             = "خروج";
+    public const string Username            = "نام کاربری";
+    public const string Password            = "رمز عبور";
+    public const string EnterCredentials    = "نام کاربری و رمز عبور را وارد کنید";
+    public const string InvalidCredentials  = "نام کاربری یا رمز عبور اشتباه است";
+    public const string EnterUsernamePass   = "لطفاً نام کاربری و رمز عبور را وارد کنید";
+    public const string ConnectionError     = "خطای اتصال";
+    public const string AllRightsReserved   = "تمامی حقوق محفوظ است";
+    public const string Version             = "نسخه";
+    public const string Demo                = "نسخه آزمایشی";
+    public const string User                = "کاربر";
+    public const string Error               = "خطا";
+    public const string Success             = "موفق";
+    public const string Confirm             = "تأیید";
+    public const string Cancel              = "انصراف";
+    public const string Save                = "ذخیره";
+    public const string Clear               = "پاک کردن";
+    public const string Delete              = "حذف";
+    public const string Edit                = "ویرایش";
+    public const string Add                 = "افزودن";
+    public const string Export              = "خروجی";
+    public const string Import              = "ورود اطلاعات";
+    public const string Search              = "جستجو";
+    public const string All                 = "همه";
+    public const string Active              = "فعال";
+    public const string Inactive            = "غیرفعال";
+    public const string Yes                 = "بله";
+    public const string No                  = "خیر";
+    public const string NoDataFound         = "داده‌ای یافت نشد";
+    public const string TemplateSaved       = "قالب ذخیره شد!";
+    public const string Exported            = "خروجی ذخیره شد!";
+    public const string ImportComplete      = "ورود اطلاعات انجام شد";
+
+    // ═══════════════════════════════════════════════════════════
+    //  NAVIGATION
+    // ═══════════════════════════════════════════════════════════
+    public const string NavDashboard        = "داشبورد";
+    public const string NavEmployees        = "کارکنان";
+    public const string NavDepartments      = "دپارتمان‌ها";
+    public const string NavCreateOrder      = "ایجاد حکم";
+    public const string NavOrderHistory     = "تاریخچه احکام";
+    public const string NavTimeTracking     = "حضور و غیاب";
+    public const string NavImport           = "ورود اطلاعات";
+    public const string NavSettings         = "تنظیمات";
+    public const string NavMenu             = "منو";
+    public const string NavBackup           = "پشتیبان‌گیری";
+    public const string NavExcelMerge        = "ترکیب اکسل";
+    public const string Fullscreen           = "تمام‌صفحه";
+    public const string ExitFullscreen       = "خروج از تمام‌صفحه";
+    public const string FullscreenHint       = "برای خروج کلید Esc را بزنید";
+
+    // ═══════════════════════════════════════════════════════════
+    //  DASHBOARD
+    // ═══════════════════════════════════════════════════════════
+    public const string GoodMorning         = "صبح بخیر";
+    public const string GoodAfternoon       = "عصر بخیر";
+    public const string GoodEvening         = "شب بخیر";
+    public const string KeyMetrics          = "شاخص‌های کلیدی";
+    public const string TotalEmployees      = "کل کارکنان";
+    public const string ActiveOrders        = "احکام فعال";
+    public const string CompletedOrders     = "تکمیل شده";
+    public const string RemoteDays          = "روزهای دورکاری";
+    public const string InCompanyDays       = "روزهای حضوری";
+    public const string Departments         = "دپارتمان‌ها";
+    public const string PendingInProgress   = "در انتظار / جاری";
+    public const string Fulfilled           = "انجام شده";
+    public const string ThisMonth           = "این ماه";
+    public const string OrgUnits            = "واحدهای سازمانی";
+    public const string Employees           = "کارکنان";
+    public const string EmployeeCount       = "نفر";
+
+    // ═══════════════════════════════════════════════════════════
+    //  EMPLOYEE
+    // ═══════════════════════════════════════════════════════════
+    public const string AddEmployee         = "افزودن کارمند";
+    public const string EditEmployee        = "ویرایش کارمند";
+    public const string AddNewEmployee      = "افزودن کارمند جدید";
+    public const string EmpNumberAuto       = "شماره پرسنلی به صورت خودکار";
+    public const string EmpNumber           = "شماره پرسنلی";
+    public const string FirstName           = "نام";
+    public const string LastName            = "نام خانوادگی";
+    public const string FatherName          = "نام پدر";
+    public const string NationalCode        = "کد ملی";
+    public const string Passport            = "شماره شناسنامه";
+    public const string BirthDate           = "تاریخ تولد";
+    public const string Phone               = "تلفن";
+    public const string BankAccount         = "شماره حساب بانکی";
+    public const string Address             = "آدرس";
+    public const string Department          = "دپارتمان";
+    public const string Position            = "سمت";
+    public const string CompanyCode         = "کد شرکت";
+    public const string HireDate            = "تاریخ استخدام";
+    public const string ExitDate            = "تاریخ خروج";
+    public const string Salary              = "حقوق";
+    public const string SearchNameNC        = "جستجو نام، کد ملی...";
+    public const string Status              = "وضعیت";
+    public const string Father              = "پدر";
+    public const string NC                  = "کد ملی";
+    public const string Code                = "کد";
+
+    // ── Validation ──
+    public const string FirstNameRequired   = "نام الزامی است";
+    public const string LastNameRequired    = "نام خانوادگی الزامی است";
+    public const string NCRequired          = "کد ملی الزامی است";
+    public const string NC10Digits          = "کد ملی باید ۱۰ رقم باشد";
+    public const string BankAccount24       = "شماره حساب باید ۲۴ کاراکتر باشد";
+    public const string InvalidSalary       = "مبلغ حقوق نامعتبر است";
+    public const string SelectDepartment    = "لطفاً دپارتمان را انتخاب کنید";
+    public const string BirthInPast         = "تاریخ تولد باید در گذشته باشد";
+    public const string ExitAfterHire       = "تاریخ خروج باید بعد از استخدام باشد";
+    public const string ConfirmDelete       = "آیا از حذف مطمئن هستید؟";
+
+    // ═══════════════════════════════════════════════════════════
+    //  EMPLOYEE CARD (only these 5 shown)
+    // ═══════════════════════════════════════════════════════════
+    public const string CardFather          = "پدر:";
+    public const string CardNC              = "کد ملی:";
+    public const string CardCode            = "کد:";
+
+    // ═══════════════════════════════════════════════════════════
+    //  SECTIONS
+    // ═══════════════════════════════════════════════════════════
+    public const string SectionIdentity     = "اطلاعات هویتی";
+    public const string SectionContact      = "اطلاعات تماس";
+    public const string SectionEmployment   = "اطلاعات شغلی";
+    public const string SectionAssignment   = "تخصیص";
+    public const string SectionOrderDetails = "جزئیات حکم";
+
+    // ═══════════════════════════════════════════════════════════
+    //  DEPARTMENT
+    // ═══════════════════════════════════════════════════════════
+    public const string AddEditDept         = "افزودن / ویرایش دپارتمان";
+    public const string DeptName            = "نام دپارتمان";
+    public const string DeptColor           = "رنگ";
+    public const string DeptHead            = "رئیس / مدیرکل";
+    public const string DeptDeputy          = "معاون";
+    public const string DeptManager         = "مدیر / سرپرست";
+    public const string ExistingDepts       = "دپارتمان‌های موجود";
+    public const string DeptsNote          = "ساختار سازمانی، رنگ و سرپرست هر دپارتمان.";
+    public const string DeptAdded           = "دپارتمان اضافه شد";
+    public const string DeptUpdated         = "دپارتمان به‌روزرسانی شد";
+    public const string EnterDeptName       = "نام دپارتمان را وارد کنید";
+    public const string CannotDelete        = "امکان حذف نیست";
+    public const string HasEmployees        = "کارمند دارد";
+    public const string DeleteDept          = "حذف دپارتمان";
+
+    // ═══════════════════════════════════════════════════════════
+    //  ORDER
+    // ═══════════════════════════════════════════════════════════
+    public const string NewOrder            = "حکم جدید";
+    public const string CreateOrder         = "ایجاد حکم";
+    public const string CreateAndExport     = "ایجاد و خروجی";
+    public const string OrderTitle          = "عنوان";
+    public const string OrderDescription    = "شرح";
+    public const string OrderPriority       = "اولویت";
+    public const string DueDate             = "مهلت";
+    public const string SelectEmployee      = "کارمند را انتخاب کنید";
+    public const string EnterTitle          = "عنوان را وارد کنید";
+    public const string OrderCreated        = "حکم ایجاد شد";
+    public const string PriorityLow         = "کم";
+    public const string PriorityNormal      = "عادی";
+    public const string PriorityHigh        = "زیاد";
+    public const string PriorityUrgent      = "فوری";
+
+    // ── Order History ──
+    public const string OrderHistory        = "تاریخچه احکام";
+    public const string Today               = "امروز";
+    public const string ThisWeek            = "این هفته";
+    public const string ThisYear            = "امسال";
+    public const string Custom              = "سفارشی";
+    public const string From                = "از";
+    public const string To                  = "تا";
+    public const string Apply               = "اعمال";
+    public const string Pending             = "در انتظار";
+    public const string InProgress          = "در حال انجام";
+    public const string Completed           = "تکمیل شده";
+    public const string Cancelled           = "لغو شده";
+    public const string MarkCompleted       = "تکمیل شده";
+    public const string MarkInProgress      = "در حال انجام";
+    public const string CancelOrder         = "لغو حکم";
+    public const string DeleteOrder         = "حذف حکم";
+    public const string GeneratePDF         = "ایجاد PDF";
+    public const string DeleteThisOrder     = "این حکم حذف شود؟";
+    public const string EmpNotFound         = "کارمند یافت نشد";
+    public const string OrderPDFSaved       = "فایل PDF حکم ذخیره شد";
+
+    // ═══════════════════════════════════════════════════════════
+    //  TIME TRACKING
+    // ═══════════════════════════════════════════════════════════
+    public const string TimeTracking        = "حضور و غیاب";
+    public const string AttendanceRecords   = "سوابق حضور و غیاب";
+    public const string ImportExcel         = "ورود از اکسل";
+    public const string UseTemplate         = "استفاده از قالب";
+    public const string Period              = "دوره";
+    public const string AllTime             = "کل زمان";
+    public const string NoRecords           = "رکوردی یافت نشد";
+    public const string ImportedRecords     = "رکورد وارد شد";
+    public const string Remote              = "دورکاری";
+    public const string InCompany           = "حضوری";
+    public const string TotalDays           = "مجموع روزها";
+
+    // ═══════════════════════════════════════════════════════════
+    //  TEMPLATES & EXPORT
+    // ═══════════════════════════════════════════════════════════
+    public const string Templates           = "قالب‌ها";
+    /// <summary>Tooltip/label for the button that swaps the employee table for the card grid.</summary>
+    public const string ToggleView          = "نمای کارتی";
+    public const string OrderTemplates      = "قالب‌های احکام";
+    public const string DownloadWordTpl     = "دانلود قالب ورد";
+    public const string DownloadExcelEmpTpl = "دانلود قالب اکسل کارکنان";
+    public const string DownloadExcelTimeTpl= "دانلود قالب اکسل حضور و غیاب";
+    public const string SelectTemplate      = "انتخاب قالب";
+    public const string ExportPDF           = "خروجی PDF";
+    public const string ExportWord          = "خروجی با قالب ورد";
+    public const string ExportExcel         = "خروجی اکسل";
+    public const string TimeReport          = "گزارش حضور و غیاب";
+    public const string NoTemplates         = "قالبی یافت نشد";
+    public const string CreateOrderFor      = "ایجاد حکم برای";
+    public const string OpenFolder          = "باز کردن پوشه";
+    public const string SelectWordTemplate  = "انتخاب قالب ورد";
+    public const string TemplateFolder      = "پوشه قالب‌ها";
+
+    // ═══════════════════════════════════════════════════════════
+    //  IMPORT
+    // ═══════════════════════════════════════════════════════════
+    public const string SingleEmployee      = "یک کارمند";
+    public const string ImportFromExcel     = "ورود از اکسل";
+    public const string BrowseFile          = "انتخاب فایل";
+    public const string NoFileSelected      = "فایلی انتخاب نشده";
+    public const string ImportAllValid      = "ورود همه ردیف‌های معتبر";
+    public const string DownloadTemplate    = "دانلود قالب";
+    public const string AddToSystem         = "افزودن به سیستم";
+
+    // ═══════════════════════════════════════════════════════════
+    //  SETTINGS
+    // ═══════════════════════════════════════════════════════════
+    public const string Settings            = "تنظیمات";
+    public const string CompanyInfo         = "اطلاعات شرکت";
+    public const string TemplateManagement  = "مدیریت قالب‌ها";
+    public const string TemplateFolderPath  = "مسیر پوشه قالب‌ها";
+    public const string Browse              = "انتخاب";
+    public const string DatabaseConnection  = "اتصال پایگاه داده";
+    public const string ConnectionString    = "رشته اتصال";
+    public const string TestConnection      = "تست اتصال";
+    public const string ConnectionSuccess   = "اتصال موفق!";
+    public const string ConnectionFailed    = "اتصال ناموفق";
+    public const string DemoMode            = "حالت آزمایشی (داده‌های حافظه)";
+    public const string SqlMode             = "متصل به SQL Server";
+    public const string WordTemplates       = "قالب‌های ورد (.docx)";
+    public const string ExcelTemplates      = "قالب‌های اکسل (.xlsx)";
+    public const string GenerateWordTpl     = "ساخت قالب ورد";
+    public const string GenerateExcelEmpTpl = "ساخت قالب اکسل کارکنان";
+    public const string GenerateExcelTimeTpl= "ساخت قالب اکسل حضور";
+    public const string Refresh             = "بروزرسانی";
+    public const string FolderUpdated       = "پوشه قالب‌ها تغییر کرد";
+
+    // ═══════════════════════════════════════════════════════════
+    //  BACKUP
+    // ═══════════════════════════════════════════════════════════
+    public const string Backup              = "پشتیبان‌گیری";
+    public const string BackupNow           = "پشتیبان‌گیری الان";
+    public const string RestoreBackup       = "بازیابی";
+    public const string BackupFolder        = "پوشه پشتیبان‌ها";
+    public const string BackupHistory       = "تاریخچه پشتیبان‌ها";
+    public const string BackupSuccess       = "پشتیبان‌گیری با موفقیت انجام شد";
+    public const string RestoreSuccess      = "بازیابی با موفقیت انجام شد";
+    public const string RestoreWarning      = "هشدار: تمام اطلاعات فعلی جایگزین می‌شود!";
+    public const string BackupNotAvailable  = "پشتیبان‌گیری در حالت آزمایشی فعال نیست";
+    public const string NoBackupsFound      = "پشتیبانی یافت نشد";
+    public const string CleanOldBackups     = "پاکسازی نسخه‌های قدیمی";
+    public const string KeepLast            = "نگه‌داشتن آخرین";
+
+    // ═══════════════════════════════════════════════════════════
+    //  IMPORT VALIDATION
+    // ═══════════════════════════════════════════════════════════
+    public const string ValidationErrors    = "خطاهای اعتبارسنجی";
+    public const string RowNum              = "ردیف";
+    public const string ErrorColumn         = "ستون / خطا";
+    public const string ValidRows           = "ردیف‌های معتبر";
+    public const string InvalidRows         = "ردیف‌های نامعتبر";
+    public const string AlreadyExists       = "قبلاً وجود دارد";
+    public const string ImportOnlyValid     = "فقط ردیف‌های معتبر وارد شوند";
+
+    // ── Duplicate detection (national code only) ──
+    public const string RowValid            = "معتبر";
+    public const string RowInvalid          = "نامعتبر";
+    public const string RowDuplicate        = "تکراری";
+    public const string DuplicateInSystem   = "کد ملی در سیستم ثبت شده است";
+    public const string DuplicateInFile     = "کد ملی در همین فایل تکراری است";
+    public const string DuplicateRows       = "ردیف تکراری";
+    public const string ShowOnlyDuplicates  = "فقط ردیف‌های تکراری";
+    public const string ShowAllRows         = "همه ردیف‌ها";
+    public const string NoDuplicates        = "هیچ ردیف تکراری‌ای نیست";
+    public const string DuplicateByNC       = "تکراری بر اساس کد ملی";
+
+    // ── Input placeholders ──
+    public const string PlaceholderNC      = "۱۰ رقم";
+    public const string PlaceholderPhone   = "۰۹۱۲۳۴۵۶۷۸۹";
+    public const string PlaceholderBank    = "۲۴ رقم";
+    public const string PlaceholderAddress = "نشانی کامل";
+    public const string PlaceholderSearch  = "نام، کد ملی، شماره پرسنلی...";
+    public const string PlaceholderUsername = "admin";
+    public const string PlaceholderPassword = "••••••••";
+
+    // ═══════════════════════════════════════════════════════════
+    //  EXPORT DIALOG
+    // ═══════════════════════════════════════════════════════════
+    public const string ExportEmployeeData  = "خروجی اطلاعات کارکنان";
+    public const string SelectColumns       = "ستون‌ها را انتخاب کنید";
+    public const string SelectAll           = "انتخاب همه";
+    public const string SelectNone          = "هیچ‌کدام";
+    public const string ExportToExcel       = "خروجی اکسل";
+    public const string ExportToPDF         = "خروجی PDF";
+    public const string SelectOneColumn     = "حداقل یک ستون انتخاب کنید";
+
+    // ── Time Export Dialog ──
+    public const string ExportTimeReport    = "خروجی گزارش حضور و غیاب";
+    public const string Mode                = "حالت";
+    public const string SingleEmp           = "یک کارمند";
+    public const string ByDepartment        = "بر اساس دپارتمان";
+    public const string AllEmployees        = "همه کارکنان";
+    public const string Employee            = "کارمند";
+    public const string MergeSheetsOfFile     = "شیت‌های فایل انتخاب‌شده";
+    public const string MergeColumnsPicker    = "انتخاب ستون‌ها";
+    public const string MergeRowsPick         = "انتخاب سطرها";
+    public const string MergeOutputTitle      = "ترکیب و ذخیره";
+    public const string MergeAppend           = "افزودن به فایل موجود";
+    public const string MergeBrowseBase       = "انتخاب فایل پایه";
+    public const string MergeNoBase           = "فایل پایه انتخاب نشده است";
+    public const string MergeBaseKeptNote     = "سطرهای فایل پایه دست‌نخورده می‌مانند؛ سطرهای جدید به آخر اضافه می‌شوند";
+    public const string MergeNoSheetsSel      = "حداقل یک شیت را انتخاب کنید";
+    public const string MergeNoColsSel        = "حداقل یک ستون را انتخاب کنید";
+    public const string MergeNoRowsSel        = "هیچ سطری انتخاب نشده است";
+    public const string MergePreviewStale     = "پیش‌نمایش قدیمی است — دکمه «پیش‌نمایش» را بزنید";
+    public const string MergeRowUnit          = "سطر";
+    public const string MergeInvert           = "معکوس";
+    public const string ImportPickColumns     = "ستون‌های فایل";
+    public const string ImportNeedNameCols    = "ستون «نام» یا «نام خانوادگی» باید انتخاب شود";
+    public const string ColSearchLabel        = "جستجوی ستون:";
+    public const string ColSearchPh           = "جستجوی ستون...";
+    public const string ColFilterSel          = "تیک نتایج";
+    public const string ColFilterDesel        = "حذف تیک نتایج";
+    public const string ColCommonOnly         = "فقط مشترک‌ها";
+    public const string RowFilterLabel        = "فیلتر سطرها:";
+    public const string RowFilterAll          = "همه فایل‌ها";
+    public const string RowSearchPh           = "جستجو در سطرها...";
+    public const string RowFilterSel          = "تیک فیلترشده‌ها";
+    public const string RowFilterDesel        = "حذف تیک فیلترشده‌ها";
+
+    // ═══════════════════════════════════════════════════════════
+    //  EXCEL MERGE
+    // ═══════════════════════════════════════════════════════════
+    public const string MergeExcel           = "ترکیب فایل‌های اکسل";
+    public const string MergeExcelDesc       = "چند فایل اکسل را انتخاب کنید تا همه سطرها در یک فایل واحد ترکیب شوند";
+    public const string MergeFiles           = "فایل‌های اکسل";
+    public const string MergeFilesList         = "فایل‌ها";
+    public const string AddFiles             = "افزودن فایل‌ها";
+    public const string RemoveSelected       = "حذف انتخاب‌شده";
+    public const string ClearAll             = "پاک کردن همه";
+    public const string MoveUp               = "▲ بالا";
+    public const string MoveDown             = "▼ پایین";
+    public const string NoFilesAdded         = "هنوز فایلی اضافه نشده است";
+    public const string MergeOptions         = "تنظیمات ترکیب";
+    public const string ModeRowsOneSheet     = "ترکیب همه سطرها در یک شیت";
+    public const string ModeRowsOneSheetDesc = "همه سطرها پشت سر هم در یک شیت";
+    public const string ModeAllSheets        = "حفظ همه شیت‌ها در یک فایل";
+    public const string ModeAllSheetsDesc    = "هر شیت با نام خودش کپی می‌شود";
+    public const string HeaderOnlyOnce       = "سرستون فقط یک‌بار (از فایل اول)";
+    public const string MatchByHeaderName    = "تطبیق ستون‌ها بر اساس نام سرستون";
+    public const string ReadAllSheets        = "خواندن همه شیت‌های هر فایل (نه فقط شیت اول)";
+    public const string AddSourceFileCol     = "افزودن ستون نام فایل منبع";
+    public const string CopyFormatting       = "کپی قالب‌بندی (رنگ و فونت)";
+    public const string OutputSheetName      = "نام شیت خروجی";
+    public const string HeaderRowNum         = "شماره ردیف سرستون";
+    public const string MergeHint            = "راهنما: اگر ستون‌ها جابه‌جا هستند، گزینه «تطبیق بر اساس نام» را روشن بگذارید.";
+    public const string Preview              = "پیش‌نمایش";
+    public const string MergeAndSave         = "ترکیب و ذخیره";
+    public const string PreviewTitle         = "پیش‌نمایش نتیجه";
+    public const string TotalRowsMerged      = "مجموع سطرها";
+    public const string FilesCount           = "تعداد فایل‌ها";
+    public const string SheetsCount          = "تعداد شیت‌ها";
+    public const string SelectAtLeastOneFile = "حداقل یک فایل اکسل انتخاب کنید";
+    public const string MergedSavedTo        = "فایل ترکیب‌شده ذخیره شد در:";
+    public const string MergeFailed          = "ترکیب ناموفق بود";
+    public const string SourceFile           = "فایل منبع";
+    public const string MergeFileCol         = "فایل";
+    public const string MergeSheetCol        = "شیت";
+}

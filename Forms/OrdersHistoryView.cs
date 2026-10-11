@@ -1,0 +1,262 @@
+using EmployeeManagement.Helpers;
+using System.Drawing.Drawing2D;
+using EmployeeManagement.Models;
+using EmployeeManagement.Services;
+
+namespace EmployeeManagement.Forms;
+
+/// <summary>Shows orders with time-range tab bar (Today, Week, Month, Year, Custom).</summary>
+public class OrdersHistoryView : UserControl
+{
+    private DataGridView grid = null!;
+    private ComboBox cmbStatus = null!;
+private TextBox dtpFrom = null!, dtpTo = null!;
+    private readonly List<Control> dateParts = [];
+    private ModernTextLabel lblCount = null!;
+
+    private readonly string[] tabLabels = [S.All, S.Today, S.ThisWeek, S.ThisMonth, S.ThisYear, S.Custom];
+    private readonly List<RoundedButton> tabButtons = [];
+    private int activeTab = 0;
+    private List<Order> loadedOrders = [];
+
+    public OrdersHistoryView()
+    {
+        DoubleBuffered = true;
+        BackColor = ThemeManager.BackDark;
+        BuildUI();
+        FormKit.WatchRight(this, FormKit.PagePad);
+        LoadOrders();
+    }
+
+    private void BuildUI()
+    {
+        var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
+
+        // ─── Tab bar ────────────────────────────────────────────
+        var tabBar = new Panel { Size = new Size(760, FormKit.InputH), BackColor = Color.Transparent };
+        FormKit.Right(this, tabBar, FormKit.PagePad, s.Y, 760);
+        var tabs = new FormKit.Row(tabBar, 0, 0, FormKit.InputH);
+        for (int i = 0; i < tabLabels.Length; i++)
+        {
+            int bw = tabLabels[i].Length * 11 + 30;
+            var localI = i;
+            var btn = new RoundedButton
+            {
+                Text = tabLabels[i], Size = new Size(bw, FormKit.InputH),
+                Font = ThemeManager.SmallBold,
+                BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover,
+                TextColor = ThemeManager.TextMuted, Radius = FormKit.Radius,
+            };
+            btn.Click += (s2, e) => { activeTab = localI; UpdateTabState(); LoadOrders(); };
+            tabButtons.Add(btn);
+            tabs.Add(btn);
+        }
+        s.Gap(FormKit.InputH + FormKit.RowGap);
+
+// ─── Filters ────────────────────────────────────────────
+        // One band, one packer: the status filter is always present and the custom range
+        // sits to its left, revealed by its tab. Two panels sharing a spot used to overlap
+        // the moment "بازه دلخواه" was selected.
+        var filterBar = new Panel { Size = new Size(760, FormKit.InputH), BackColor = Color.Transparent };
+        FormKit.Right(this, filterBar, FormKit.PagePad, s.Y, 760);
+        var filters = new FormKit.Row(filterBar, 0, 0, FormKit.InputH);
+
+        cmbStatus = UIFactory.ModernCombo(0, 0, 130);
+        cmbStatus.Items.AddRange([S.All, S.Pending, S.InProgress, S.Completed, S.Cancelled]);
+        cmbStatus.SelectedIndex = 0;
+        cmbStatus.SelectedIndexChanged += (s2, e) => LoadOrders();
+        lblCount = FormKit.Note("0 orders", ThemeManager.SmallBold, ThemeManager.TextMuted);
+        filters.Inline(S.Status + ":", cmbStatus, 130);
+        filters.Space(FormKit.ItemGap + 6);
+        filters.Add(lblCount);
+
+        filters.Space(FormKit.ItemGap + 10);
+        dateParts.Clear();
+        filters.Inline(S.From + ":", DatePart(dtpFrom = UIFactory.ShamsiDateBox(0, 0, 140, DateTime.Now.AddMonths(-1))), 140);
+        filters.Space(FormKit.ItemGap);
+        filters.Inline(S.To + ":", DatePart(dtpTo = UIFactory.ShamsiDateBox(0, 0, 140)), 140);
+        filters.Space(FormKit.ItemGap);
+        var btnApply = DatePart(UIFactory.AccentButton(S.Apply, 0, 0, 90, FormKit.InputH));
+        filters.Add(btnApply);
+        btnApply.Click += (s2, e) => LoadOrders();
+
+        s.Gap(FormKit.InputH + FormKit.RowGap);
+
+
+        // ─── Grid ───────────────────────────────────────────────
+        var gridPanel = new Panel
+        {
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+            BackColor = ThemeManager.BackMedium,
+        };
+        gridPanel.Paint += (s2, e) =>
+        {
+            using var pen = new Pen(ThemeManager.Border, 1);
+            e.Graphics.DrawRectangle(pen, 0, 0, gridPanel.Width - 1, gridPanel.Height - 1);
+        };
+        FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.ContentWidth(this, FormKit.PagePad, 1000));
+
+        grid = UIFactory.ModernGrid();
+        grid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { Name = "EmpNo",    HeaderText = "#",                FillWeight = 6  },
+            new DataGridViewTextBoxColumn { Name = "Employee", HeaderText = S.Employee,          FillWeight = 16 },
+            new DataGridViewTextBoxColumn { Name = "Title",    HeaderText = S.OrderTitle,        FillWeight = 22 },
+            new DataGridViewTextBoxColumn { Name = "Priority", HeaderText = S.OrderPriority,     FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Status",   HeaderText = S.Status,            FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Created",  HeaderText = S.From,              FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "Due",      HeaderText = S.DueDate,           FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "Id",       HeaderText = "ID",                FillWeight = 5  },
+        ]);
+        gridPanel.Controls.Add(grid);
+
+        // Right-click menu
+        var gridMenu = new ContextMenuStrip
+        {
+            BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body, ShowImageMargin = false,
+        };
+        gridMenu.Renderer = new DarkMenuRenderer();
+        var miPdf = new ToolStripMenuItem(S.GeneratePDF);
+        miPdf.Click += (s, e) => GenerateSelectedOrderPdf();
+        var miComplete = new ToolStripMenuItem(S.MarkCompleted);
+        miComplete.Click += (s, e) => UpdateSelectedStatus(S.Completed);
+        var miInProgress = new ToolStripMenuItem(S.MarkInProgress);
+        miInProgress.Click += (s, e) => UpdateSelectedStatus(S.InProgress);
+        var miCancel = new ToolStripMenuItem(S.CancelOrder);
+        miCancel.Click += (s, e) => UpdateSelectedStatus(S.Cancelled);
+        var miDelete = new ToolStripMenuItem(S.DeleteOrder);
+        miDelete.Click += (s, e) => DeleteSelected();
+        gridMenu.Items.AddRange([miPdf, new ToolStripSeparator(), miComplete, miInProgress, miCancel, new ToolStripSeparator(), miDelete]);
+        grid.ContextMenuStrip = gridMenu;
+
+        grid.CellFormatting += Grid_CellFormatting;
+
+        // The grid takes whatever space is left between the filter band and the page edges.
+        // Fitted once here as well as on resize: starting at a fixed size meant the table was
+        // the wrong width until the user happened to resize the window.
+        int gridTop = s.Y;
+        Resize += (s2, e) => FitGrid(gridPanel, gridTop);
+        FitGrid(gridPanel, gridTop);
+
+        UpdateTabState();
+    }
+
+    /// <summary>Sizes the grid to the space between the filter band and the page edges.</summary>
+    private void FitGrid(Panel gridPanel, int gridTop)
+    {
+        gridPanel.Size = new Size(
+            FormKit.ContentWidth(this, FormKit.PagePad, 1000),
+            Math.Max(FormKit.MinContentW / 2, ClientSize.Height - gridTop - FormKit.PagePad));
+    }
+
+
+private void UpdateTabState()
+    {
+        for (int i = 0; i < tabButtons.Count; i++)
+        {
+            tabButtons[i].BackgroundColor = i == activeTab ? ThemeManager.Accent : Color.Transparent;
+            tabButtons[i].HoverColor = i == activeTab ? ThemeManager.AccentHover : ThemeManager.BackCardHover;
+            tabButtons[i].TextColor = i == activeTab ? Color.White : ThemeManager.TextMuted;
+            tabButtons[i].Invalidate();
+        }
+        foreach (var c in dateParts) c.Visible = activeTab == 5;
+    }
+
+    /// <summary>Registers a control that only belongs to the custom-range tab.</summary>
+    private T DatePart<T>(T control) where T : Control
+    {
+        control.Visible = false;
+        dateParts.Add(control);
+        return control;
+    }
+
+
+    private (DateTime from, DateTime to) GetDateRange() => activeTab switch
+    {
+        0 => (DateTime.MinValue, DateTime.MaxValue),
+        1 => (DateTime.Today, DateTime.Today.AddDays(1).AddSeconds(-1)),
+        2 => (DateTime.Today.AddDays(-(int)DateTime.Today.DayOfWeek), DateTime.Now),
+        3 => (new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1), DateTime.Now),
+        4 => (new DateTime(DateTime.Now.Year, 1, 1), DateTime.Now),
+        5 => (UIFactory.GetShamsiDate(dtpFrom), UIFactory.GetShamsiDate(dtpTo).AddDays(1).AddSeconds(-1)),
+        _ => (DateTime.MinValue, DateTime.MaxValue),
+    };
+
+    private void LoadOrders()
+    {
+        try
+        {
+            var (from, to) = GetDateRange();
+            var orders = activeTab == 0 ? OrderService.GetAll() : OrderService.GetByDateRange(from, to);
+            if (cmbStatus.SelectedIndex > 0) orders = orders.Where(o => o.Status == cmbStatus.Text).ToList();
+            loadedOrders = orders;
+
+            // Build employee number lookup
+            var empLookup = new Dictionary<int, int>();
+            try { foreach (var emp in EmployeeService.GetAll()) empLookup[emp.Id] = emp.EmployeeNumber; } catch { }
+
+            grid.Rows.Clear();
+            foreach (var o in orders)
+            {
+                var empNo = empLookup.TryGetValue(o.EmployeeId, out var n) ? n : 0;
+                grid.Rows.Add(empNo, o.EmployeeName, o.Title, o.Priority, o.Status,
+                    ShamsiDate.ToShamsiDateTime(o.CreatedAt), ShamsiDate.ToShamsi(o.DueDate), o.Id);
+            }
+            lblCount.Text = $"{orders.Count} {S.EmployeeCount}";
+        }
+        catch (Exception ex) { lblCount.Text = $"{S.Error}: {ex.Message}"; }
+    }
+
+    private void Grid_CellFormatting(object? s, DataGridViewCellFormattingEventArgs e)
+    {
+        if (grid.Columns[e.ColumnIndex].Name == "Priority")
+            e.CellStyle!.ForeColor = e.Value?.ToString() switch
+            { "Low" => ThemeManager.CatCyan, "High" => ThemeManager.Warning, "Urgent" => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
+        else if (grid.Columns[e.ColumnIndex].Name == "Status")
+            e.CellStyle!.ForeColor = e.Value?.ToString() switch
+            { S.Pending => ThemeManager.Warning, S.InProgress => ThemeManager.CatBlue, S.Completed => ThemeManager.Success, S.Cancelled => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
+    }
+
+    private void UpdateSelectedStatus(string status)
+    {
+        if (grid.SelectedRows.Count == 0) return;
+        try { OrderService.UpdateStatus(Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value), status); LoadOrders(); }
+        catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
+    }
+
+    private void DeleteSelected()
+    {
+        if (grid.SelectedRows.Count == 0) return;
+        if (MessageBox.Show(S.DeleteThisOrder, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes)
+        {
+            try { OrderService.Delete(Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value)); LoadOrders(); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
+        }
+    }
+
+    private void GenerateSelectedOrderPdf()
+    {
+        if (grid.SelectedRows.Count == 0) return;
+        var orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
+        var order = loadedOrders.FirstOrDefault(o => o.Id == orderId);
+        if (order == null) return;
+
+        var employee = EmployeeService.GetById(order.EmployeeId);
+        if (employee == null) { MessageBox.Show(S.EmpNotFound, S.Error); return; }
+
+        using var sfd = new SaveFileDialog
+        {
+            Title = S.GeneratePDF,
+            Filter = "PDF (*.pdf)|*.pdf",
+            FileName = $"Order_{order.Id:D5}_{employee.LastName}.pdf",
+        };
+        if (sfd.ShowDialog() != DialogResult.OK) return;
+
+        try
+        {
+            ExportService.GenerateOrderPdf(sfd.FileName, order, employee);
+            MessageBox.Show($"Order PDF saved:\n{sfd.FileName}", S.Success, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex) { MessageBox.Show($"Error: {ex.Message}", S.Error); }
+    }
+}
