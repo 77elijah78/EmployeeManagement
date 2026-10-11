@@ -6,8 +6,8 @@ public static class AppSettings
     public static bool UseMockData { get; set; } = true;
 
     // ── Company branding ──
-    public const string CompanyName     = "Nexus Corp";
-    public const string CompanyTagline  = "Enterprise Workforce Management";
+    public const string CompanyName     = "سیستم مدیریت اعضا";
+    public const string CompanyTagline  = "سامانه یکپارچه مدیریت منابع انسانی";
     public const string AppVersion      = "3.0";
     public const string CopyrightYear   = "2026";
 

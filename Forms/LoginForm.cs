@@ -10,7 +10,11 @@ public class LoginForm : Form
     private RoundedButton btnLogin = null!;
     private Label lblError = null!;
 
-    public LoginForm() { InitializeComponent(); }
+    public LoginForm()
+    {
+        Icon = AppBranding.LoadApplicationIcon();
+        InitializeComponent();
+    }
 
     private void InitializeComponent()
     {

@@ -30,7 +30,12 @@ public class MainForm : Form
     /// <summary>True while the window covers the whole screen with no chrome.</summary>
     public bool IsFullscreen => isFullscreen;
 
-    public MainForm() { InitializeComponent(); NavigateTo(0); }
+    public MainForm()
+    {
+        Icon = AppBranding.LoadApplicationIcon();
+        InitializeComponent();
+        NavigateTo(0);
+    }
 
     private void InitializeComponent()
     {
@@ -58,13 +63,12 @@ public class MainForm : Form
             // The two name lines are a stacked lockup pinned to their tops; only the
             // badge centres its text.
             const TextFormatFlags right = TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            using var b = new SolidBrush(ThemeManager.Accent);
             int LW = logo.Width;
             var badge = new Rectangle(LW - 58, 14, 38, 38);
-            using var rp = ThemeManager.RoundRect(badge, 10);
-            g.FillPath(b, rp);
-            using var lf = new Font("Segoe UI", 13, FontStyle.Bold);
-            TextLayout.DrawCentered(g, "NX", lf, Color.White, badge, ellipsis: false);
+            // Draw the same icon embedded in the executable. Changing Assets/app.ico updates
+            // the sidebar and the Windows title bar together; no second NX badge can go stale.
+            if (Icon is { } brandIcon)
+                g.DrawIcon(brandIcon, badge);
             using var nf = new Font("Segoe UI", 12, FontStyle.Bold);
             var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
             TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);

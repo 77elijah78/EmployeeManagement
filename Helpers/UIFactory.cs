@@ -292,9 +292,9 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         {
             Dock = DockStyle.Fill, BackgroundColor = ThemeManager.BackMedium, BorderStyle = BorderStyle.None,
             CellBorderStyle = DataGridViewCellBorderStyle.Single, GridColor = ThemeManager.Border,
-            // The gutter is painted by RowPostPaint below, in the theme's colours and on the
-            // text's optical centre line. Leaving the built-in header on would draw the row
-            // number twice, once with GDI metrics and once with ours, and the two overlap.
+            // A gutter is only worth painting when there is a gutter to paint in: with the row
+            // headers off, the number below lands in the horizontal middle of the row and is
+            // drawn over the cells. Every screen here carries its own row-number column instead.
             RowHeadersVisible = false, RowHeadersWidth = FormKit.RowHeadW,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false,
             AllowUserToResizeRows = false, AllowUserToResizeColumns = true,
@@ -319,10 +319,15 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         g.RowPostPaint += (s, e) =>
         {
             var dg = (DataGridView)s!;
-            // Drawn with the same text layout as every other label in the app, so the gutter
-            // numbers share a baseline with the cell text beside them.
+            if (!dg.RowHeadersVisible) return;
+
+            // Only the header cell, never the row: painted across e.RowBounds the number sat in
+            // the middle of the row and on top of its cells. Drawn with the same text layout as
+            // every other label, so it shares a baseline with the cell text beside it.
+            var gutter = dg.GetCellDisplayRectangle(-1, e.RowIndex, false);
+            if (gutter.Width <= 0) return;
             TextLayout.DrawCentered(e.Graphics, (e.RowIndex + 1).ToString(), ThemeManager.Small,
-                ThemeManager.TextMuted, e.RowBounds);
+                ThemeManager.TextMuted, gutter);
         };
         return g;
     }

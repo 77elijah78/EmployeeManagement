@@ -1,6 +1,6 @@
-# Nexus Corp — Employee Management System
+# سیستم مدیریت اعضا
 
-Enterprise workforce management platform built with **.NET 10**, **C# WinForms**, and **SQL Server**.
+سامانه مدیریت اعضا و منابع انسانی، ساخته‌شده با **.NET 10**، **C# WinForms** و **SQL Server**.
 
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-purple)
 ![C#](https://img.shields.io/badge/C%23-13-green)
@@ -66,13 +66,13 @@ On first launch the database and all tables are created automatically. Default l
 Open `Services/AppSettings.cs` to customise:
 
 ```csharp
-public const string CompanyName     = "Nexus Corp";       // Your company name
-public const string CompanyTagline  = "Enterprise Workforce Management";
+public const string CompanyName     = "سیستم مدیریت اعضا"; // App / company name
+public const string CompanyTagline  = "سامانه یکپارچه مدیریت منابع انسانی";
 public const string AppVersion      = "3.0";
 public const string CopyrightYear   = "2026";
 ```
 
-The logo initials in the sidebar are derived from `CompanyName`.
+The sidebar logo and Windows application icon both use `Assets/app.ico`.
 
 ---
 
@@ -85,6 +85,11 @@ The logo initials in the sidebar are derived from `CompanyName`.
 3. The app parses the file, validates each row, and shows a preview grid
 4. Click **Import All Valid Rows** to add employees to the system
 
+Header names are matched by label, not by position, so a file can carry its columns in any order.
+The template the app writes is headed with the app's own Persian labels — the English field names
+below are accepted as well, and either way the column picker shows what each column was matched to
+and lets you drop the ones you do not want.
+
 ### Required columns
 
 | Column | Required | Description |
@@ -95,13 +100,15 @@ The logo initials in the sidebar are derived from `CompanyName`.
 | `Phone` | Optional | Phone number |
 | `Department` | Optional | Defaults to Engineering |
 | `Position` | Optional | Job title |
-| `HireDate` | Optional | yyyy-MM-dd format |
+| `HireDate` | Optional | `yyyy-MM-dd`, or Shamsi `۱۴۰۳/۰۷/۱۹` — a Shamsi-looking year is converted |
 | `Salary` | Optional | Annual salary (numeric) |
 | `IsActive` | Optional | TRUE/FALSE/1/0/yes/no |
 
 ### Download template
 
-Click **Download Template** on either tab to generate a pre-formatted `.xlsx` file with sample data.
+Click **Download Template** on either tab to generate a pre-formatted `.xlsx` file with sample data:
+an RTL sheet, the ten columns the importer reads, and one sample row using the first department in
+the system, so the file can be imported as it is to check the round trip.
 
 ---
 
@@ -166,4 +173,4 @@ EmployeeManagement/
 
 MIT — free for personal and commercial use.
 
-© 2026 Nexus Corp. All rights reserved.
+© ۲۰۲۶ سیستم مدیریت اعضا. تمامی حقوق محفوظ است.

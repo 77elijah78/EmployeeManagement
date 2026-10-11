@@ -9,7 +9,7 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     //  APP / GENERAL
     // ═══════════════════════════════════════════════════════════
-    public const string AppTitle            = "سیستم مدیریت کارکنان";
+    public const string AppTitle            = "سامانه منابع انسانی";
     public const string Login               = "ورود به سیستم";
     public const string SignIn              = "ورود";
     public const string SignOut             = "خروج";
@@ -244,6 +244,28 @@ public static class S
     public const string ImportAllValid      = "ورود همه ردیف‌های معتبر";
     public const string DownloadTemplate    = "دانلود قالب";
     public const string AddToSystem         = "افزودن به سیستم";
+    public const string ImportPageNote      = "افزودن کارمند به‌صورت تکی، یا ورود گروهی از فایل اکسل.";
+    public const string ImportExcelNote     = "فایل .xlsx را انتخاب کنید؛ ردیف اول باید سرستون‌ها باشد. تاریخ را شمسی (۱۴۰۳/۰۷/۱۹) یا میلادی بنویسید؛ ردیف تکراری فقط بر اساس «کد ملی» شناخته می‌شود.";
+    public const string SectionFile         = "فایل اکسل";
+    public const string ExcelPreviewEmpty   = "برای دیدن ردیف‌ها یک فایل اکسل انتخاب کنید";
+    public const string ImportColsNote      = "تیک هر ستون یعنی همان ستون خوانده و وارد سیستم شود.";
+    public const string ExcelFileFilter     = "فایل اکسل (*.xlsx)|*.xlsx";
+    public const string ImportTemplateFile  = "قالب-ورود-کارکنان.xlsx";
+    public const string ImportSheetName     = "کارکنان";
+    public const string ParseError          = "خطا در خواندن فایل";
+    public const string SaveTemplateError   = "ذخیره قالب انجام نشد";
+
+    // ── The sample row the downloaded template is filled with ──
+    // One place for the names a template ships with, so changing them is a one-line edit here
+    // rather than hunting the literals inside the writer.
+    public const string SampleFirstName     = "زهرا";
+    public const string SampleLastName      = "محمدی";
+    public const string SampleFatherName    = "حسن";
+    public const string SampleNationalCode  = "0012345678";
+    public const string SamplePhone         = "09123456789";
+    public const string SamplePosition      = "کارشناس اداری";
+    public const string SampleCompanyCode   = "N1001";
+    public const string SampleBankAccount   = "000000000000000000000000";
 
     // ═══════════════════════════════════════════════════════════
     //  SETTINGS
@@ -302,6 +324,8 @@ public static class S
     public const string DuplicateInSystem   = "کد ملی در سیستم ثبت شده است";
     public const string DuplicateInFile     = "کد ملی در همین فایل تکراری است";
     public const string DuplicateRows       = "ردیف تکراری";
+    public const string NoRowsInFile        = "هیچ ردیفی از فایل خوانده نشد";
+    public const string SeeErrorColumn      = "علت هر ردیف در ستون آخر آمده است";
     public const string ShowOnlyDuplicates  = "فقط ردیف‌های تکراری";
     public const string ShowAllRows         = "همه ردیف‌ها";
     public const string NoDuplicates        = "هیچ ردیف تکراری‌ای نیست";
