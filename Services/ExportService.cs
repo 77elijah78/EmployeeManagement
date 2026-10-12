@@ -31,7 +31,7 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     public static void GenerateOrderPdfMulti(string filePath, Order order, List<Employee> employees)
     {
-        Document.Create(container =>
+        QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -146,7 +146,7 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     public static void ExportEmployeesToPdf(string filePath, List<Employee> employees, List<string> columns)
     {
-        Document.Create(container =>
+        QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -203,7 +203,7 @@ public static class ExportService
         titleRange.Style.Font.Bold = true;
         titleRange.Style.Font.FontSize = 15;
         titleRange.Style.Font.FontColor = XLColor.White;
-        titleRange.Style.Fill.BackgroundColor = XLSystem.Drawing.Color.FromArgb(38, 78, 130);
+        titleRange.Style.Fill.BackgroundColor = XLColor.FromArgb(38, 78, 130);
         titleRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         titleRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
         ws.Row(1).Height = 28;
@@ -217,7 +217,7 @@ public static class ExportService
         var generatedRange = ws.Range(3, 1, 3, columnCount);
         generatedRange.Merge();
         ws.Cell(3, 1).Value = $"{S.ReportCreatedAt}: {ShamsiDate.ToShamsiDateTime(DateTime.Now)}   |   {S.RecordCount}: {PersianDigits.ToPersian(orderedRecords.Count.ToString())}";
-        generatedRange.Style.Font.FontColor = XLSystem.Drawing.Color.FromArgb(95, 112, 140);
+        generatedRange.Style.Font.FontColor = XLColor.FromArgb(95, 112, 140);
         generatedRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
         const int detailsHeaderRow = 5;
@@ -267,7 +267,7 @@ public static class ExportService
         ws.Cell(employeeSummaryTitleRow, 1).Value = S.EmployeeDaySummary;
         summaryTitleRange.Style.Font.Bold = true;
         summaryTitleRange.Style.Font.FontColor = XLColor.White;
-        summaryTitleRange.Style.Fill.BackgroundColor = XLSystem.Drawing.Color.FromArgb(50, 95, 156);
+        summaryTitleRange.Style.Fill.BackgroundColor = XLColor.FromArgb(50, 95, 156);
         summaryTitleRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
         int employeeHeaderRow = employeeSummaryTitleRow + 1;
