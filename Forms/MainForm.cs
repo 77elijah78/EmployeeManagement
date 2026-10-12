@@ -30,11 +30,16 @@ public class MainForm : Form
     /// <summary>True while the window covers the whole screen with no chrome.</summary>
     public bool IsFullscreen => isFullscreen;
 
-    public MainForm() { InitializeComponent(); NavigateTo(0); }
+    public MainForm()
+    {
+        Icon = AppBranding.LoadApplicationIcon();
+        InitializeComponent();
+        NavigateTo(0);
+    }
 
     private void InitializeComponent()
     {
-        Text = $"{AppSettings.CompanyName} — {S.AppTitle}";
+        Text = S.AppTitle;
         Size = new Size(1440, 870); MinimumSize = new Size(1200, 720);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
@@ -58,18 +63,17 @@ public class MainForm : Form
             // The two name lines are a stacked lockup pinned to their tops; only the
             // badge centres its text.
             const TextFormatFlags right = TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            using var b = new SolidBrush(ThemeManager.Accent);
             int LW = logo.Width;
             var badge = new Rectangle(LW - 58, 14, 38, 38);
-            using var rp = ThemeManager.RoundRect(badge, 10);
-            g.FillPath(b, rp);
-            using var lf = new Font("Segoe UI", 13, FontStyle.Bold);
-            TextLayout.DrawCentered(g, "NX", lf, Color.White, badge, ellipsis: false);
+            // Draw the same icon embedded in the executable. Changing Assets/app.ico updates
+            // the sidebar and the Windows title bar together; no second NX badge can go stale.
+            if (Icon is { } brandIcon)
+                g.DrawIcon(brandIcon, badge);
             using var nf = new Font("Segoe UI", 12, FontStyle.Bold);
             var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
             TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
-            var titleSize = TextRenderer.MeasureText(S.AppTitle, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, S.AppTitle, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            var titleSize = TextRenderer.MeasureText(AppSettings.CompanyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, AppSettings.CompanyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
         };
         sideBar.Controls.Add(logo);
 
@@ -258,6 +262,8 @@ public class NavButton : Control
         if (_isActive) { using var fb = new SolidBrush(ThemeManager.Accent); g.FillPath(fb, pp); }
         else if (_isHovered) { using var hb = new SolidBrush(Color.FromArgb(20, 0, 0, 0)); g.FillPath(hb, pp); }
         var tc = _isActive ? Color.White : (_isHovered ? ThemeManager.TextPrimary : ThemeManager.TextSecondary);
+        Color outline = _isActive ? ThemeManager.AccentDeep : (_isHovered ? ThemeManager.InputBorder : ThemeManager.BorderLight);
+        using (var border = new Pen(outline, 1)) g.DrawPath(border, pp);
         TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body, tc,
             new Rectangle(0, 0, Width - 20, Height), TextFormatFlags.Right);
     }

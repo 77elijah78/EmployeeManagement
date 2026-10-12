@@ -582,7 +582,7 @@ public class ExcelMergeView : UserControl
         RefreshUnionColumns();
 
         lblStatus.ForeColor = skipped > 0 ? ThemeManager.Warning : ThemeManager.Success;
-        lblStatus.Text = skipped > 0 ? $"{S.AddFiles}: {added} ✓  ·  {S.Error}: {skipped}" : "";
+        lblStatus.Text = skipped > 0 ? string.Join("  ·  ", S.LabelValue(S.AddFiles, added) + " ✓", S.LabelValue(S.Error, skipped)) : "";
     }
 
     private void BtnRemove_Click(object? sender, EventArgs e)
@@ -669,7 +669,7 @@ public class ExcelMergeView : UserControl
         int selSheets = mergeFiles.Sum(f => f.Sheets.Count(s => s.Selected));
         int totSheets = mergeFiles.Sum(f => f.Sheets.Count);
         int estRows = mergeFiles.Sum(f => f.Sheets.Where(s => s.Selected).Sum(s => s.RowCount));
-        lblFilesInfo.Text = $"{S.FilesCount}: {mergeFiles.Count}  ·  {S.SheetsCount}: {selSheets}/{totSheets}  ·  {S.TotalRowsMerged}: {estRows}";
+        lblFilesInfo.Text = string.Join("  ·  ", S.LabelValue(S.FilesCount, mergeFiles.Count), S.LabelValue(S.SheetsCount, $"{selSheets}/{totSheets}"), S.LabelValue(S.TotalRowsMerged, estRows));
     }
 
     private void RescanAll()
@@ -888,14 +888,14 @@ public class ExcelMergeView : UserControl
             FillRowsGrid(headers, rows);
             hadPreview = true;
             UpdateRowsCheckedCount();
-            lblRowsNote.Text = total > rows.Count ? $"{S.Preview}: {rows.Count}/{total}" : "";
+            lblRowsNote.Text = total > rows.Count ? S.LabelValue(S.Preview, $"{rows.Count}/{total}") : "";
             lblStatus.ForeColor = ThemeManager.Success;
-            lblStatus.Text = $"{S.Preview}: {rows.Count} / {total}";
+            lblStatus.Text = S.LabelValue(S.Preview, $"{rows.Count} / {total}");
         }
         catch (Exception ex)
         {
             lblStatus.ForeColor = ThemeManager.Danger;
-            lblStatus.Text = $"{S.Error}: {ex.Message}";
+            lblStatus.Text = S.LabelValue(S.Error, ex.Message);
         }
         finally { Cursor = Cursors.Default; }
     }
@@ -975,7 +975,7 @@ public class ExcelMergeView : UserControl
         int chkCount = 0;
         foreach (DataGridViewRow r in previewGrid.Rows)
             if (r.Cells[0].Value is bool b && b) chkCount++;
-        lblRowsInfo.Text = $"{S.TotalRowsMerged}: {previewTotalRows}  ·  {S.SheetsCount}: {previewSheetsCount}  ·  {S.Preview}: {previewRows.Count}  ·  ✓: {chkCount}";
+        lblRowsInfo.Text = string.Join("  ·  ", S.LabelValue(S.TotalRowsMerged, previewTotalRows), S.LabelValue(S.SheetsCount, previewSheetsCount), S.LabelValue(S.Preview, previewRows.Count), $"✓ {chkCount}");
     }
 
     private void RefreshRowFileCombo()
@@ -1076,14 +1076,14 @@ public class ExcelMergeView : UserControl
                 var files = mergeFiles.Select(f => f.Path).ToList();
                 var res = ExcelMergeService.MergeSheetsToOneWorkbook(files, sfd0.FileName, chkFormatting.Checked);
                 lblStatus.ForeColor = ThemeManager.Success;
-                lblStatus.Text = $"{S.MergedSavedTo} {System.IO.Path.GetFileName(sfd0.FileName)}  ({S.SheetsCount}: {res.TotalSheets})";
+                lblStatus.Text = $"{S.MergedSavedTo} {System.IO.Path.GetFileName(sfd0.FileName)}  ({S.LabelValue(S.SheetsCount, res.TotalSheets)})";
                 MessageBox.Show($"{S.Exported}\n{sfd0.FileName}", S.Success,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
                 lblStatus.ForeColor = ThemeManager.Danger;
-                lblStatus.Text = $"{S.MergeFailed}: {ex.Message}";
+                lblStatus.Text = S.LabelValue(S.MergeFailed, ex.Message);
             }
             finally { Cursor = Cursors.Default; }
             return;
@@ -1158,15 +1158,15 @@ public class ExcelMergeView : UserControl
             lblStatus.ForeColor = ThemeManager.Success;
             lblStatus.Text = basePath != null
                 ? $"{S.MergedSavedTo} {System.IO.Path.GetFileName(sfd.FileName)}  (+{res.TotalRows} {S.MergeRowUnit})"
-                : $"{S.MergedSavedTo} {System.IO.Path.GetFileName(sfd.FileName)}  ({S.TotalRowsMerged}: {res.TotalRows})";
+                : $"{S.MergedSavedTo} {System.IO.Path.GetFileName(sfd.FileName)}  ({S.LabelValue(S.TotalRowsMerged, res.TotalRows)})";
             MessageBox.Show($"{S.Exported}\n{sfd.FileName}", S.Success,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
             lblStatus.ForeColor = ThemeManager.Danger;
-            lblStatus.Text = $"{S.MergeFailed}: {ex.Message}";
-            MessageBox.Show($"{S.MergeFailed}:\n{ex.Message}", S.Error,
+            lblStatus.Text = S.LabelValue(S.MergeFailed, ex.Message);
+            MessageBox.Show(S.WithColon(S.MergeFailed) + Environment.NewLine + ex.Message, S.Error,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally { Cursor = Cursors.Default; }

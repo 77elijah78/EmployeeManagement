@@ -18,7 +18,7 @@ public static class UIFactory
     private struct Rect { public int Left, Top, Right, Bottom; }
 
     /// <summary>Inline padding for a TextBox, in pixels.</summary>
-    private const int InputPadX = 12;
+    private const int InputPadX = FormKit.CellPadX + 1;
 
     /// <summary>
     /// Inner padding (inline and vertical) for a TextBox.
@@ -67,7 +67,7 @@ public static class UIFactory
     // matches the buttons beside it. The 44 these used to default to made every such button
     // 4px taller than its row, which is exactly the misalignment this replaces.
     public static RoundedButton AccentButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
-    public static RoundedButton GhostButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.Border);
+    public static RoundedButton GhostButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
     public static RoundedButton SuccessButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(45, 155, 85), Color.White);
     public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(170, 50, 50), Color.White);
 
@@ -292,9 +292,9 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         {
             Dock = DockStyle.Fill, BackgroundColor = ThemeManager.BackMedium, BorderStyle = BorderStyle.None,
             CellBorderStyle = DataGridViewCellBorderStyle.Single, GridColor = ThemeManager.Border,
-            // The gutter is painted by RowPostPaint below, in the theme's colours and on the
-            // text's optical centre line. Leaving the built-in header on would draw the row
-            // number twice, once with GDI metrics and once with ours, and the two overlap.
+            // A gutter is only worth painting when there is a gutter to paint in: with the row
+            // headers off, the number below lands in the horizontal middle of the row and is
+            // drawn over the cells. Every screen here carries its own row-number column instead.
             RowHeadersVisible = false, RowHeadersWidth = FormKit.RowHeadW,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false,
             AllowUserToResizeRows = false, AllowUserToResizeColumns = true,
@@ -319,10 +319,15 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         g.RowPostPaint += (s, e) =>
         {
             var dg = (DataGridView)s!;
-            // Drawn with the same text layout as every other label in the app, so the gutter
-            // numbers share a baseline with the cell text beside them.
+            if (!dg.RowHeadersVisible) return;
+
+            // Only the header cell, never the row: painted across e.RowBounds the number sat in
+            // the middle of the row and on top of its cells. Drawn with the same text layout as
+            // every other label, so it shares a baseline with the cell text beside it.
+            var gutter = dg.GetCellDisplayRectangle(-1, e.RowIndex, false);
+            if (gutter.Width <= 0) return;
             TextLayout.DrawCentered(e.Graphics, (e.RowIndex + 1).ToString(), ThemeManager.Small,
-                ThemeManager.TextMuted, e.RowBounds);
+                ThemeManager.TextMuted, gutter);
         };
         return g;
     }
@@ -407,6 +412,17 @@ public class RoundedButton : Control
     protected override void OnMouseLeave(EventArgs e) { _h = false; _p = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { _p = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _p = false; Invalidate(); base.OnMouseUp(e); }
+
+    private Color GetAutomaticBorderColor()
+    {
+        if (BackgroundColor.A == 0) return ThemeManager.InputBorder;
+        Color fill = BackgroundColor;
+        return Color.FromArgb(fill.A,
+            (int)(fill.R * 0.78),
+            (int)(fill.G * 0.78),
+            (int)(fill.B * 0.78));
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -414,7 +430,8 @@ public class RoundedButton : Control
         var r = new Rectangle(0, 0, Width - 1, Height - 1); using var path = ThemeManager.RoundRect(r, Radius);
         var fill = _p ? BackgroundColor : (_h ? HoverColor : BackgroundColor);
         if (fill != Color.Transparent) { using var b = new SolidBrush(fill); g.FillPath(b, path); }
-        if (BorderColor.HasValue) { using var p = new Pen(BorderColor.Value, 1); g.DrawPath(p, path); }
+        Color outline = BorderColor ?? GetAutomaticBorderColor();
+        using (var p = new Pen(outline, 1)) g.DrawPath(p, path);
         TextLayout.DrawCentered(g, Text, Font, Enabled ? TextColor : ThemeManager.TextMuted, new Rectangle(0, 0, Width, Height));
     }
 }

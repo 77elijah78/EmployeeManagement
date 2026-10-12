@@ -66,15 +66,15 @@ private TextBox dtpFrom = null!, dtpTo = null!;
         cmbStatus.SelectedIndex = 0;
         cmbStatus.SelectedIndexChanged += (s2, e) => LoadOrders();
         lblCount = FormKit.Note("0 orders", ThemeManager.SmallBold, ThemeManager.TextMuted);
-        filters.Inline(S.Status + ":", cmbStatus, 130);
+        filters.Inline(S.WithColon(S.Status), cmbStatus, 130);
         filters.Space(FormKit.ItemGap + 6);
         filters.Add(lblCount);
 
         filters.Space(FormKit.ItemGap + 10);
         dateParts.Clear();
-        filters.Inline(S.From + ":", DatePart(dtpFrom = UIFactory.ShamsiDateBox(0, 0, 140, DateTime.Now.AddMonths(-1))), 140);
+        filters.Inline(S.WithColon(S.From), DatePart(dtpFrom = UIFactory.ShamsiDateBox(0, 0, 140, DateTime.Now.AddMonths(-1))), 140);
         filters.Space(FormKit.ItemGap);
-        filters.Inline(S.To + ":", DatePart(dtpTo = UIFactory.ShamsiDateBox(0, 0, 140)), 140);
+        filters.Inline(S.WithColon(S.To), DatePart(dtpTo = UIFactory.ShamsiDateBox(0, 0, 140)), 140);
         filters.Space(FormKit.ItemGap);
         var btnApply = DatePart(UIFactory.AccentButton(S.Apply, 0, 0, 90, FormKit.InputH));
         filters.Add(btnApply);
@@ -204,7 +204,7 @@ private void UpdateTabState()
             }
             lblCount.Text = $"{orders.Count} {S.EmployeeCount}";
         }
-        catch (Exception ex) { lblCount.Text = $"{S.Error}: {ex.Message}"; }
+        catch (Exception ex) { lblCount.Text = S.LabelValue(S.Error, ex.Message); }
     }
 
     private void Grid_CellFormatting(object? s, DataGridViewCellFormattingEventArgs e)

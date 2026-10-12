@@ -1,4 +1,5 @@
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 
 namespace EmployeeManagement.Helpers;
 
@@ -38,18 +39,19 @@ public static class ThemeManager
     // ── Text ──────────────────────────────────────────────────
     public static readonly Color TextPrimary     = Color.FromArgb(31, 31, 31);
     public static readonly Color TextSecondary   = Color.FromArgb(89, 89, 89);
-    public static readonly Color TextMuted       = Color.FromArgb(138, 138, 138);
+    // Muted text still needs enough contrast to be readable at the app's compact caption sizes.
+    public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
 
     // ── Borders ───────────────────────────────────────────────
-    public static readonly Color Border          = Color.FromArgb(212, 212, 212);
-    public static readonly Color BorderLight     = Color.FromArgb(228, 228, 228);
+    public static readonly Color Border          = Color.FromArgb(192, 198, 206);
+    public static readonly Color BorderLight     = Color.FromArgb(218, 222, 228);
 
     /// <summary>
     /// Border for interactive inputs and selectors. A shade darker than <see cref="Border"/>
     /// because those controls are drawn by hand: without a deliberate line they read as
     /// a hole in the page rather than a field you can click.
     /// </summary>
-    public static readonly Color InputBorder     = Color.FromArgb(166, 172, 180);
+    public static readonly Color InputBorder     = Color.FromArgb(144, 153, 164);
 
     public static readonly Color Transparent     = Color.Transparent;
 
@@ -61,9 +63,19 @@ public static class ThemeManager
     public static readonly Color CatPink    = Color.FromArgb(192, 80, 124);
     public static readonly Color CatCyan    = Color.FromArgb(31, 122, 140);
 
-    // ── Custom Font ───────────────────────────────────────────
-    private static PrivateFontCollection? _fontCollection;
-    private static string _fontFamily = "Segoe UI"; // fallback
+    // ── Typography ─────────────────────────────────────────────
+    // Segoe UI is a legible Windows UI face with Arabic-script fallback. The old bundled
+    // Titr Bold2 display face was being used for every field and grid cell; keep decorative
+    // fonts out of body copy. IranYekan is used for headings when supplied/installed.
+    private const string BodyFontFamily = "Segoe UI";
+    private const string EmbeddedIranYekanTtf = "EmployeeManagement.Assets.IranYekan.ttf";
+    private const string EmbeddedIranYekanOtf = "EmployeeManagement.Assets.IranYekan.otf";
+    private static PrivateFontCollection? _headingFontCollection;
+    private static FontFamily? _privateHeadingFontFamily;
+    // GDI+ keeps this pointer for the lifetime of the private collection.
+    private static IntPtr _headingFontMemory;
+    private static string _fontFamily = BodyFontFamily;
+    private static string _headingFontFamily = BodyFontFamily;
 
     // ── Fonts ─────────────────────────────────────────────────
     public static Font HeadingLarge  = null!;
@@ -76,50 +88,157 @@ public static class ThemeManager
     public static Font IconFont      = null!;
 
     /// <summary>
-    /// Call this at app startup. Loads custom Persian font if the file exists.
-    ///
-    /// HOW TO USE:
-    ///   1. Download a Persian font (.ttf) — e.g., Vazirmatn, IRANSans, Yekan, Samim
-    ///   2. Put the .ttf file in: Assets/PersianFont.ttf (next to the .exe)
-    ///   3. That's it — the app loads it automatically
-    ///
-    /// The font file path can also be set via:
-    ///   ThemeManager.Initialize("C:\path\to\MyFont.ttf");
+    /// Call this at app startup. Body text uses a readable system UI font; headings use an
+    /// optional IranYekan font from the supplied path, the Assets folder, an embedded resource,
+    /// or an installed font. Segoe UI is the fallback until an IranYekan file is provided.
     /// </summary>
-    public static void Initialize(string? customFontPath = null)
+    public static void Initialize(string? customHeadingFontPath = null)
     {
-        // Try to load custom font
-        var fontPath = customFontPath
-            ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "PersianFont.ttf");
+        DisposeFonts();
+        ReleaseHeadingFont();
 
-        if (File.Exists(fontPath))
-        {
-            try
-            {
-                _fontCollection = new PrivateFontCollection();
-                _fontCollection.AddFontFile(fontPath);
-                _fontFamily = _fontCollection.Families[0].Name;
-            }
-            catch
-            {
-                _fontFamily = "Segoe UI"; // fallback if font fails
-            }
-        }
+        _fontFamily = BodyFontFamily;
+        _headingFontFamily = ResolveHeadingFont(customHeadingFontPath) ?? BodyFontFamily;
 
-        // Create all font sizes using the loaded family
-        string f = _fontFamily;
-        HeadingLarge  = new Font(f, 22F, FontStyle.Bold);
-        HeadingMedium = new Font(f, 15F, FontStyle.Bold);
-        Body          = new Font(f, 11F, FontStyle.Regular);
-        BodyBold      = new Font(f, 11F, FontStyle.Bold);
-        Small         = new Font(f, 9.5F, FontStyle.Regular);
-        SmallBold     = new Font(f, 9.5F, FontStyle.Bold);
-        Tiny          = new Font(f, 8.5F, FontStyle.Regular);
+        HeadingLarge  = _privateHeadingFontFamily is null
+            ? new Font(_headingFontFamily, 22F, FontStyle.Bold)
+            : new Font(_privateHeadingFontFamily, 22F, FontStyle.Bold);
+        HeadingMedium = _privateHeadingFontFamily is null
+            ? new Font(_headingFontFamily, 16F, FontStyle.Bold)
+            : new Font(_privateHeadingFontFamily, 16F, FontStyle.Bold);
+        Body          = new Font(_fontFamily, 11.5F, FontStyle.Regular);
+        BodyBold      = new Font(_fontFamily, 11.5F, FontStyle.Bold);
+        Small         = new Font(_fontFamily, 10F, FontStyle.Regular);
+        SmallBold     = new Font(_fontFamily, 10F, FontStyle.Bold);
+        Tiny          = new Font(_fontFamily, 9F, FontStyle.Regular);
         IconFont      = new Font("Segoe UI Symbol", 14F, FontStyle.Regular);
     }
 
-    /// <summary>Get the name of the currently loaded font family.</summary>
+    private static string? ResolveHeadingFont(string? customHeadingFontPath)
+    {
+        string assets = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets");
+        string?[] fontPaths =
+        [
+            customHeadingFontPath,
+            Path.Combine(assets, "IranYekan.ttf"),
+            Path.Combine(assets, "IranYekan.otf"),
+        ];
+
+        foreach (string? fontPath in fontPaths)
+        {
+            if (string.IsNullOrWhiteSpace(fontPath) || !File.Exists(fontPath)) continue;
+            string? family = TryLoadHeadingFontFile(fontPath);
+            if (family is not null) return family;
+        }
+
+        string? embeddedFamily = TryLoadEmbeddedHeadingFont(EmbeddedIranYekanTtf)
+                              ?? TryLoadEmbeddedHeadingFont(EmbeddedIranYekanOtf);
+        if (embeddedFamily is not null) return embeddedFamily;
+
+        try
+        {
+            using var installed = new InstalledFontCollection();
+            return installed.Families
+                .FirstOrDefault(f => f.Name.Contains("IranYekan", StringComparison.OrdinalIgnoreCase))?.Name;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? TryLoadHeadingFontFile(string path)
+    {
+        PrivateFontCollection? collection = null;
+        try
+        {
+            collection = new PrivateFontCollection();
+            collection.AddFontFile(path);
+            FontFamily? loadedFamily = collection.Families.FirstOrDefault();
+            string? family = loadedFamily?.Name;
+            if (string.IsNullOrWhiteSpace(family) || loadedFamily is null)
+            {
+                collection.Dispose();
+                return null;
+            }
+
+            _headingFontCollection = collection;
+            _privateHeadingFontFamily = loadedFamily;
+            return family;
+        }
+        catch
+        {
+            collection?.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>Loads an optional embedded IranYekan font for single-file publishing.</summary>
+    private static string? TryLoadEmbeddedHeadingFont(string resourceName)
+    {
+        using Stream? resource = typeof(ThemeManager).Assembly.GetManifestResourceStream(resourceName);
+        if (resource is null) return null;
+
+        using var streamCopy = new MemoryStream();
+        resource.CopyTo(streamCopy);
+        byte[] fontBytes = streamCopy.ToArray();
+        if (fontBytes.Length == 0) return null;
+
+        var collection = new PrivateFontCollection();
+        IntPtr memory = Marshal.AllocHGlobal(fontBytes.Length);
+        try
+        {
+            Marshal.Copy(fontBytes, 0, memory, fontBytes.Length);
+            collection.AddMemoryFont(memory, fontBytes.Length);
+            FontFamily? loadedFamily = collection.Families.FirstOrDefault();
+            string? family = loadedFamily?.Name;
+            if (string.IsNullOrWhiteSpace(family) || loadedFamily is null)
+            {
+                collection.Dispose();
+                Marshal.FreeHGlobal(memory);
+                return null;
+            }
+
+            _headingFontCollection = collection;
+            _privateHeadingFontFamily = loadedFamily;
+            _headingFontMemory = memory;
+            return family;
+        }
+        catch
+        {
+            collection.Dispose();
+            Marshal.FreeHGlobal(memory);
+            return null;
+        }
+    }
+
+    private static void DisposeFonts()
+    {
+        HeadingLarge?.Dispose();
+        HeadingMedium?.Dispose();
+        Body?.Dispose();
+        BodyBold?.Dispose();
+        Small?.Dispose();
+        SmallBold?.Dispose();
+        Tiny?.Dispose();
+        IconFont?.Dispose();
+    }
+
+    private static void ReleaseHeadingFont()
+    {
+        _headingFontCollection?.Dispose();
+        _headingFontCollection = null;
+        _privateHeadingFontFamily = null;
+        if (_headingFontMemory == IntPtr.Zero) return;
+        Marshal.FreeHGlobal(_headingFontMemory);
+        _headingFontMemory = IntPtr.Zero;
+    }
+
+    /// <summary>Get the readable system family used for body text.</summary>
     public static string CurrentFontFamily => _fontFamily;
+
+    /// <summary>Get the optional family used for headings.</summary>
+    public static string CurrentHeadingFontFamily => _headingFontFamily;
 
     public static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r, int radius)
     {

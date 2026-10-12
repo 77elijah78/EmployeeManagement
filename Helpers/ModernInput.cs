@@ -43,16 +43,16 @@ public class ModernInput : TextBox
     public const int PadX = FormKit.CellPadX;
 
     private string _placeholder = "";
-    private Color _placeholderColor = ThemeManager.TextMuted;
+    private Color _placeholderColor = ThemeManager.TextSecondary;
 
     /// <summary>
-    /// Whether the placeholder hugs the right edge of the box.
+    /// Whether the placeholder is right-aligned rather than following the input's direction.
     /// <para>
     /// Defaults to true whatever the box's own direction is. The hint is interface text in
-    /// Persian, sitting under a right-aligned Persian caption; in a box that holds LTR digits
-    /// (a national code, a phone number) it used to follow the digits to the left edge, which
-    /// left the hint visually detached from the caption above it. The typed value keeps the
-    /// box's own direction — that is what makes digits and codes readable — only the hint moves.
+    /// Persian, sitting under a right-aligned Persian caption; it stays inset from the right
+    /// frame by the shared input padding even in fields that contain LTR digits. The typed value
+    /// keeps the box's own direction — that is what makes digits and codes readable — only the
+    /// hint alignment follows this setting.
     /// </para>
     /// </summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -137,7 +137,7 @@ public class ModernInput : TextBox
         if (!string.IsNullOrEmpty(Text)) return;
         if (Composing) return; // an IME candidate window is open — its text is not ours to cover
 
-        bool rtl = PlaceholderOnRight || RightToLeft == RightToLeft.Yes;
+        bool rtl = PlaceholderOnRight;
         var area = new Rectangle(1 + PadX, 1, Math.Max(1, Width - (PadX + 1) * 2), Math.Max(1, Height - 2));
 
         if (Multiline)

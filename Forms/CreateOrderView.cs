@@ -135,7 +135,7 @@ public class CreateOrderView : UserControl
         lblError = Status(card, ThemeManager.Danger, FormKit.CardPad + 300, f.Y);
         f.Gap(FormKit.SectionGap);
 
-        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.Border);
+        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
         btnClear.Click += (s2, e) => ClearForm();
         var btnMulti = MakeBtn("Multi Export", ThemeManager.CatPurple, Color.FromArgb(120, 80, 200), Color.White);
         btnMulti.Click += BtnMultiExport_Click;
@@ -217,7 +217,7 @@ public class CreateOrderView : UserControl
 
     private static RoundedButton MakeBtn(string text, Color? bg = null, Color? hover = null, Color? fg = null, Color? border = null)
     {
-        var btn = new RoundedButton { Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover, TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = border ?? (bg == null ? ThemeManager.Border : null), Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0) };
+        var btn = new RoundedButton { Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover, TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = border ?? (bg == null ? ThemeManager.InputBorder : null), Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0) };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
         btn.Size = new Size(Math.Max(68, sz.Width + 36), 40);
         return btn;

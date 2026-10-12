@@ -35,9 +35,14 @@ public class ImportEmployeesView : UserControl
     private ModernTextLabel lblSingleMsg = null!;
 
     // ── Excel import controls ──
+    // The tab is three bands: the picker on top, the preview grid in the middle, the import row
+    // at the bottom. They are docked, because their positions depend on a width the panel only
+    // has once it is on screen.
+    private Panel excelTop = null!, importBand = null!;
     private ModernTextLabel lblFilePath = null!, lblExcelMsg = null!, lblPreviewCount = null!;
     private DataGridView previewGrid = null!;
-    private RoundedButton btnImportAll = null!, btnShowAll = null!;
+    private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!;
+    private RoundedButton btnColsAll = null!, btnColsNone = null!;
     private List<Employee> parsedEmployees = [];
     private CheckedListBox clbImportCols = null!;
     private string currentImportPath = "";
@@ -66,7 +71,7 @@ public class ImportEmployeesView : UserControl
     {
         var stack = new Stack(this, FormKit.PagePad, FormKit.PagePad);
 
-        stack.Note("افزودن کارمند به‌صورت تکی، یا ورود گروهی از فایل اکسل.", ThemeManager.Small, ThemeManager.TextSecondary);
+        stack.Note(S.ImportPageNote, ThemeManager.Small, ThemeManager.TextSecondary);
         stack.Gap(FormKit.RowGapSm);
 
         // Tabs, then the tab body: both steps named, so the page does not depend on the tab
@@ -81,12 +86,18 @@ public class ImportEmployeesView : UserControl
         BuildSingleForm(singlePanel);
         BuildExcelPanel(excelPanel);
 
-        // Both tabs share the taller of the two bodies so switching tabs never moves the page.
-        int h = Math.Max(singlePanel.Height, excelPanel.Height);
-        singlePanel.Height = excelPanel.Height = h;
+        // Each body keeps the height its own content needs, and the Excel body then grows into
+        // whatever the page has left below the tabs. Sharing one height between the two — which
+        // this did — left the single-entry form standing in a strip of empty page as tall as the
+        // preview grid, and pinned the grid to a card height chosen at build time.
+        bodyTop = stack.Y;
+        singleBodyH = singlePanel.Height;
+        excelBodyH = excelPanel.Height;
 
         FormKit.Right(this, singlePanel, FormKit.PagePad, stack.Y, ContentW);
         FormKit.Right(this, excelPanel, FormKit.PagePad, stack.Y, ContentW);
+        Resize += (s, e) => FitBodies();
+        FitBodies();
 
         // The tab strip was decorative: SwitchTab was called once at startup but nothing was
         // wired to either button, so the Excel entry could never be opened.
@@ -95,7 +106,30 @@ public class ImportEmployeesView : UserControl
         SwitchTab(0);
     }
 
-    private Panel NewPanel() => new() { Size = new Size(ContentW, 10), BackColor = Color.Transparent };
+    /// <summary>
+    /// A tab body. Its background is the page colour rather than <c>Color.Transparent</c>: a
+    /// hand-painted button clears itself by filling with <c>Parent.BackColor</c>, and on a
+    /// transparent panel that fills with nothing, leaving the button's old pixels behind every
+    /// time it is repainted — tab switching smeared the toolbar across the form.
+    /// </summary>
+    private Panel NewPanel() => new() { Size = new Size(ContentW, 10), BackColor = ThemeManager.BackDark };
+
+    // Where the tab bodies start and how tall each one needs to be; see <see cref="FitBodies"/>.
+    private int bodyTop, singleBodyH, excelBodyH;
+
+    /// <summary>
+    /// Height of the tab bodies. The Excel body takes the room between the tabs and the bottom of
+    /// the page, never less than its own rows need, so the preview grid follows the window instead
+    /// of the page scrolling to reach it. The clamp keeps that stable: once the window is short
+    /// enough for the page's own scrollbar, the body stays at its natural height rather than
+    /// shrinking against the narrower client area and asking for the scrollbar again.
+    /// </summary>
+    private void FitBodies()
+    {
+        if (singlePanel is null || excelPanel is null) return;
+        singlePanel.Height = singleBodyH;
+        excelPanel.Height = Math.Max(excelBodyH, ClientSize.Height - bodyTop - FormKit.PagePad);
+    }
 
     private static RoundedButton NewTab(string text) => new()
     {
@@ -189,8 +223,10 @@ public class ImportEmployeesView : UserControl
         };
         s.Add(chkActive, gap: 16);
 
+        // Two lines are reserved rather than the one the line has when it is empty: a validation
+        // message wraps, and a wrapped second line used to land on the buttons under it.
         lblSingleMsg = Message(host, FormKit.CardPad, s.Y, 480);
-        s.Gap(FormKit.CardGap + FormKit.RowGapSm);
+        s.Gap(TextLayout.LineHeight(ThemeManager.Small) * 2 + FormKit.RowGapSm);
 
         var btnAdd = UIFactory.AccentButton(S.AddToSystem, 0, 0, 180, FormKit.ControlH);
         btnAdd.Click += BtnAddSingle_Click;
@@ -232,7 +268,7 @@ public class ImportEmployeesView : UserControl
 
         // National code is the app's only duplicate key — checked before anything is written.
         var existing = EmployeeService.FindByNationalCode(nc);
-        if (existing != null) { Fail($"{S.DuplicateInSystem}: {existing.FullName}"); txtNatCode.Focus(); return; }
+        if (existing != null) { Fail(S.LabelValue(S.DuplicateInSystem, existing.FullName)); txtNatCode.Focus(); return; }
 
         string[] colors = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         var emp = new Employee
@@ -250,11 +286,11 @@ public class ImportEmployeesView : UserControl
         try
         {
             EmployeeService.Create(emp);
-            lblSingleMsg.Text = $"{S.ImportComplete}: {emp.FullName}";
+            lblSingleMsg.Text = S.LabelValue(S.ImportComplete, emp.FullName);
             mainForm.RefreshEmployees();
             ClearSingleForm();
         }
-        catch (Exception ex) { Fail($"{S.Error}: {ex.Message}"); }
+        catch (Exception ex) { Fail(S.LabelValue(S.Error, ex.Message)); }
     }
 
     private void Fail(string message)
@@ -277,150 +313,247 @@ public class ImportEmployeesView : UserControl
     // ═══════════════════════════════════════════════════════════
     //   EXCEL IMPORT
     // ═══════════════════════════════════════════════════════════
+    private const int ExcelGridMinH = 180;
+
     private void BuildExcelPanel(Panel host)
     {
-        var s = new Stack(host, FormKit.CardPad, 16);
-
-        s.Title(S.ImportFromExcel);
-        s.Note("فایل ‎.xlsx را انتخاب کنید؛ ردیف اول باید سرستون‌ها باشد. تکراری‌ها فقط بر اساس «کد ملی» شناسایی می‌شوند.", lines: 2);
-
-        // ── File ──
-        s.Section(S.BrowseFile, s.Width);
-        int yFile = s.Y;
-
-        var btnBrowse = UIFactory.AccentButton(S.BrowseFile, 0, 0, 150, FormKit.InputH);
-        btnBrowse.Click += BtnBrowseExcel_Click;
-        var btnTemplate = UIFactory.GhostButton(S.DownloadTemplate, 0, 0, 170, FormKit.InputH);
-        btnTemplate.Click += BtnDownloadTemplate_Click;
-
-        var fileRow = new FormKit.Row(host, FormKit.CardPad, yFile, FormKit.InputH);
-        fileRow.Add(btnBrowse);
-        fileRow.Add(btnTemplate);
-
-        int pathMargin = FormKit.CardPad + btnBrowse.Width + FormKit.ItemGap + btnTemplate.Width + FormKit.ItemGap;
-        lblFilePath = RightAligned(host, S.NoFileSelected, ThemeManager.Small, ThemeManager.TextMuted,
-            pathMargin, yFile, FormKit.InputH, s.Width - pathMargin - 120);
-        lblFilePath.RightToLeft = RightToLeft.No;
-        lblFilePath.AutoEllipsis = true;
-
-        s.At(yFile + FormKit.InputH + FormKit.RowGap);
-
-        // ── Column picker ──
-        s.Section(S.ImportPickColumns, s.Width);
-        int yCols = s.Y;
-        var lblCols = FormKit.Caption(S.ImportPickColumns);
-        FormKit.Right(host, lblCols, FormKit.CardPad, yCols);
-        int yList = yCols + lblCols.Height + FormKit.LabelGap;
-
-clbImportCols = new CheckedListBox
-        {
-            Size = new Size(560, 150),
-            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
-            Font = ThemeManager.Body,
-            RightToLeft = RightToLeft.Yes, CheckOnClick = true,
-        };
-        clbImportCols.ItemCheck += ClbImportCols_ItemCheck;
-        FormKit.Right(host, clbImportCols, FormKit.CardPad, yList, 560);
-
-        var btnColsAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 150, 32);
-        btnColsAll.Click += (s2, e) => SetAllImportCols(true);
-        int colsBtnMargin = FormKit.CardPad + 560 + FormKit.ColGap;
-        var colsRow = new FormKit.Row(host, colsBtnMargin, yList + 150 - 32, 32);
-        colsRow.Add(btnColsAll);
-
-        s.At(yList + 150 + FormKit.RowGap);
-
-        // ── Preview ──
-        s.Section(S.Preview, s.Width);
-        int yPreview = s.Y;
-
-        btnShowAll = NewSegBtn(S.ShowAllRows, 170);
-        btnShowAll.Click += (s2, e) => { showOnlyDuplicates = false; RenderPreview(); };
-
-        var segRow = new FormKit.Row(host, FormKit.CardPad, yPreview, FormKit.InputH);
-        segRow.Add(btnShowAll, 170);
-
-        lblPreviewCount = FormKit.Note("", ThemeManager.SmallBold, ThemeManager.TextSecondary);
-        FormKit.Right(host, lblPreviewCount, FormKit.CardPad + 220 + FormKit.ItemGap + 170 + FormKit.ItemGap,
-            yPreview + (FormKit.InputH - lblPreviewCount.Height) / 2);
-
-        // The grid fills the space between the preview header and the import row, so every column is
-        // legible at any window height and the bottom of the card never has a floating strip of
-        // empty panel. The host is anchored top and bottom; the grid inside it is Fill.
-        int yGrid = yPreview + FormKit.InputH + FormKit.RowGap;
+        // Three bands: the picker docked on top, the preview grid in what is left in the middle,
+        // the import row docked at the bottom. Docking is resolved from the last child backwards,
+        // so the control that must take the leftover space — the grid — is added first.
+        //
+        // Placing the bottom row from host.Height instead (which is what this method used to do)
+        // put the import button on the card's title, because a panel is built before it is shown
+        // and still reports its 10px designer height; and a Fill grid inside a host with nothing
+        // docked above it covered the file row and the column picker. The result message was not
+        // even added to the panel, so nothing the tab had to say was visible.
         gridHost = new Panel
         {
             Dock = DockStyle.Fill, BackColor = ThemeManager.BackCard,
-            MinimumSize = new Size(0, 180),
+            // Inset from the card on both sides, so the table ends on the same two lines as the
+            // section rules above it; one pixel of it is left for the frame drawn below.
+            Margin = new Padding(FormKit.CardPad, 0, FormKit.CardPad, 0),
+            Padding = new Padding(1),
+            MinimumSize = new Size(0, ExcelGridMinH),
         };
-        gridHost.Paint += (s2, e) =>
+        gridHost.Paint += (s, e) =>
         {
             using var pen = new Pen(ThemeManager.Border, 1);
             e.Graphics.DrawRectangle(pen, 0, 0, gridHost.Width - 1, gridHost.Height - 1);
         };
         host.Controls.Add(gridHost);
-        FormKit.Right(host, gridHost, FormKit.CardPad, yGrid, s.Width);
-        gridHost.Resize += (s2, e) => { if (previewGrid != null) previewGrid.Size = new Size(gridHost.Width - 2, gridHost.Height - 2); };
 
+        BuildPreviewGrid();
+
+        importBand = new Panel
+        {
+            Dock = DockStyle.Bottom, Height = FormKit.ControlH + FormKit.RowGapSm * 2,
+            Margin = new Padding(0), BackColor = ThemeManager.BackDark,
+        };
+        host.Controls.Add(importBand);
+        BuildImportBand(importBand);
+
+        excelTop = new Panel
+        {
+            Dock = DockStyle.Top, Height = 10, Width = Math.Max(FormKit.MinContentW, ContentW),
+            Margin = new Padding(0), BackColor = ThemeManager.BackDark,
+        };
+        BuildExcelTop(excelTop);
+        host.Controls.Add(excelTop);   // last in, so it docks first and keeps the top edge
+
+        host.Height = excelTop.Height + ExcelGridMinH + importBand.Height;
+    }
+
+    /// <summary>
+    /// The preview table: one column per field the importer knows, plus the row number from the
+    /// file, the outcome of validating the row and why. It is Fill inside <see cref="gridHost"/>,
+    /// so it grows with the card instead of being measured against an unsized host.
+    /// </summary>
+    private void BuildPreviewGrid()
+    {
         previewGrid = UIFactory.ModernGrid();
+        // Fitted to their content rather than to the card: fourteen columns squeezed into one
+        // width ellipsise every header and truncate every value, which is the opposite of what a
+        // validation report is for. A column that does not fit scrolls, and its full text is in
+        // the cell tooltip.
+        previewGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        previewGrid.ShowCellToolTips = true;
+        previewGrid.CellToolTipTextNeeded += (s, e) =>
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            e.ToolTipText = previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "";
+        };
+
+        // The outcome first, nearest the reading edge: the row, whether it will be imported and
+        // why not. Only then the fields themselves.
         previewGrid.Columns.AddRange([
-            new DataGridViewTextBoxColumn { Name = "Row",        HeaderText = S.RowNum,       FillWeight = 4  },
-            new DataGridViewTextBoxColumn { Name = "FirstName",  HeaderText = S.FirstName,    FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "LastName",   HeaderText = S.LastName,     FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "FatherName", HeaderText = S.FatherName,   FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "NatCode",    HeaderText = S.NationalCode, FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "Passport",   HeaderText = S.Passport,     FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "BirthDate",  HeaderText = S.BirthDate,    FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "Phone",      HeaderText = S.Phone,        FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "BankAccount",HeaderText = S.BankAccount,  FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "Position",   HeaderText = S.Position,     FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "HireDate",   HeaderText = S.HireDate,     FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "Address",    HeaderText = S.Address,      FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "Status",     HeaderText = S.Status,       FillWeight = 7  },
-            new DataGridViewTextBoxColumn { Name = "Errors",     HeaderText = S.ErrorColumn,  FillWeight = 18 },
+            new DataGridViewTextBoxColumn { Name = "Row",         HeaderText = S.RowNum,       Width = 60  },
+            new DataGridViewTextBoxColumn { Name = "Status",      HeaderText = S.Status,       Width = 80  },
+            new DataGridViewTextBoxColumn { Name = "Errors",      HeaderText = S.ErrorColumn,  Width = 300 },
+            new DataGridViewTextBoxColumn { Name = "FirstName",   HeaderText = S.FirstName,    Width = 90  },
+            new DataGridViewTextBoxColumn { Name = "LastName",    HeaderText = S.LastName,     Width = 110 },
+            new DataGridViewTextBoxColumn { Name = "FatherName",  HeaderText = S.FatherName,   Width = 90  },
+            new DataGridViewTextBoxColumn { Name = "NatCode",     HeaderText = S.NationalCode, Width = 110 },
+            new DataGridViewTextBoxColumn { Name = "Passport",    HeaderText = S.Passport,     Width = 118 },
+            new DataGridViewTextBoxColumn { Name = "BirthDate",   HeaderText = S.BirthDate,    Width = 104 },
+            new DataGridViewTextBoxColumn { Name = "Phone",       HeaderText = S.Phone,        Width = 118 },
+            new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount,  Width = 196 },
+            new DataGridViewTextBoxColumn { Name = "Position",    HeaderText = S.Position,     Width = 130 },
+            new DataGridViewTextBoxColumn { Name = "HireDate",    HeaderText = S.HireDate,     Width = 112 },
+            new DataGridViewTextBoxColumn { Name = "Address",     HeaderText = S.Address,      Width = 240 },
         ]);
         previewGrid.CellFormatting += PreviewGrid_CellFormatting;
+        // Painted on the grid's own surface because a docked child covers the panel behind it.
+        previewGrid.Paint += (s, e) =>
+        {
+            var g = (DataGridView)s!;
+            if (g.Rows.Count > 0) return;
+            var rect = new Rectangle(0, g.ColumnHeadersHeight, g.ClientSize.Width,
+                Math.Max(0, g.ClientSize.Height - g.ColumnHeadersHeight));
+            TextLayout.DrawCentered(e.Graphics, S.ExcelPreviewEmpty, ThemeManager.Body, ThemeManager.TextMuted, rect);
+        };
         gridHost.Controls.Add(previewGrid);
+    }
 
-        // ── Import ──
-        btnImportAll = UIFactory.SuccessButton(S.ImportOnlyValid, 0, 0, 250, FormKit.ControlH);
+    /// <summary>
+    /// The picker: which file, which of its columns are read, and which rows the preview shows.
+    /// One symmetric inset (CardPad) on the band, so the section rules, the checklist, the grid
+    /// and the import button all end on the same two lines.
+    /// </summary>
+    private void BuildExcelTop(Panel top)
+    {
+        var s = new Stack(top, FormKit.CardPad, FormKit.CardPad);
+        int w = Math.Max(FormKit.MinContentW, top.ClientSize.Width) - FormKit.CardPad * 2;
+
+        s.Title(S.ImportFromExcel);
+        s.Note(S.ImportExcelNote, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+
+        // ── File ──
+        s.Section(S.SectionFile, w);
+
+        var btnBrowse = UIFactory.AccentButton(S.BrowseFile, 0, 0, 160, FormKit.InputH);
+        btnBrowse.Click += BtnBrowseExcel_Click;
+        var btnTemplate = UIFactory.GhostButton(S.DownloadTemplate, 0, 0, 180, FormKit.InputH);
+        btnTemplate.Click += BtnDownloadTemplate_Click;
+
+        int yFile = s.Y;
+        var fileRow = new FormKit.Row(top, FormKit.CardPad, yFile, FormKit.InputH);
+        fileRow.Add(btnBrowse, 160);
+        fileRow.Add(btnTemplate, 180);
+
+        // The path gets exactly what the two buttons leave it, and stops there: the box is that
+        // width from the start, so a longer file name ellipsises inside it instead of growing
+        // sideways over the buttons next to it.
+        int pathW = Math.Max(140, w - fileRow.Used);
+        lblFilePath = new ModernTextLabel
+        {
+            Text = S.NoFileSelected, Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
+            BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight, AutoEllipsis = true,
+            RightToLeft = RightToLeft.No,   // a path is left-to-right text
+            MaximumSize = new Size(pathW, FormKit.CaptionH * 2 + 4),
+        };
+        FormKit.Right(top, lblFilePath, FormKit.CardPad + fileRow.Used,
+            yFile + (FormKit.InputH - FormKit.CaptionH) / 2, pathW);
+
+        s.Gap(FormKit.InputH + FormKit.RowGap);
+
+        // ── Which columns of the file become fields ──
+        s.Section(S.ImportPickColumns, w);
+
+        btnColsAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 120, 30);
+        btnColsAll.Click += (s2, e) => SetAllImportCols(true);
+        btnColsNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 120, 30);
+        btnColsNone.Click += (s2, e) => SetAllImportCols(false);
+        btnColsAll.Enabled = btnColsNone.Enabled = false;   // no columns until a file is read
+
+        int yPick = s.Y;
+        var pickRow = new FormKit.Row(top, FormKit.CardPad, yPick, 30);
+        pickRow.Add(btnColsAll, 120);
+        pickRow.Add(btnColsNone, 120);
+
+        var lblPickNote = FormKit.Caption(S.ImportColsNote, color: ThemeManager.TextMuted, font: ThemeManager.Small);
+        FormKit.Right(top, lblPickNote, FormKit.CardPad + pickRow.Used,
+            yPick + (30 - lblPickNote.Height) / 2);
+
+        s.Gap(30 + FormKit.LabelGap);
+
+        int itemH = TextLayout.LineHeight(ThemeManager.Body) + 6;
+        int listH = itemH * 3 + FormKit.RowGapSm;
+        clbImportCols = new CheckedListBox
+        {
+            Size = new Size(w, listH),
+            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body,
+            RightToLeft = RightToLeft.Yes, CheckOnClick = true,
+            BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, ItemHeight = itemH,
+        };
+        clbImportCols.ItemCheck += ClbImportCols_ItemCheck;
+        FormKit.Right(top, clbImportCols, FormKit.CardPad, s.Y, w);
+        clbImportCols.Enabled = false;
+
+        s.Gap(listH + FormKit.RowGap);
+
+        // ── Preview ──
+        s.Section(S.Preview, w);
+        int yPreview = s.Y;
+
+        // Both filters of the preview are on screen: the count of duplicates is reported, so
+        // being unable to jump to them was a dead end. PaintTab marks which one is showing.
+        btnShowAll = NewSegBtn(S.ShowAllRows, 150);
+        btnShowAll.Click += (s2, e) => { showOnlyDuplicates = false; RenderPreview(); };
+        btnShowDupes = NewSegBtn(S.ShowOnlyDuplicates, 190);
+        btnShowDupes.Click += (s2, e) => { showOnlyDuplicates = true; RenderPreview(); };
+        btnShowDupes.Enabled = false;   // nothing to filter until a file has been read
+        PaintTab(btnShowAll, true);
+        PaintTab(btnShowDupes, false);
+
+        var segRow = new FormKit.Row(top, FormKit.CardPad, yPreview, FormKit.InputH);
+        segRow.Add(btnShowAll, 150);
+        segRow.Add(btnShowDupes, 190);
+
+        // Read off the row's own cursor: the counts sit where the buttons end, not at a fixed
+        // 220px that belonged to a second button that was never added.
+        lblPreviewCount = FormKit.Note("", ThemeManager.SmallBold, ThemeManager.TextSecondary);
+        segRow.At(lblPreviewCount, 0);
+
+        top.Height = yPreview + FormKit.InputH + FormKit.RowGapSm;
+    }
+
+    /// <summary>
+    /// The card's action row: the import button on the right and the outcome of the last parse
+    /// beside it. Both are laid out from the band's own width — the only width here that is known
+    /// at build time — and re-laid out whenever the band is resized with the window.
+    /// </summary>
+    private void BuildImportBand(Panel band)
+    {
+        btnImportAll = UIFactory.SuccessButton(S.ImportOnlyValid, 0, 0, 290, FormKit.ControlH);
         btnImportAll.Enabled = false;
         btnImportAll.Click += BtnImportAll_Click;
-        // The import row sits under the grid and the grid fills the space above it, so the card
-        // grows with the window instead of clipping the preview or leaving a floating strip of
-        // empty panel at the bottom.
-        int importBandH = FormKit.ControlH + FormKit.CaptionH + FormKit.ItemGap;
-        var importRow = new FormKit.Row(host, FormKit.CardPad, 0, FormKit.ControlH);
-        importRow.Add(btnImportAll);
-        btnImportAll.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        btnImportAll.Location = new Point(Math.Max(0, host.Width - FormKit.CardPad - btnImportAll.Width),
-            host.Height - importBandH - FormKit.ControlH);
+        band.Controls.Add(btnImportAll);
 
         lblExcelMsg = new ModernTextLabel
         {
-            Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(host.Width - FormKit.CardPad - btnImportAll.Width - FormKit.ItemGap - FormKit.CardPad, FormKit.CaptionH * 4 + 4),
+            Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleRight, AutoEllipsis = true,
         };
-        lblExcelMsg.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        lblExcelMsg.Location = new Point(Math.Max(0, host.Width - FormKit.CardPad - lblExcelMsg.Width),
-            host.Height - importBandH + (FormKit.ControlH - FormKit.CaptionH) / 2);
+        band.Controls.Add(lblExcelMsg);
 
-        host.Height = s.Y + FormKit.CardPad;
+        band.Resize += (s, e) => LayoutImportBand();
+        LayoutImportBand();
     }
 
-    /// <summary>A label pinned to the right edge of a band, vertically centred in it, ellipsised.</summary>
-    private static ModernTextLabel RightAligned(Control host, string text, Font font, Color color,
-        int margin, int top, int bandHeight, int maxWidth)
+    private void LayoutImportBand()
     {
-        var lbl = new ModernTextLabel
-        {
-            Text = text, Font = font, ForeColor = color, BackColor = Color.Transparent,
-            TextAlign = ContentAlignment.MiddleRight,
-        };
-        var sz = TextLayout.MeasureOneLine(text, font);
-        int w = Math.Max(Math.Min(maxWidth, Math.Max(80, sz.Width + 4)), 80);
-        FormKit.Right(host, lbl, margin, top + (bandHeight - FormKit.CaptionH) / 2, w);
-        return lbl;
+        if (importBand is null || btnImportAll is null || lblExcelMsg is null) return;
+
+        int bw = importBand.ClientSize.Width, bh = importBand.ClientSize.Height;
+        int x = Math.Max(FormKit.CardPad, bw - FormKit.CardPad - btnImportAll.Width);
+        btnImportAll.Location = new Point(x, (bh - btnImportAll.Height) / 2);
+
+        int msgW = Math.Max(180, x - FormKit.ItemGap - FormKit.CardPad);
+        int msgH = FormKit.CaptionH * 2 + 6;
+        lblExcelMsg.MaximumSize = new Size(msgW, msgH);
+        lblExcelMsg.Size = new Size(msgW, msgH);
+        lblExcelMsg.Location = new Point(FormKit.CardPad, (bh - msgH) / 2);
     }
 
     /// <summary>
@@ -462,7 +595,7 @@ clbImportCols = new CheckedListBox
         using var ofd = new OpenFileDialog
         {
             Title = S.BrowseFile,
-            Filter = "Excel Files (*.xlsx)|*.xlsx",
+            Filter = S.ExcelFileFilter,
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
         };
 
@@ -514,6 +647,14 @@ clbImportCols = new CheckedListBox
         validatedRows.Clear();
         shownRows.Clear();
         previewGrid.Rows.Clear();
+        lblPreviewCount.Text = "";
+        lblExcelMsg.Text = "";
+        btnImportAll.Enabled = false;
+        btnImportAll.Text = S.ImportOnlyValid;
+        showOnlyDuplicates = false;
+        btnShowDupes.Enabled = false;
+        PaintTab(btnShowAll, true);
+        PaintTab(btnShowDupes, false);
 
         try
         {
@@ -542,7 +683,12 @@ clbImportCols = new CheckedListBox
                 dataStartRow = 3;
             }
             if (!detected.Any(d => d.Field is "FirstName" or "LastName"))
-            { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = S.FirstNameRequired; return; }
+            {
+                ClearImportColumnPicker();
+                lblExcelMsg.ForeColor = ThemeManager.Danger;
+                lblExcelMsg.Text = S.ImportNeedNameCols;
+                return;
+            }
 
             // Graphical column picker
             RefreshImportColChecklist(detected);
@@ -580,8 +726,8 @@ clbImportCols = new CheckedListBox
                     BankAccount = Get("BankAccount"), CompanyCode = Get("CompanyCode"), Address = Get("Address"),
                     AvatarColor = avatarCols[Random.Shared.Next(avatarCols.Length)],
                 };
-                if (DateTime.TryParse(Get("BirthDate"), out var bd)) emp.BirthDate = bd; else emp.BirthDate = new DateTime(1990, 1, 1);
-                if (DateTime.TryParse(Get("HireDate"), out var hd)) emp.HireDate = hd; else emp.HireDate = DateTime.Today;
+                emp.BirthDate = ParseDateCell(Get("BirthDate")) ?? new DateTime(1990, 1, 1);
+                emp.HireDate = ParseDateCell(Get("HireDate")) ?? DateTime.Today;
                 var ia = Get("IsActive"); emp.IsActive = string.IsNullOrWhiteSpace(ia) || ia is "1" or "true" or "True" or "yes" or "Yes";
 
                 parsedEmployees.Add(emp);
@@ -591,7 +737,42 @@ clbImportCols = new CheckedListBox
             validatedRows = ImportValidationService.ValidateForImport(parsedEmployees, startRowNum: dataStartRow);
             RenderPreview();
         }
-        catch (Exception ex) { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = $"Parse error: {ex.Message}"; }
+        catch (Exception ex) { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = S.LabelValue(S.ParseError, ex.Message); }
+    }
+
+    /// <summary>
+    /// Reads one date cell. A cell typed as a date in Excel arrives as a real Gregorian date and
+    /// is parsed as one; a cell typed by hand in a Persian file is usually Shamsi, and
+    /// <see cref="DateTime.TryParse"/> alone would read "1403/07/19" as the year 1403 — so a
+    /// year in the Shamsi range is converted first, with Persian digits normalised.
+    /// </summary>
+    private static DateTime? ParseDateCell(string raw)
+    {
+        raw = NormalizeDigits(raw ?? "").Trim();
+        if (raw.Length == 0) return null;
+
+        var parts = raw.Split('/', '-');
+        if (parts.Length == 3 && int.TryParse(parts[0], out int y) && y is >= 1300 and <= 1500)
+        {
+            var shamsi = ShamsiDate.FromShamsi($"{parts[0]}/{parts[1]}/{parts[2]}");
+            if (shamsi.HasValue) return shamsi;
+        }
+        return DateTime.TryParse(raw, out var g) ? g : null;
+    }
+
+    /// <summary>Persian and Arabic digits become ASCII, so a typed ۱۴۰۳/۰۷/۱۹ is readable.</summary>
+    private static string NormalizeDigits(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var sb = new System.Text.StringBuilder(value.Length);
+        foreach (char c in value)
+            sb.Append(c switch
+            {
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + (c - '\u06F0')),   // ۰-۹
+                >= '\u0660' and <= '\u0669' => (char)('0' + (c - '\u0660')),   // ٠-٩
+                _ => c,
+            });
+        return sb.ToString();
     }
 
     /// <summary>
@@ -600,12 +781,16 @@ clbImportCols = new CheckedListBox
     /// </summary>
     private void RenderPreview()
     {
-        previewGrid.SuspendLayout();
-        previewGrid.Rows.Clear();
-
         int duplicates = validatedRows.Count(r => r.IsDuplicate);
         int invalid = validatedRows.Count(r => !r.IsDuplicate && !r.IsValid);
         int valid = validatedRows.Count(r => r.IsValid);
+
+        // A filter with nothing to show is not a filter — fall back to the whole file rather than
+        // leave an empty grid the user has to work out the reason for.
+        if (duplicates == 0) showOnlyDuplicates = false;
+
+        previewGrid.SuspendLayout();
+        previewGrid.Rows.Clear();
 
         UpdateShownRows();
         foreach (var vr in shownRows)
@@ -617,42 +802,65 @@ clbImportCols = new CheckedListBox
                 ? (vr.DuplicateOfRow.HasValue ? $"{vr.DuplicateReason} — {S.RowNum} {vr.DuplicateOfRow}" : vr.DuplicateReason)
                 : vr.ErrorSummary;
 
-            previewGrid.Rows.Add(vr.RowNumber, emp.FirstName, emp.LastName, emp.FatherName,
+            previewGrid.Rows.Add(vr.RowNumber, status, note,
+                emp.FirstName, emp.LastName, emp.FatherName,
                 ImportValidationService.NormalizeNationalCode(emp.NationalCode),
                 emp.PassportNumber, ShamsiDate.ToShamsi(emp.BirthDate), emp.Phone,
                 emp.BankAccount, emp.Position,
-                ShamsiDate.ToShamsi(emp.HireDate), emp.Address,
-                status, note);
+                ShamsiDate.ToShamsi(emp.HireDate), emp.Address);
         }
         previewGrid.ResumeLayout();
         previewGrid.ClearSelection();
 
-lblPreviewCount.Text = $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid}   ·   {S.DuplicateRows}: {duplicates}";
-        lblPreviewCountmodules
+        lblPreviewCount.Text = validatedRows.Count == 0
+            ? S.NoRowsInFile
+            : string.Join("   ·   ", S.LabelValue(S.ValidRows, valid), S.LabelValue(S.InvalidRows, invalid), S.LabelValue(S.DuplicateRows, duplicates));
+        // The count hugs its text, and the text has just changed width: re-apply the row's right
+        // offsets so the label does not drift off the line the buttons end on.
+        FormKit.AnchorRight(excelTop, FormKit.CardPad);
 
-        PaintTab(btnShowAll, true);
+        // One of the two filters is always marked — painting only the first one active, as this
+        // did before, made the highlighted button lie about what the grid was showing.
+        PaintTab(btnShowAll, !showOnlyDuplicates);
+        PaintTab(btnShowDupes, showOnlyDuplicates);
+        btnShowDupes.Enabled = duplicates > 0;
 
         btnImportAll.Enabled = valid > 0;
         btnImportAll.Text = $"{S.ImportOnlyValid} ({valid})";
 
         if (duplicates > 0)
         {
-            lblExcelMsgmodules
+            lblExcelMsg.ForeColor = ThemeManager.Warning;
             lblExcelMsg.Text = $"{duplicates} {S.DuplicateRows} ({S.DuplicateByNC}) — {S.ImportOnlyValid}";
         }
         else if (invalid > 0)
         {
             lblExcelMsg.ForeColor = ThemeManager.Danger;
-            lblExcelMsg.Text = $"{invalid} {S.InvalidRows} — {S.ErrorColumn}";
+            lblExcelMsg.Text = $"{invalid} {S.InvalidRows} — {S.SeeErrorColumn}";
         }
         else
         {
             lblExcelMsg.ForeColor = ThemeManager.Success;
-            lblExcelMsg.Text = $"{valid} {S.RowValid}";
+            lblExcelMsg.Text = validatedRows.Count == 0 ? S.NoRowsInFile : $"{valid} {S.RowValid}";
         }
     }
 
     // ─── Graphical column picker ─────────────────────────────
+    private void ClearImportColumnPicker()
+    {
+        suppressImportColEvents = true;
+        try
+        {
+            clbImportCols.Items.Clear();
+            importCheckFields.Clear();
+            importColsKey = "";
+        }
+        finally { suppressImportColEvents = false; }
+
+        clbImportCols.Enabled = false;
+        btnColsAll.Enabled = btnColsNone.Enabled = false;
+    }
+
     private void RefreshImportColChecklist(List<(string Raw, string Field, int Col)> detected)
     {
         string key = string.Join("|", detected.Select(d => d.Raw + "=" + d.Field));
@@ -673,6 +881,10 @@ lblPreviewCount.Text = $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid
             }
         }
         finally { suppressImportColEvents = false; }
+
+        bool any = clbImportCols.Items.Count > 0;
+        clbImportCols.Enabled = any;
+        btnColsAll.Enabled = btnColsNone.Enabled = any;
     }
 
     private void ClbImportCols_ItemCheck(object? sender, ItemCheckEventArgs e)
@@ -730,7 +942,7 @@ lblPreviewCount.Text = $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid
         }
 
         lblExcelMsg.ForeColor = ThemeManager.Success;
-        lblExcelMsg.Text = $"{S.ImportComplete}: {imported} — {skipped} {S.InvalidRows}" + (dupes > 0 ? $" — {dupes} {S.DuplicateRows}" : "");
+        lblExcelMsg.Text = S.LabelValue(S.ImportComplete, $"{imported} — {skipped} {S.InvalidRows}" + (dupes > 0 ? $" — {dupes} {S.DuplicateRows}" : ""));
         mainForm.RefreshEmployees();
 
         // Re-reading the file reports the rows just written as duplicates of the system.
@@ -742,8 +954,8 @@ lblPreviewCount.Text = $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid
         using var sfd = new SaveFileDialog
         {
             Title = S.DownloadTemplate,
-            Filter = "Excel Files (*.xlsx)|*.xlsx",
-            FileName = "EmployeeImportTemplate.xlsx",
+            Filter = S.ExcelFileFilter,
+            FileName = S.ImportTemplateFile,
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
         };
 
@@ -751,41 +963,73 @@ lblPreviewCount.Text = $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid
 
         try
         {
-            using var workbook = new XLWorkbook();
-            var ws = workbook.Worksheets.Add("Employees");
-
-            string[] headers = ["FirstName", "LastName", "FatherName", "NationalCode", "Phone",
-                               "Department", "Position", "CompanyCode", "BankAccount", "HireDate"];
-            for (int i = 0; i < headers.Length; i++)
-            {
-                ws.Cell(1, i + 1).Value = headers[i];
-                ws.Cell(1, i + 1).Style.Font.Bold = true;
-                ws.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromArgb(79, 107, 237);
-                ws.Cell(1, i + 1).Style.Font.FontColor = XLColor.White;
-            }
-
-            ws.Cell(2, 1).Value = "علی";
-            ws.Cell(2, 2).Value = "رضایی";
-            ws.Cell(2, 3).Value = "محمد";
-            ws.Cell(2, 4).Value = "0012345678";
-            ws.Cell(2, 5).Value = "09123456789";
-            ws.Cell(2, 6).Value = "Engineering";
-            ws.Cell(2, 7).Value = "Software Engineer";
-            ws.Cell(2, 8).Value = "N1001";
-            ws.Cell(2, 9).Value = "000000000000000000000000";
-            ws.Cell(2, 10).Value = DateTime.Now.ToString("yyyy-MM-dd");
-
-            ws.Columns().AdjustToContents();
-            workbook.SaveAs(sfd.FileName);
+            WriteImportTemplate(sfd.FileName);
 
             var lbl = activeTab == 0 ? lblSingleMsg : lblExcelMsg;
             lbl.ForeColor = ThemeManager.Success;
-            lbl.Text = $"{S.TemplateSaved}: {Path.GetFileName(sfd.FileName)}";
+            lbl.Text = $"{S.TemplateSaved} {Path.GetFileName(sfd.FileName)}";
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Failed to save template: {ex.Message}", S.Error,
+            MessageBox.Show(S.LabelValue(S.SaveTemplateError, ex.Message), S.Error,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    /// <summary>
+    /// A blank import template: one header row naming the columns the importer reads, and one
+    /// sample row showing what a filled row looks like.
+    /// <para>
+    /// The headers are the app's own field labels from <see cref="S"/> — the same list the
+    /// preview grid, the column picker and the single-entry form are captioned with — rather than
+    /// a second, English copy of them written out here. A template whose headers are not the words
+    /// the importer recognises is how a whole column gets silently dropped, and the labels are the
+    /// one thing on the sheet the user must not have to translate by hand.
+    /// <see cref="NormalizeHeader"/> maps these labels back to their fields, and accepts the
+    /// English names too, so a file built either way still imports.
+    /// </para>
+    /// </summary>
+    private static void WriteImportTemplate(string path)
+    {
+        string[] headers = [S.FirstName, S.LastName, S.FatherName, S.NationalCode, S.Phone,
+                           S.Department, S.Position, S.CompanyCode, S.BankAccount, S.HireDate];
+
+        // A sample department is only a sample if it exists: take the first real one, so the row
+        // can be imported as-is and the employee shows up under a filter rather than under none.
+        string dept = "";
+        try { dept = EmployeeService.GetDepartments().FirstOrDefault()?.Name ?? ""; } catch { }
+
+        string[] sample =
+        [
+            S.SampleFirstName, S.SampleLastName, S.SampleFatherName,
+            S.SampleNationalCode, S.SamplePhone, dept, S.SamplePosition,
+            S.SampleCompanyCode, S.SampleBankAccount, DateTime.Today.ToString("yyyy-MM-dd"),
+        ];
+
+        using var workbook = new XLWorkbook();
+        var ws = workbook.Worksheets.Add(S.ImportSheetName);
+        ws.RightToLeft = true;   // the sheet reads right to left, like every screen in the app
+
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var cell = ws.Cell(1, i + 1);
+            cell.Value = headers[i];
+            cell.Style.Font.Bold = true;
+            cell.Style.Font.FontColor = XLColor.White;
+            cell.Style.Font.FontSize = 11;
+            cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
+            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        }
+
+        for (int i = 0; i < sample.Length && i < headers.Length; i++)
+        {
+            ws.Cell(2, i + 1).Value = sample[i];
+            ws.Cell(2, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        }
+
+        ws.Row(1).Height = 30;
+        ws.Columns().AdjustToContents();
+        foreach (var col in ws.Columns()) if (col.Width < 15) col.Width = 15;
+        workbook.SaveAs(path);
     }
 }

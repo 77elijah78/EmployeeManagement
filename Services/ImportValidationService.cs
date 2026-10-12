@@ -81,28 +81,28 @@ public static class ImportValidationService
 
             // ── Required fields ──
             if (string.IsNullOrWhiteSpace(emp.FirstName))
-                row.Errors.Add($"{S.FirstName}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.FirstName, S.NCRequired));
 
             if (string.IsNullOrWhiteSpace(emp.LastName))
-                row.Errors.Add($"{S.LastName}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.LastName, S.NCRequired));
 
             if (string.IsNullOrWhiteSpace(emp.FatherName))
-                row.Errors.Add($"{S.FatherName}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.FatherName, S.NCRequired));
 
             var phone = emp.Phone?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(phone))
-                row.Errors.Add($"{S.Phone}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.Phone, S.NCRequired));
 
             var bankAcc = NormalizeBankAccount(emp.BankAccount);
             if (string.IsNullOrWhiteSpace(bankAcc))
-                row.Errors.Add($"{S.BankAccount}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.BankAccount, S.NCRequired));
 
             // ── National code: the one and only duplicate key ──
             var nc = NormalizeNationalCode(emp.NationalCode);
             if (nc.Length == 0)
-                row.Errors.Add($"{S.NationalCode}: {S.NCRequired}");
+                row.Errors.Add(S.LabelValue(S.NationalCode, S.NCRequired));
             else if (nc.Length != 10)
-                row.Errors.Add($"{S.NationalCode}: {S.NC10Digits}");
+                row.Errors.Add(S.LabelValue(S.NationalCode, S.NC10Digits));
             else if (systemNCs.Contains(nc))
             {
                 row.IsDuplicate = true;
@@ -121,19 +121,19 @@ public static class ImportValidationService
 
             // ── Bank account format ──
             if (bankAcc.Length > 0 && bankAcc.Length != 24)
-                row.Errors.Add($"{S.BankAccount}: {S.BankAccount24}");
+                row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24));
 
             // ── Phone format ──
             var ph = StripSeparators(phone);
             if (ph.Length > 0 && (ph.Length < 8 || !ph.All(char.IsDigit)))
-                row.Errors.Add($"{S.Phone}: {S.NC10Digits}");
+                row.Errors.Add(S.LabelValue(S.Phone, S.NC10Digits));
 
             // ── Dates ──
             if (emp.BirthDate > DateTime.Today)
-                row.Errors.Add($"{S.BirthDate}: {S.BirthInPast}");
+                row.Errors.Add(S.LabelValue(S.BirthDate, S.BirthInPast));
 
             if (emp.ExitDate.HasValue && emp.ExitDate.Value < emp.HireDate)
-                row.Errors.Add($"{S.ExitDate}: {S.ExitAfterHire}");
+                row.Errors.Add(S.LabelValue(S.ExitDate, S.ExitAfterHire));
 
             results.Add(row);
         }

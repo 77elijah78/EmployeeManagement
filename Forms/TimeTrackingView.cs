@@ -49,9 +49,9 @@ public class TimeTrackingView : UserControl
         var btnExport = UIFactory.GhostButton(S.Export, 0, 0, 90, FormKit.InputH);
         btnExport.Click += BtnExport_Click;
 
-        bar.Inline(S.Department + ":", cmbDept, 180);
+        bar.Inline(S.WithColon(S.Department), cmbDept, 180);
         bar.Space(FormKit.ItemGap + 8);
-        bar.Inline(S.Period + ":", cmbPeriod, 160);
+        bar.Inline(S.WithColon(S.Period), cmbPeriod, 160);
         bar.Space(FormKit.ItemGap + 8);
         bar.Add(btnImport);
         bar.Add(btnTemplate);
@@ -69,9 +69,9 @@ public class TimeTrackingView : UserControl
         };
         FormKit.Right(this, summaryBar, FormKit.PagePad, s.Y, ContentW);
 
-        lblRemote = Stat(summaryBar, S.RemoteDays + ":", ThemeManager.CatPurple, 0);
-        lblInCompany = Stat(summaryBar, S.InCompanyDays + ":", ThemeManager.CatCyan, 240);
-        lblTotal = Stat(summaryBar, S.TotalDays + ":", ThemeManager.Accent, 480);
+        lblRemote = Stat(summaryBar, S.WithColon(S.RemoteDays), ThemeManager.CatPurple, 0);
+        lblInCompany = Stat(summaryBar, S.WithColon(S.InCompanyDays), ThemeManager.CatCyan, 240);
+        lblTotal = Stat(summaryBar, S.WithColon(S.TotalDays), ThemeManager.Accent, 480);
 
         // Height from the content: the big value is taller than a plain label, so a fixed 64px
         // band clipped the numbers' descenders.
