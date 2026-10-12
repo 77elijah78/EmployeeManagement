@@ -87,7 +87,7 @@ public class TimeTrackingView : UserControl
         var gridBox = new Panel
         {
             Size = new Size(ContentW, 360), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
-            BackColor = ThemeManager.BackMedium, Padding = new Padding(FormKit.BorderWidth),
+            BackColor = ThemeManager.BackMedium, Padding = new Padding(FormKit.BorderInset),
         };
         gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
         FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);

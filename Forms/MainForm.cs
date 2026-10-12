@@ -121,7 +121,7 @@ public class MainForm : Form
         headerBar.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
-            int y = Math.Max(0, headerBar.Height - FormKit.BorderWidth / 2 - 1);
+            float y = Math.Max(0F, headerBar.Height - FormKit.BorderWidth / 2F);
             e.Graphics.DrawLine(p, 0, y, headerBar.Width, y);
         };
         Controls.Add(headerBar);

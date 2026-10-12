@@ -1,6 +1,7 @@
 using System.Drawing.Drawing2D;
 using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace EmployeeManagement.Helpers;
 
@@ -18,40 +19,86 @@ public static class UIFactory
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
-    /// <summary>Inline padding for a TextBox, measured from the inside edge of its own frame.</summary>
-    private const int InputPadX = ModernInput.PadX + FormKit.BorderWidth;
+    /// <summary>Inline padding for a TextBox, measured from the inside edge of its own outline.</summary>
+    private const int InputPadX = ModernInput.PadX + FormKit.BorderInset;
+
+    private sealed class TextMarginsConfig
+    {
+        public int Left;
+        public int Right;
+        public bool Hooked;
+    }
+
+    private static readonly ConditionalWeakTable<TextBox, TextMarginsConfig> TextMarginConfigs = new();
 
     /// <summary>
-    /// Inner padding (inline and vertical) for a TextBox.
+    /// Sets a text box's editable rectangle to its own outlined interior.
     /// <para>
-    /// <c>EM_SETMARGINS</c> handles the inline axis. The vertical axis has no margin
-    /// message: Windows centres a single-line edit's line box itself, and pins the text
-    /// rectangle (via <c>EM_SETRECT</c>) only on multiline controls — so multiline boxes
-    /// get their top/bottom padding set explicitly, while a single-line box gets whatever
-    /// centring its height allows and is sized for that elsewhere.
+    /// <c>EM_SETMARGINS</c> gives the native edit symmetric horizontal room. A normal WinForms
+    /// single-line edit has no controllable vertical format rectangle and centres the font's
+    /// line box rather than its actual ink. <see cref="ModernInput"/> deliberately uses the
+    /// multiline edit surface so <c>EM_SETRECT</c> can place that line at its optical centre.
     /// </para>
-    /// Safe to call before the handle exists; re-applied on resize because the rectangle
-    /// is absolute, and on handle creation because changing <see cref="TextBox.Multiline"/>
-    /// rebuilds the window.
+    /// The settings are remembered and reapplied after the native handle, font or size changes.
     /// </summary>
     public static void SetTextMargins(TextBox tb, int left = InputPadX, int right = InputPadX)
     {
-        void Apply()
+        var config = TextMarginConfigs.GetOrCreateValue(tb);
+        config.Left = Math.Max(0, left);
+        config.Right = Math.Max(0, right);
+
+        if (!config.Hooked)
         {
-            nint lp = (nint)(((uint)left & 0xFFFF) | ((uint)right << 16));
-            SendMessage(tb.Handle, EM_SETMARGINS, (nint)0x3, lp);
-
-            if (!tb.Multiline) return;
-
-            int padY = Math.Max(3, (tb.ClientSize.Height - TextLayout.LineHeight(tb.Font)) / 2);
-            // A negative Right/Bottom means "that many pixels in from that edge".
-            var r = new Rect { Left = left, Top = padY, Right = -right, Bottom = -padY };
-            SendMessage(tb.Handle, EM_SETRECT, (nint)0, ref r);
+            config.Hooked = true;
+            tb.HandleCreated += (s, e) => RefreshTextMargins(tb);
+            tb.Resize += (s, e) => RefreshTextMargins(tb);
+            tb.FontChanged += (s, e) => RefreshTextMargins(tb);
         }
 
-        if (tb.IsHandleCreated) Apply();
-        else tb.HandleCreated += (s, e) => Apply();
-        tb.Resize += (s, e) => Apply();
+        RefreshTextMargins(tb);
+    }
+
+    /// <summary>Re-applies a text box's remembered editable rectangle after its mode changes.</summary>
+    public static void RefreshTextMargins(TextBox tb)
+    {
+        if (!tb.IsHandleCreated || !TextMarginConfigs.TryGetValue(tb, out var config)) return;
+
+        int left = config.Left;
+        int right = config.Right;
+        nint lp = (nint)(((uint)left & 0xFFFF) | ((uint)right << 16));
+        SendMessage(tb.Handle, EM_SETMARGINS, (nint)0x3, lp);
+
+        // EM_SETRECT is defined for multiline edit controls only. ModernInput is deliberately
+        // multiline under the hood, even for its one-line visual mode.
+        if (!tb.Multiline) return;
+
+        int width = Math.Max(1, tb.ClientSize.Width);
+        int height = Math.Max(1, tb.ClientSize.Height);
+        int border = FormKit.BorderInset;
+        int top;
+
+        if (tb is ModernInput { UseSingleLineLayout: true })
+        {
+            int lineHeight = Math.Max(1, TextLayout.LineHeight(tb.Font));
+            int opticalLift = TextLayout.OpticalOffset("کارمندان", tb.Font);
+            int idealTop = (height - lineHeight) / 2 - opticalLift;
+            int maxTop = Math.Max(border, height - border - 1);
+            top = Math.Clamp(idealTop, border, maxTop);
+        }
+        else
+        {
+            // A genuine multi-line editor uses a modest top inset, not centre alignment.
+            top = Math.Min(Math.Max(border + 6, border), Math.Max(border, height - border - 1));
+        }
+
+        var rect = new Rect
+        {
+            Left = Math.Min(left, Math.Max(0, width - 1)),
+            Top = top,
+            Right = Math.Max(left + 1, width - right),
+            Bottom = Math.Max(top + 1, height - border),
+        };
+        SendMessage(tb.Handle, EM_SETRECT, (nint)0, ref rect);
     }
 
     public static Panel Card(int x, int y, int w, int h)
@@ -79,11 +126,10 @@ public static class UIFactory
     public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(170, 50, 50), Color.White);
 
     /// <summary>
-    /// Creates the standard text input: right-aligned and vertically centred in its own framed
-    /// rectangle, with Persian digit glyphs and a small inset on both sides. <paramref
-    /// name="rtl"/> controls bidi shaping only; even LTR codes start at the right edge so every
-    /// field follows the Persian layout. Set <paramref name="usePersianDigits"/> to false for
-    /// technical values that must remain machine-readable while being edited.
+    /// Creates the standard outlined text input. Its value and empty-state hint are centred on
+    /// both axes inside the input's own rounded frame; <paramref name="rtl"/> controls only
+    /// bidirectional shaping. Set <paramref name="usePersianDigits"/> to false for technical
+    /// values that must remain machine-readable while being edited.
     /// </summary>
     public static ModernInput ModernTextBox(int x, int y, int w = 300, bool isPassword = false,
         bool rtl = true, bool usePersianDigits = true)
@@ -94,10 +140,18 @@ public static class UIFactory
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
             RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
-            TextAlign = HorizontalAlignment.Right,
+            TextAlign = HorizontalAlignment.Center,
             UsePersianDigits = usePersianDigits && !isPassword,
         };
-        if (isPassword) tb.UseSystemPasswordChar = true;
+        if (isPassword)
+        {
+            // Native password masking is only guaranteed by Windows for a single-line edit.
+            // It still gets the same centred horizontal alignment and outlined appearance;
+            // the native edit supplies its own vertical line-box centring in this one case.
+            tb.Multiline = false;
+            tb.UseSystemPasswordChar = true;
+            RefreshTextMargins(tb);
+        }
         return tb;
     }
 
@@ -127,15 +181,15 @@ public static class UIFactory
         return p;
     }
 
-    /// <summary>Black two-pixel divider line for section separation.</summary>
+    /// <summary>Thin divider line for section separation.</summary>
     public static Panel Divider(int x, int y, int width)
-        => new() { Location = new Point(x, y), Size = new Size(width, FormKit.BorderWidth), BackColor = ThemeManager.Border };
+        => new() { Location = new Point(x, y), Size = new Size(width, FormKit.BorderInset), BackColor = ThemeManager.Border };
 
     public static ModernComboBox ModernCombo(int x, int y, int w = 300)
         => new() { Location = new Point(x, y), Width = w };
 
     /// <summary>
-    /// Gives a native list or checklist the same black two-pixel frame as an input. The native
+    /// Gives a native list or checklist the same black 1.5px outline as an input. The native
     /// control is left responsible for its selection and checkbox behaviour; only its sunken
     /// system border is removed and replaced with the app-owned frame.
     /// </summary>
@@ -151,14 +205,14 @@ public static class UIFactory
 /// A stock <see cref="ComboBox"/> with <see cref="FlatStyle.Flat"/> draws no outline of
 /// its own — on a white card the control is just a hole where the arrow used to be, so
 /// it does not read as something you can click. Owner-drawing the items lets the closed
-/// box paint its own background, text and black two-pixel border, and keeps the text on the
+/// box paint its own background, text and black 1.5px border, and keeps the text on the
 /// same optical centre line as the text boxes and buttons next to it.
 /// </para>
 /// </summary>
 public class ModernComboBox : ComboBox
 {
-    // Measured from the outer edge: 2px frame + 10px inner input padding, matching ModernInput.
-    private const int PadX = ModernInput.PadX + FormKit.BorderWidth;
+    // Measured from the outer edge: rounded outline reserve + inner input padding, matching ModernInput.
+    private const int PadX = ModernInput.PadX + FormKit.BorderInset;
 
     /// <summary>Rows shown in the drop-down before it starts scrolling.</summary>
     private const int MaxVisibleRows = 8;
@@ -286,9 +340,10 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
             Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted, textRect,
             rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
 
-        // The combo redraws its own frame after this notification, so the app frame is painted
-        // inside the client edge. It deliberately stays black while focused as well.
-        FormKit.DrawFrame(g, Enabled ? ThemeManager.InputBorder : ThemeManager.Border, ClientRectangle);
+        // Use the same restrained rounded outline as a text field. A selector is not editable,
+        // so it deliberately remains black while focused instead of borrowing the text field's
+        // accent focus state.
+        FormKit.DrawInputFrame(g, Enabled ? ThemeManager.InputBorder : ThemeManager.Border, ClientRectangle);
     }
 }
 
@@ -316,7 +371,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
             Location = new Point(x, y), Size = new Size(w, FormKit.InputH),
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body, BorderStyle = BorderStyle.FixedSingle,
-            RightToLeft = RightToLeft.Yes, TextAlign = HorizontalAlignment.Right,
+            RightToLeft = RightToLeft.Yes, TextAlign = HorizontalAlignment.Center,
         };
 
     public static DataGridView ModernGrid()
@@ -388,7 +443,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
     }
 
     /// <summary>
-    /// A themed list box: the same black two-pixel frame and text inset as <see cref="ModernInput"/>
+    /// A themed list box: the same black 1.5px outline and text inset as <see cref="ModernInput"/>
     /// and <see cref="ModernComboBox"/>, so a list sitting next to a text box does not read as a
     /// different control. The frame is painted rather than taken from
     /// <see cref="ListBox.BorderStyle"/> because the stock border is a sunken 3D edge in a
@@ -432,7 +487,7 @@ public class ThemedListBox : ListBox
             using (var b = new SolidBrush(ThemeManager.BackCardHover)) e.Graphics.FillRectangle(b, e.Bounds);
 
         var text = Items[e.Index]?.ToString() ?? "";
-        int padX = ModernInput.PadX + FormKit.BorderWidth;
+        int padX = ModernInput.PadX + FormKit.BorderInset;
         var inset = new Rectangle(e.Bounds.X + padX, e.Bounds.Y,
                                   Math.Max(1, e.Bounds.Width - padX * 2), e.Bounds.Height);
         TextLayout.DrawCentered(e.Graphics, text, Font,

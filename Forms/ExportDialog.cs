@@ -123,7 +123,7 @@ public class ExportDialog : Form
 public class TimeExportDialog : Form
 {
     private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!;
-    private TextBox dtpFrom = null!, dtpTo = null!;
+    private ModernInput dtpFrom = null!, dtpTo = null!;
     private Label lblInfo = null!;
     private List<Employee> employees = [];
 

@@ -40,7 +40,7 @@ public class EmployeesView : UserControl
         toolbarPanel.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
-            int y = Math.Max(0, toolbarPanel.Height - FormKit.BorderWidth / 2 - 1);
+            float y = Math.Max(0F, toolbarPanel.Height - FormKit.BorderWidth / 2F);
             e.Graphics.DrawLine(p, 0, y, toolbarPanel.Width, y);
         };
         toolbar = toolbarPanel;
@@ -191,7 +191,7 @@ public class EmployeesView : UserControl
     private void BuildSearchField()
     {
         int hint = TextLayout.MeasureOneLine(S.PlaceholderSearch, ThemeManager.Body).Width;
-        int inputInset = ModernInput.PadX + FormKit.BorderWidth;
+        int inputInset = ModernInput.PadX + FormKit.BorderInset;
         int width = Math.Min(380, Math.Max(300, hint + inputInset * 2 + 40));
 
         txtSearch = UIFactory.ModernTextBox(0, 0, width);
@@ -297,7 +297,7 @@ public class EmployeesView : UserControl
             {
                 var g = e2.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 using var lp = new Pen(ThemeManager.Border, FormKit.BorderWidth);
-                int dividerY = Math.Max(0, card.Height - FormKit.BorderWidth / 2 - 1);
+                float dividerY = Math.Max(0F, card.Height - FormKit.BorderWidth / 2F);
                 g.DrawLine(lp, 0, dividerY, card.Width, dividerY);
                 if (hov) { using var ab = new SolidBrush(ThemeManager.Accent); g.FillRectangle(ab, card.Width - 3, 0, 3, card.Height); }
                 // RTL parent mirrors Paint coordinates: x=14 = 14px from RIGHT edge

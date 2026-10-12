@@ -45,8 +45,8 @@ public class ExcelMergeView : UserControl
     private Label lblFilesInfo = null!, lblColsTitle = null!;
     private Label lblRowsInfo = null!, lblRowsNote = null!, lblStatus = null!;
     private Label lblBasePath = null!, lblBaseNote = null!;
-    private TextBox txtHeaderRow = null!, txtSheetName = null!;
-    private TextBox txtColSearch = null!, txtRowSearch = null!;
+    private ModernInput txtHeaderRow = null!, txtSheetName = null!;
+    private ModernInput txtColSearch = null!, txtRowSearch = null!;
     private CheckBox chkMatchHeader = null!, chkHeaderOnce = null!;
     private CheckBox chkSourceCol = null!, chkFormatting = null!, chkAppend = null!;
     private RadioButton rbRowsMode = null!, rbSheetsMode = null!;

@@ -8,7 +8,7 @@ namespace EmployeeManagement.Forms;
 public class DepartmentsView : UserControl
 {
     private DataGridView grid = null!;
-    private TextBox txtName = null!, txtHead = null!, txtDeputy = null!, txtManager = null!;
+    private ModernInput txtName = null!, txtHead = null!, txtDeputy = null!, txtManager = null!;
     private ComboBox cmbColor = null!;
     private ModernTextLabel lblMsg = null!;
     private int? editingId;
@@ -100,7 +100,7 @@ public class DepartmentsView : UserControl
         var gridBox = new Panel
         {
             Size = new Size(ContentW, 300), BackColor = ThemeManager.BackMedium,
-            Padding = new Padding(FormKit.BorderWidth),
+            Padding = new Padding(FormKit.BorderInset),
         };
         FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
         gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);

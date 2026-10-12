@@ -4,26 +4,19 @@ using System.Text;
 namespace EmployeeManagement.Helpers;
 
 /// <summary>
-/// The app's text input: a flat black two-pixel frame and a placeholder that sits exactly
-/// where the text it stands in for will appear.
+/// The app's outlined text input.
 /// <para>
-/// The built-in <see cref="TextBox.PlaceholderText"/> is the OS cue banner: its colour is
-/// whatever the system theme picked, it disappears the moment the box takes focus, and its
-/// position is decided by the edit control rather than by this app's metrics — which is why
-/// placeholders drifted away from the text baseline in the RTL forms. Drawing the hint here,
-/// with <see cref="TextLayout"/> and the same insets the edit control uses for real text, makes
-/// the two identical by construction.
+/// A stock WinForms edit control has no optical vertical-alignment setting. Its single-line
+/// mode centres a font's line box, which leaves B Yekan's actual glyphs low in a tall field.
+/// This control therefore uses the native edit surface in multiline mode, limits it to one
+/// logical line, and gives that surface an explicit, optically centred edit rectangle. The
+/// native control still owns selection, caret, IME composition and accessibility; only its
+/// geometry and outline are app-owned.
 /// </para>
 /// <para>
-/// The frame is painted too, so <see cref="BorderStyle"/> is <see cref="System.Windows.Forms.BorderStyle.None"/>
-/// and the control looks like the hand-drawn combo next to it instead of carrying a sunken
-/// 3D edge the flat theme does not have.
-/// </para>
-/// <para>
-/// Painting happens after the native control has painted (WM_PAINT is forwarded first), which
-/// is why the text, caret and IME composition stay untouched. Text insets are
-/// <see cref="PadX"/> plus the two-pixel frame, applied through the same EM_SETMARGINS call the
-/// rest of the app uses, so a click also puts the caret where the glyphs are.
+/// The built-in <see cref="TextBox.PlaceholderText"/> is an OS cue banner whose position is
+/// not tied to the edit rectangle. The replacement below is drawn with the exact same inside
+/// bounds as the typed value, so empty and filled fields have one consistent centre line.
 /// </para>
 /// </summary>
 public class ModernInput : TextBox
@@ -39,25 +32,49 @@ public class ModernInput : TextBox
     private static extern int ImmGetCompositionString(nint hIMC, uint index, StringBuilder buf, int len);
     [DllImport("imm32.dll")] private static extern bool ImmReleaseContext(nint hWnd, nint hIMC);
 
-    /// <summary>Padding between an input's own frame and its text, in pixels.</summary>
+    /// <summary>Padding between an input's own outline and its text, in pixels.</summary>
     public const int PadX = FormKit.InputPadX;
 
     private string _placeholder = "";
     private Color _placeholderColor = ThemeManager.TextSecondary;
     private bool _convertingDigits;
+    private bool _useSingleLineLayout = true;
 
     /// <summary>
-    /// Whether the placeholder is right-aligned rather than following the input's direction.
-    /// <para>
-    /// Defaults to true whatever the box's own direction is. The hint is interface text in
-    /// Persian, sitting under a right-aligned Persian caption; it stays inset from the right
-    /// frame by the shared input padding even in fields that contain LTR digits. The typed value
-    /// keeps the box's own direction — that is what makes digits and codes readable — only the
-    /// hint alignment follows this setting.
-    /// </para>
+    /// Keeps this edit control to one logical, optically centred line. It is true for ordinary
+    /// fields and search boxes. Set it to false for a genuine multi-line editor such as an
+    /// order description; that editor keeps the same outline and side inset but starts at the
+    /// top of its own text rectangle.
     /// </summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool PlaceholderOnRight { get; set; } = true;
+    public bool UseSingleLineLayout
+    {
+        get => _useSingleLineLayout;
+        set
+        {
+            if (_useSingleLineLayout == value) return;
+            _useSingleLineLayout = value;
+            if (value)
+            {
+                // EM_SETRECT works on a multiline native edit. It is still one logical line:
+                // wrapping, scroll bars and Enter are all disabled below.
+                Multiline = true;
+                WordWrap = false;
+                ScrollBars = System.Windows.Forms.ScrollBars.None;
+                AcceptsReturn = false;
+            }
+            UIFactory.RefreshTextMargins(this);
+            InvalidateDecorations();
+        }
+    }
+
+    /// <summary>
+    /// Whether the placeholder is anchored to the right edge instead of sharing the centred
+    /// field alignment. The default is false: a hint and a typed value occupy the same visual
+    /// centre, as in the outlined-field reference.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool PlaceholderOnRight { get; set; }
 
     /// <summary>Hint shown while the box is empty. Shadows the OS cue banner.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -74,9 +91,13 @@ public class ModernInput : TextBox
         set { _placeholderColor = value; InvalidateDecorations(); }
     }
 
-    /// <summary>Frame colour. Defaults to the theme's black input border.</summary>
+    /// <summary>Unfocused outline colour. Defaults to the theme's black input border.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color BorderColor { get; set; } = ThemeManager.InputBorder;
+
+    /// <summary>Focused outline colour, matching the app accent and the outlined-field cue.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Color FocusBorderColor { get; set; } = ThemeManager.Accent;
 
     /// <summary>
     /// Converts typed and programmatic Latin/Arabic-Indic digits to Persian glyphs while keeping
@@ -88,16 +109,23 @@ public class ModernInput : TextBox
 
     public ModernInput()
     {
-        // A single-line TextBox is AutoSize by default, so the moment its handle exists the
-        // control shrinks itself to the font's line box (26px for the theme font) and every
-        // row built around a 36px box ends up with mismatched heights.
+        // TextBox otherwise resizes itself to the font's line box as soon as its handle exists.
         AutoSize = false;
         BorderStyle = BorderStyle.None;
         BackColor = ThemeManager.BackInput;
-        // All values start at the Persian reading edge. RightToLeft still controls bidi shaping;
-        // TextAlign keeps LTR codes and usernames anchored to the same right inset.
-        TextAlign = HorizontalAlignment.Right;
-        UIFactory.SetTextMargins(this, PadX + FormKit.BorderWidth);
+
+        // A multiline native edit is required for a controllable formatting rectangle. The
+        // public surface remains a normal one-line field unless a caller deliberately changes
+        // UseSingleLineLayout for a long-form editor.
+        Multiline = true;
+        WordWrap = false;
+        ScrollBars = System.Windows.Forms.ScrollBars.None;
+        AcceptsReturn = false;
+
+        // Centre in both axes inside the field itself. Side margins remain symmetric so typing,
+        // hit-testing and the custom placeholder all use the same interior rectangle.
+        TextAlign = HorizontalAlignment.Center;
+        UIFactory.SetTextMargins(this, PadX + FormKit.BorderInset);
     }
 
     protected override void OnEnabledChanged(EventArgs e)
@@ -105,10 +133,32 @@ public class ModernInput : TextBox
         base.OnEnabledChanged(e);
         BackColor = Enabled ? ThemeManager.BackInput : ThemeManager.BackSurface;
         ForeColor = Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted;
+        InvalidateDecorations();
     }
 
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); InvalidateDecorations(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); InvalidateDecorations(); }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        // Raise KeyDown first: existing forms use Enter on a login/password field to submit.
+        base.OnKeyDown(e);
+        if (UseSingleLineLayout && e.KeyCode == Keys.Enter)
+        {
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        if (UseSingleLineLayout && (e.KeyChar == '\r' || e.KeyChar == '\n'))
+        {
+            e.Handled = true;
+            return;
+        }
+        base.OnKeyPress(e);
+    }
 
     protected override void OnTextChanged(EventArgs e)
     {
@@ -143,17 +193,17 @@ public class ModernInput : TextBox
 
     protected override void WndProc(ref Message m)
     {
-        // The two-pixel frame is not part of the text area. Nudge a click that lands on the
-        // frame into the editable rectangle so the caret honours the same inside padding as the
-        // text and placeholder.
+        // The 1.5px outline is not part of the editable rectangle. Nudge a click that lands in
+        // its rounded edge into the usable interior so caret placement honours the same padding
+        // that the text and placeholder use.
         if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
         {
             long lp = m.LParam;
             int x = (short)(lp & 0xFFFF);
-            if (x < FormKit.BorderWidth || x >= Width - FormKit.BorderWidth)
+            int frame = FormKit.BorderInset;
+            if (x < frame || x >= Width - frame)
             {
-                int contentX = Math.Clamp(x, FormKit.BorderWidth,
-                    Math.Max(FormKit.BorderWidth, Width - FormKit.BorderWidth - 1));
+                int contentX = Math.Clamp(x, frame, Math.Max(frame, Width - frame - 1));
                 m.LParam = (nint)((lp & ~0xFFFFL) | (ushort)(short)contentX);
             }
         }
@@ -168,37 +218,36 @@ public class ModernInput : TextBox
         if (IsHandleCreated) Invalidate();
     }
 
-    /// <summary>Paints the frame and, when the box is empty, the placeholder.</summary>
+    /// <summary>Paints the 1.5px rounded outline and, when empty, the centred placeholder.</summary>
     private void PaintDecorations()
     {
         using var g = CreateGraphics();
 
-        // Focus is communicated by the caret and selection; keeping the outline black makes
-        // every input frame match the requested black-border language in both states.
-        Color frame = !Enabled || ReadOnly ? ThemeManager.Border : BorderColor;
-        FormKit.DrawFrame(g, frame, ClientRectangle);
+        Color frame = !Enabled || ReadOnly
+            ? ThemeManager.Border
+            : Focused ? FocusBorderColor : BorderColor;
+        FormKit.DrawInputFrame(g, frame, ClientRectangle);
 
         if (string.IsNullOrEmpty(_placeholder)) return;
         if (!string.IsNullOrEmpty(Text)) return;
         if (Composing) return; // an IME candidate window is open — its text is not ours to cover
 
-        bool rtl = PlaceholderOnRight;
-        int insetX = FormKit.BorderWidth + PadX;
-        var area = new Rectangle(insetX, FormKit.BorderWidth,
-            Math.Max(1, Width - insetX * 2), Math.Max(1, Height - FormKit.BorderWidth * 2));
+        int insetX = FormKit.BorderInset + PadX;
+        var area = new Rectangle(insetX, FormKit.BorderInset,
+            Math.Max(1, Width - insetX * 2), Math.Max(1, Height - FormKit.BorderInset * 2));
         string placeholder = PersianDigits.ToPersian(_placeholder);
 
-        if (Multiline)
+        if (!UseSingleLineLayout)
         {
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
-                      | (rtl ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter
+                      | (PlaceholderOnRight ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter)
                       | TextFormatFlags.WordBreak;
             TextRenderer.DrawText(g, placeholder, Font, area, _placeholderColor, flags);
         }
         else
         {
             TextLayout.DrawCentered(g, placeholder, Font, _placeholderColor, area,
-                rtl ? TextFormatFlags.Right : TextFormatFlags.Left);
+                PlaceholderOnRight ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter);
         }
     }
 

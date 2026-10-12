@@ -9,7 +9,7 @@ public class CreateOrderView : UserControl
 {
     private CheckedListBox chkEmployees = null!;
     private ComboBox cmbPriority = null!;
-    private TextBox txtTitle = null!, txtDescription = null!, txtSearch = null!, dtpDue = null!;
+    private ModernInput txtTitle = null!, txtDescription = null!, txtSearch = null!, dtpDue = null!;
     private CheckBox chkHasDue = null!;
     private Label lblError = null!, lblSuccess = null!, lblSelected = null!;
     private Panel? orderCard;
@@ -195,13 +195,16 @@ public class CreateOrderView : UserControl
         };
     }
 
-    /// <summary>A multi-line description box: same padding and margins as every other input.</summary>
-    private static TextBox NewDescription()
+    /// <summary>A genuine multi-line description box: it keeps the shared outline and inset but starts text at the top.</summary>
+    private static ModernInput NewDescription()
     {
         var tb = UIFactory.ModernTextBox(0, 0, 100);
+        tb.UseSingleLineLayout = false;
         tb.Multiline = true;
+        tb.WordWrap = true;
         tb.ScrollBars = ScrollBars.Vertical;
         tb.TextAlign = HorizontalAlignment.Right;
+        UIFactory.RefreshTextMargins(tb);
         return tb;
     }
 

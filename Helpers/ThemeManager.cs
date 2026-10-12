@@ -43,7 +43,7 @@ public static class ThemeManager
     public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
 
     // ── Borders ───────────────────────────────────────────────
-    // All app-drawn frames share one solid black colour. Their two-pixel stroke is defined in
+    // All app-drawn frames share one solid black colour. Their 1.5px stroke is defined in
     // FormKit.BorderWidth, so inputs, cards, selectors and button outlines do not drift apart.
     public static readonly Color Border          = Color.Black;
     public static readonly Color BorderLight     = Color.Black;
@@ -281,9 +281,23 @@ public static class ThemeManager
     public static string CurrentHeadingFontFamily => _fontFamily;
 
     public static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r, int radius)
+        => RoundRect((RectangleF)r, radius);
+
+    /// <summary>
+    /// Floating-point rounded bounds preserve fractional outline strokes. In particular, a
+    /// 1.5px input outline is centred at a 0.75px inset rather than being rounded to a visually
+    /// uneven one- or two-pixel edge.
+    /// </summary>
+    public static System.Drawing.Drawing2D.GraphicsPath RoundRect(RectangleF r, float radius)
     {
         var path = new System.Drawing.Drawing2D.GraphicsPath();
-        int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+        float d = Math.Min(radius * 2F, Math.Min(r.Width, r.Height));
+        if (d <= 0F)
+        {
+            path.AddRectangle(r);
+            return path;
+        }
+
         path.AddArc(r.X, r.Y, d, d, 180, 90);
         path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);

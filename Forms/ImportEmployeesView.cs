@@ -26,11 +26,11 @@ public class ImportEmployeesView : UserControl
     private Panel singlePanel = null!, excelPanel = null!;
 
     // ── Single form controls ──
-    private TextBox txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
+    private ModernInput txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
                     txtPassport = null!, txtPhone = null!, txtAddress = null!,
                     txtPosition = null!, txtBankAccount = null!, txtCompanyCode = null!;
     private ComboBox cmbDept = null!;
-    private TextBox dtpHire = null!, dtpBirth = null!;
+    private ModernInput dtpHire = null!, dtpBirth = null!;
     private CheckBox chkActive = null!;
     private ModernTextLabel lblSingleMsg = null!;
 
@@ -330,9 +330,9 @@ public class ImportEmployeesView : UserControl
         {
             Dock = DockStyle.Fill, BackColor = ThemeManager.BackCard,
             // Inset from the card on both sides, so the table ends on the same two lines as the
-            // section rules above it; two pixels of it are left for the frame drawn below.
+            // section rules above it; a rounded-up two-pixel layout inset is left for the 1.5px frame drawn below.
             Margin = new Padding(FormKit.CardPad, 0, FormKit.CardPad, 0),
-            Padding = new Padding(FormKit.BorderWidth),
+            Padding = new Padding(FormKit.BorderInset),
             MinimumSize = new Size(0, ExcelGridMinH),
         };
         gridHost.Paint += (s, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridHost.ClientRectangle);

@@ -10,8 +10,8 @@ namespace EmployeeManagement.Forms;
 /// </summary>
 public class SettingsView : UserControl
 {
-    private TextBox txtTemplatePath = null!;
-    private TextBox txtConnString = null!;
+    private ModernInput txtTemplatePath = null!;
+    private ModernInput txtConnString = null!;
     private Label lblStatus = null!;
     private ListBox lstWordTemplates = null!, lstExcelTemplates = null!;
     private int cardW;

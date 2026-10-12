@@ -7,7 +7,7 @@ public class BackupView : UserControl
 {
     private ListBox lstBackups = null!;
     private Label lblMsg = null!;
-    private TextBox txtFolder = null!;
+    private ModernInput txtFolder = null!;
 
     public BackupView() { DoubleBuffered = true; BackColor = ThemeManager.BackDark; AutoScroll = true; BuildUI(); FormKit.WatchRight(this, FormKit.PagePad); }
 
@@ -76,8 +76,8 @@ public class BackupView : UserControl
         var listHost = new Panel
         {
             Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium,
-            // Keep the docked native list inside the two-pixel frame instead of painting over it.
-            Padding = new Padding(FormKit.BorderWidth),
+            // Keep the docked native list inside the 1.5px outline instead of painting over it.
+            Padding = new Padding(FormKit.BorderInset),
         };
         listHost.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, listHost.ClientRectangle);
         FormKit.Right(this, listHost, FormKit.PagePad, y, cardW);

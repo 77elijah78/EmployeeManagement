@@ -7,10 +7,10 @@ namespace EmployeeManagement.Forms;
 public class EmployeeDialog : Form
 {
     private readonly Employee? existing;
-    private TextBox txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
+    private ModernInput txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
                     txtPassport = null!, txtAddress = null!, txtPhone = null!,
                     txtPosition = null!, txtBankAccount = null!, txtCompanyCode = null!;
-    private TextBox dtpHire = null!, dtpBirth = null!, dtpExit = null!; // Shamsi date boxes
+    private ModernInput dtpHire = null!, dtpBirth = null!, dtpExit = null!; // Shamsi date boxes
     private ComboBox cmbDept = null!;
     private CheckBox chkActive = null!, chkHasExit = null!;
     private Label lblError = null!;

@@ -10,7 +10,7 @@ public class OrdersHistoryView : UserControl
 {
     private DataGridView grid = null!;
     private ComboBox cmbStatus = null!;
-private TextBox dtpFrom = null!, dtpTo = null!;
+private ModernInput dtpFrom = null!, dtpTo = null!;
     private readonly List<Control> dateParts = [];
     private ModernTextLabel lblCount = null!;
 
@@ -88,7 +88,7 @@ private TextBox dtpFrom = null!, dtpTo = null!;
         {
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
             BackColor = ThemeManager.BackMedium,
-            Padding = new Padding(FormKit.BorderWidth),
+            Padding = new Padding(FormKit.BorderInset),
         };
         gridPanel.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridPanel.ClientRectangle);
         FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.ContentWidth(this, FormKit.PagePad, 1000));
