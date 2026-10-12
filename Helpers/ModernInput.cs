@@ -6,12 +6,11 @@ namespace EmployeeManagement.Helpers;
 /// <summary>
 /// The app's outlined text input.
 /// <para>
-/// A stock WinForms edit control has no optical vertical-alignment setting. Its single-line
-/// mode centres a font's line box, which leaves B Yekan's actual glyphs low in a tall field.
-/// This control therefore uses the native edit surface in multiline mode, limits it to one
-/// logical line, and gives that surface an explicit, optically centred edit rectangle. The
-/// native control still owns selection, caret, IME composition and accessibility; only its
-/// geometry and outline are app-owned.
+/// A stock WinForms edit control has no reliable vertical-alignment setting. This control uses
+/// the native edit surface in multiline mode, limits it to one logical line, and gives that
+/// surface an explicit rectangle whose line box — including the insertion caret — is centred
+/// inside the field. The native control still owns selection, IME composition and accessibility;
+/// only its geometry and outline are app-owned.
 /// </para>
 /// <para>
 /// The built-in <see cref="TextBox.PlaceholderText"/> is an OS cue banner whose position is
@@ -41,8 +40,8 @@ public class ModernInput : TextBox
     private bool _useSingleLineLayout = true;
 
     /// <summary>
-    /// Keeps this edit control to one logical, optically centred line. It is true for ordinary
-    /// fields and search boxes. Set it to false for a genuine multi-line editor such as an
+    /// Keeps this edit control to one logical line centred with its insertion caret. It is true
+    /// for ordinary fields and search boxes. Set it to false for a genuine multi-line editor such as an
     /// order description; that editor keeps the same outline and side inset but starts at the
     /// top of its own text rectangle.
     /// </summary>
@@ -91,13 +90,13 @@ public class ModernInput : TextBox
         set { _placeholderColor = value; InvalidateDecorations(); }
     }
 
-    /// <summary>Unfocused outline colour. Defaults to the theme's black input border.</summary>
+    /// <summary>Unfocused outline colour. Defaults to the theme's soft violet input border.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color BorderColor { get; set; } = ThemeManager.InputBorder;
 
-    /// <summary>Focused outline colour, matching the app accent and the outlined-field cue.</summary>
+    /// <summary>Focused outline colour, matching the violet outlined-field cue.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Color FocusBorderColor { get; set; } = ThemeManager.Accent;
+    public Color FocusBorderColor { get; set; } = ThemeManager.InputFocusBorder;
 
     /// <summary>
     /// Converts typed and programmatic Latin/Arabic-Indic digits to Persian glyphs while keeping
@@ -246,8 +245,13 @@ public class ModernInput : TextBox
         }
         else
         {
-            TextLayout.DrawCentered(g, placeholder, Font, _placeholderColor, area,
-                PlaceholderOnRight ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter);
+            // Match the native edit's centred line box exactly. TextLayout applies an optical
+            // ink lift for labels, but applying that lift here would put an empty hint above the
+            // insertion caret that replaces it once the user starts typing.
+            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
+                      | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+                      | (PlaceholderOnRight ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(g, placeholder, Font, area, _placeholderColor, flags);
         }
     }
 

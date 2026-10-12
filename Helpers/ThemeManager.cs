@@ -43,11 +43,13 @@ public static class ThemeManager
     public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
 
     // ── Borders ───────────────────────────────────────────────
-    // All app-drawn frames share one solid black colour. Their 1.5px stroke is defined in
-    // FormKit.BorderWidth, so inputs, cards, selectors and button outlines do not drift apart.
-    public static readonly Color Border          = Color.Black;
-    public static readonly Color BorderLight     = Color.Black;
-    public static readonly Color InputBorder     = Color.Black;
+    // The old pure-black outlines were visually heavier than the 1.5px stroke calls for. A
+    // restrained violet keeps the reference field's softer outlined language, while the deeper
+    // focus violet gives an active field a clear state without changing the button palette.
+    public static readonly Color Border          = Color.FromArgb(103, 80, 164);  // #6750A4
+    public static readonly Color BorderLight     = Color.FromArgb(137, 119, 187); // #8977BB
+    public static readonly Color InputBorder     = Color.FromArgb(115, 92, 179);  // #735CB3
+    public static readonly Color InputFocusBorder = Color.FromArgb(98, 0, 238);   // #6200EE
 
     public static readonly Color Transparent     = Color.Transparent;
 

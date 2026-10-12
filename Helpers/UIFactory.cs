@@ -37,7 +37,8 @@ public static class UIFactory
     /// <c>EM_SETMARGINS</c> gives the native edit symmetric horizontal room. A normal WinForms
     /// single-line edit has no controllable vertical format rectangle and centres the font's
     /// line box rather than its actual ink. <see cref="ModernInput"/> deliberately uses the
-    /// multiline edit surface so <c>EM_SETRECT</c> can place that line at its optical centre.
+    /// multiline edit surface so <c>EM_SETRECT</c> can place its native line — including the
+    /// caret — exactly at the field's geometric centre.
     /// </para>
     /// The settings are remembered and reapplied after the native handle, font or size changes.
     /// </summary>
@@ -80,8 +81,10 @@ public static class UIFactory
         if (tb is ModernInput { UseSingleLineLayout: true })
         {
             int lineHeight = Math.Max(1, TextLayout.LineHeight(tb.Font));
-            int opticalLift = TextLayout.OpticalOffset("کارمندان", tb.Font);
-            int idealTop = (height - lineHeight) / 2 - opticalLift;
+            // The native caret follows its full line box, not just a glyph's ink. Keeping the
+            // line box geometrically centred gives the insertion indicator equal room above and
+            // below it; applying the old optical glyph lift made that indicator sit too high.
+            int idealTop = (height - lineHeight) / 2;
             int maxTop = Math.Max(border, height - border - 1);
             top = Math.Clamp(idealTop, border, maxTop);
         }

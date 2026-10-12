@@ -281,7 +281,7 @@ public static class FormKit
         return lbl;
     }
 
-    /// <summary>Extra background either side of a floating caption's glyphs.</summary>
+    /// <summary>Small inline breathing room either side of an outlined field caption.</summary>
     private const int FloatingCaptionPadX = 4;
 
     /// <summary>Whether a control owns an outlined field frame that can carry a floating caption.</summary>
@@ -289,10 +289,9 @@ public static class FormKit
         => control is ModernInput or ModernComboBox;
 
     /// <summary>
-    /// Gives a regular caption the cut-out treatment used by an outlined field. The label's
-    /// opaque input-coloured background masks only the small span of top outline behind it;
-    /// its text turns to the accent while the owning field is focused, matching the reference
-    /// without replacing native focus, caret or keyboard behaviour.
+    /// Gives a regular caption the lightweight outlined-field treatment. It stays transparent
+    /// rather than painting a white rectangle over the surrounding form, and moves just above
+    /// the outline so the caption remains clean and readable without a background patch.
     /// </summary>
     internal static void MakeFloatingCaption(ModernTextLabel label, Control input)
     {
@@ -301,8 +300,8 @@ public static class FormKit
         Color normalColor = label.ForeColor;
         void Refresh()
         {
-            label.BackColor = input.BackColor.A == 0 ? ThemeManager.BackInput : input.BackColor;
-            label.ForeColor = input.Enabled && input.Focused ? ThemeManager.Accent : normalColor;
+            label.BackColor = Color.Transparent;
+            label.ForeColor = input.Enabled && input.Focused ? ThemeManager.InputFocusBorder : normalColor;
         }
 
         label.Padding = new Padding(FloatingCaptionPadX, 0, FloatingCaptionPadX, 0);
@@ -311,7 +310,6 @@ public static class FormKit
         input.GotFocus += (s, e) => Refresh();
         input.LostFocus += (s, e) => Refresh();
         input.EnabledChanged += (s, e) => Refresh();
-        input.BackColorChanged += (s, e) => Refresh();
 
         // The right-anchoring helpers move a field when its host resizes. Keep the caption tied
         // to the field's own content inset rather than leaving it at the host's outer edge.
@@ -322,7 +320,7 @@ public static class FormKit
         Refresh();
     }
 
-    /// <summary>Places a floating caption over its field's top edge at that field's own inset.</summary>
+    /// <summary>Places a transparent caption just above its field, aligned to that field's own inset.</summary>
     internal static void PositionFloatingCaption(ModernTextLabel label, Control input)
     {
         if (!IsOutlinedField(input)) return;
@@ -331,14 +329,14 @@ public static class FormKit
         int x = label.RightToLeft == RightToLeft.Yes
             ? input.Right - contentInset + FloatingCaptionPadX - label.Width
             : input.Left + contentInset - FloatingCaptionPadX;
-        label.Location = new Point(x, input.Top - label.Height / 2);
+        label.Location = new Point(x, input.Top - label.Height - 2);
         label.BringToFront();
     }
 
     /// <summary>
-    /// A caption for a standalone input. Outlined app controls receive a Material-style floating
-    /// caption that masks their own top border; other controls keep the conventional caption
-    /// above their full width.
+    /// A caption for a standalone input. Outlined app controls receive a transparent caption
+    /// immediately above their frame; other controls keep the conventional caption above their
+    /// full width.
     /// </summary>
     public static ModernTextLabel CaptionFor(Control input, string caption, bool required = false, Color? color = null, Font? font = null)
     {
