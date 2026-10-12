@@ -1,12 +1,14 @@
+using System.Diagnostics;
 using EmployeeManagement.Helpers;
 using EmployeeManagement.Services;
 
 namespace EmployeeManagement.Forms;
 
 /// <summary>
-/// Lets a user choose a Word/Excel report template, visually inspect it, and define how a
-/// repeated Excel data block should be laid out. The stored layout is keyed to the report area so
-/// employee and attendance exports can each keep their own template settings.
+/// Lets a user choose a Word/Excel report template, inspect the real source layout, and define a
+/// precise repeating Excel data region. Excel mappings are stored beside the layout rather than
+/// rewriting the user's original file; Word/Excel can be opened in their native application for
+/// pixel-accurate graphical personalisation.
 /// </summary>
 public class ReportTemplateDialog : Form
 {
@@ -15,10 +17,11 @@ public class ReportTemplateDialog : Form
     private ReportTemplateLayout layout;
 
     private Panel top = null!, previewPanel = null!;
-    private ModernInput txtTemplatePath = null!, txtStartRow = null!, txtMinimumRows = null!, txtMaximumRows = null!;
-    private ComboBox cmbSheet = null!;
-    private ModernTextLabel lblHint = null!, lblPreviewInfo = null!, lblStatus = null!;
-    private Label lblSheet = null!, lblStart = null!, lblMinimum = null!, lblMaximum = null!;
+    private ModernInput txtTemplatePath = null!, txtStartRow = null!, txtStartColumn = null!, txtMinimumRows = null!, txtMaximumRows = null!;
+    private ComboBox cmbSheet = null!, cmbField = null!;
+    private ModernTextLabel lblHint = null!, lblPreviewInfo = null!, lblStatus = null!, lblSelectedCell = null!;
+    private Label lblSheet = null!, lblStart = null!, lblStartColumn = null!, lblMinimum = null!, lblMaximum = null!, lblField = null!;
+    private RoundedButton btnOpenEditor = null!, btnReload = null!, btnPlaceField = null!, btnRemoveField = null!, btnCopyField = null!;
     private DataGridView excelPreview = null!;
     private RichTextBox wordPreview = null!;
 
@@ -28,13 +31,16 @@ public class ReportTemplateDialog : Form
     public ReportTemplateDialog(string reportKey, string reportTitle, IReadOnlyList<string> fields)
     {
         this.reportKey = reportKey;
-        this.fields = fields;
+        this.fields = fields
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
         layout = ReportTemplateLayoutStore.Load(reportKey);
+        layout.FieldPlacements ??= [];
 
         Text = $"{S.ConfigureTemplate} — {reportTitle}";
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(840, 620);
-        Size = new Size(1080, 760);
+        Size = new Size(1100, 780);
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
@@ -45,7 +51,7 @@ public class ReportTemplateDialog : Form
 
     private void BuildUI(string reportTitle)
     {
-        top = new Panel { Dock = DockStyle.Top, Height = 258, BackColor = ThemeManager.BackDark };
+        top = new Panel { Dock = DockStyle.Top, Height = 370, BackColor = ThemeManager.BackDark };
         Controls.Add(top);
 
         var title = FormKit.Title($"{S.ConfigureTemplate} — {reportTitle}");
@@ -72,10 +78,20 @@ public class ReportTemplateDialog : Form
         txtTemplatePath.Leave += (sender, args) => LoadTemplatePreview();
         top.Controls.Add(txtTemplatePath);
 
-        var browse = UIFactory.GhostButton(S.BrowseFile, 0, 0, 120, FormKit.InputH);
+        var browse = UIFactory.GhostButton(S.BrowseFile, 0, 0, 108, FormKit.InputH);
         browse.Name = "Browse";
         browse.Click += BtnBrowse_Click;
         top.Controls.Add(browse);
+
+        btnOpenEditor = UIFactory.GhostButton(S.OpenTemplateEditor, 0, 0, 154, FormKit.InputH);
+        btnOpenEditor.Name = "OpenEditor";
+        btnOpenEditor.Click += BtnOpenEditor_Click;
+        top.Controls.Add(btnOpenEditor);
+
+        btnReload = UIFactory.GhostButton(S.RefreshPreview, 0, 0, 128, FormKit.InputH);
+        btnReload.Name = "Reload";
+        btnReload.Click += (sender, args) => LoadTemplatePreview();
+        top.Controls.Add(btnReload);
 
         lblSheet = FormKit.Caption(S.TemplateSheet);
         lblSheet.Name = "SheetCaption";
@@ -90,8 +106,16 @@ public class ReportTemplateDialog : Form
         top.Controls.Add(lblStart);
         txtStartRow = NumericInput();
         txtStartRow.Name = "Start";
-        txtStartRow.TextChanged += (sender, args) => HighlightConfiguredRow();
+        txtStartRow.TextChanged += (sender, args) => HighlightConfiguredRegion();
         top.Controls.Add(txtStartRow);
+
+        lblStartColumn = FormKit.Caption(S.DataStartColumn);
+        lblStartColumn.Name = "StartColumnCaption";
+        top.Controls.Add(lblStartColumn);
+        txtStartColumn = ColumnInput();
+        txtStartColumn.Name = "StartColumn";
+        txtStartColumn.TextChanged += (sender, args) => HighlightConfiguredRegion();
+        top.Controls.Add(txtStartColumn);
 
         lblMinimum = FormKit.Caption(S.MinimumRowsPerSheet);
         lblMinimum.Name = "MinimumCaption";
@@ -102,24 +126,47 @@ public class ReportTemplateDialog : Form
 
         lblMaximum = FormKit.Caption(S.MaximumRowsPerSheet);
         lblMaximum.Name = "MaximumCaption";
+        top.Controls.Add(lblMaximum);
         txtMaximumRows = NumericInput();
         txtMaximumRows.Name = "Maximum";
         top.Controls.Add(txtMaximumRows);
 
-        var fieldsCaption = FormKit.Caption(S.TemplateFields, color: ThemeManager.TextMuted, font: ThemeManager.SmallBold);
-        fieldsCaption.Name = "FieldsCaption";
-        top.Controls.Add(fieldsCaption);
-        var fieldValues = new ModernTextLabel
+        lblField = FormKit.Caption(S.SelectTemplateField, color: ThemeManager.TextMuted, font: ThemeManager.SmallBold);
+        lblField.Name = "FieldCaption";
+        top.Controls.Add(lblField);
+        cmbField = UIFactory.ModernCombo(0, 0, 280);
+        cmbField.Name = "Field";
+        foreach (string field in this.fields.Concat(ReportTemplateService.GeneralFields)
+            .Distinct(StringComparer.OrdinalIgnoreCase))
+            cmbField.Items.Add(new TemplateFieldOption(field));
+        if (cmbField.Items.Count > 0) cmbField.SelectedIndex = 0;
+        top.Controls.Add(cmbField);
+
+        btnPlaceField = UIFactory.AccentButton(S.PlaceTemplateField, 0, 0, 134, FormKit.InputH);
+        btnPlaceField.Name = "PlaceField";
+        btnPlaceField.Click += BtnPlaceField_Click;
+        top.Controls.Add(btnPlaceField);
+
+        btnRemoveField = UIFactory.GhostButton(S.RemoveTemplateField, 0, 0, 132, FormKit.InputH);
+        btnRemoveField.Name = "RemoveField";
+        btnRemoveField.Click += BtnRemoveField_Click;
+        top.Controls.Add(btnRemoveField);
+
+        btnCopyField = UIFactory.GhostButton(S.CopyTemplateField, 0, 0, 108, FormKit.InputH);
+        btnCopyField.Name = "CopyField";
+        btnCopyField.Click += BtnCopyField_Click;
+        top.Controls.Add(btnCopyField);
+
+        lblSelectedCell = new ModernTextLabel
         {
-            Name = "Fields",
+            Name = "SelectedCell",
             Font = ThemeManager.Tiny,
-            ForeColor = ThemeManager.Accent,
+            ForeColor = ThemeManager.TextMuted,
             BackColor = Color.Transparent,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleRight,
-            Text = string.Join("   ", fields.Select(field => "{" + field + "}")),
+            TextAlign = ContentAlignment.MiddleLeft,
         };
-        top.Controls.Add(fieldValues);
+        top.Controls.Add(lblSelectedCell);
+
         // Subscribe only after every control used by LayoutTopControls exists. Docking the panel
         // can raise Resize immediately, before the form has finished creating its children.
         top.Resize += (sender, args) => LayoutTopControls();
@@ -155,11 +202,16 @@ public class ReportTemplateDialog : Form
         excelPreview.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         excelPreview.RowHeadersVisible = true;
         excelPreview.RowHeadersWidth = 54;
+        excelPreview.ReadOnly = true;
+        excelPreview.MultiSelect = false;
+        excelPreview.SelectionMode = DataGridViewSelectionMode.CellSelect;
         excelPreview.Visible = false;
+        excelPreview.SelectionChanged += (sender, args) => UpdateSelectedCellLabel();
         previewFrame.Controls.Add(excelPreview);
 
-        // A paper-coloured, read-only document surface makes the structural Word preview
-        // recognisably distinct from the surrounding application chrome.
+        // The native editor button is intentionally offered alongside this bounded structural
+        // preview. Word's floating shapes, section geometry, headers and other drawing features
+        // can then be seen and edited exactly rather than approximated by a plain text control.
         wordPreview = new RichTextBox
         {
             Dock = DockStyle.Fill,
@@ -210,6 +262,13 @@ public class ReportTemplateDialog : Form
         return input;
     }
 
+    private static ModernInput ColumnInput()
+    {
+        var input = UIFactory.ModernTextBox(0, 0, 150, rtl: false, usePersianDigits: false);
+        input.TextAlign = HorizontalAlignment.Center;
+        return input;
+    }
+
     private void LayoutTopControls()
     {
         const int margin = FormKit.PagePad;
@@ -219,31 +278,48 @@ public class ReportTemplateDialog : Form
         if (top.Controls["Title"] is not Control title ||
             top.Controls["PathCaption"] is not Control pathCaption ||
             top.Controls["Browse"] is not Control browse ||
-            top.Controls["FieldsCaption"] is not Control fieldsCaption ||
-            top.Controls["Fields"] is not Control fieldValues)
+            top.Controls["OpenEditor"] is not Control openEditor ||
+            top.Controls["Reload"] is not Control reload)
             return;
 
         title.Location = new Point(width - margin - title.Width, 12);
 
         lblHint.Location = new Point(margin, 39);
-        lblHint.Size = new Size(contentWidth, 34);
+        lblHint.Size = new Size(contentWidth, 39);
 
-        pathCaption.Location = new Point(width - margin - pathCaption.Width, 78);
-        int browseWidth = browse.Width;
-        browse.Location = new Point(width - margin - browseWidth, 100);
-        txtTemplatePath.Location = new Point(margin, 100);
-        txtTemplatePath.Width = Math.Max(180, contentWidth - browseWidth - gap);
+        pathCaption.Location = new Point(width - margin - pathCaption.Width, 82);
+        int right = width - margin;
+        browse.Location = new Point(right - browse.Width, 104);
+        right = browse.Left - gap;
+        openEditor.Location = new Point(right - openEditor.Width, 104);
+        right = openEditor.Left - gap;
+        reload.Location = new Point(right - reload.Width, 104);
+        txtTemplatePath.Location = new Point(margin, 104);
+        txtTemplatePath.Width = Math.Max(150, reload.Left - gap - margin);
 
-        int rowTop = 150;
-        int fieldWidth = Math.Max(130, (contentWidth - gap * 3) / 4);
-        PlaceField(lblSheet, cmbSheet, 0, fieldWidth, rowTop, width, margin, gap);
-        PlaceField(lblStart, txtStartRow, 1, fieldWidth, rowTop, width, margin, gap);
-        PlaceField(lblMinimum, txtMinimumRows, 2, fieldWidth, rowTop, width, margin, gap);
-        PlaceField(lblMaximum, txtMaximumRows, 3, fieldWidth, rowTop, width, margin, gap);
+        const int firstRowTop = 157;
+        int fieldWidth = Math.Max(130, (contentWidth - gap * 2) / 3);
+        PlaceField(lblSheet, cmbSheet, 0, fieldWidth, firstRowTop, width, margin, gap);
+        PlaceField(lblStart, txtStartRow, 1, fieldWidth, firstRowTop, width, margin, gap);
+        PlaceField(lblStartColumn, txtStartColumn, 2, fieldWidth, firstRowTop, width, margin, gap);
 
-        fieldsCaption.Location = new Point(width - margin - fieldsCaption.Width, 229);
-        fieldValues.Location = new Point(margin, 228);
-        fieldValues.Size = new Size(Math.Max(1, contentWidth - fieldsCaption.Width - gap), FormKit.CaptionH);
+        const int secondRowTop = 226;
+        PlaceField(lblMinimum, txtMinimumRows, 0, fieldWidth, secondRowTop, width, margin, gap);
+        PlaceField(lblMaximum, txtMaximumRows, 1, fieldWidth, secondRowTop, width, margin, gap);
+
+        const int fieldTop = 295;
+        lblField.Location = new Point(width - margin - lblField.Width, fieldTop);
+        lblSelectedCell.Location = new Point(margin, fieldTop);
+        lblSelectedCell.Size = new Size(Math.Max(1, width - margin - lblField.Width - gap - margin), FormKit.CaptionH);
+
+        right = width - margin;
+        btnCopyField.Location = new Point(right - btnCopyField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
+        right = btnCopyField.Left - gap;
+        btnRemoveField.Location = new Point(right - btnRemoveField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
+        right = btnRemoveField.Left - gap;
+        btnPlaceField.Location = new Point(right - btnPlaceField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
+        cmbField.Location = new Point(margin, fieldTop + lblField.Height + FormKit.LabelGap);
+        cmbField.Width = Math.Max(150, btnPlaceField.Left - gap - margin);
     }
 
     private static void PlaceField(Control label, Control input, int index, int fieldWidth, int top, int panelWidth, int margin, int gap)
@@ -270,6 +346,7 @@ public class ReportTemplateDialog : Form
     {
         txtTemplatePath.Text = layout.TemplatePath;
         txtStartRow.Text = PersianDigits.ToPersian(layout.DataStartRow.ToString());
+        txtStartColumn.Text = ExcelColumnName(Math.Max(1, layout.DataStartColumn));
         txtMinimumRows.Text = PersianDigits.ToPersian(layout.MinimumRowsPerSheet.ToString());
         txtMaximumRows.Text = PersianDigits.ToPersian(layout.MaximumRowsPerSheet.ToString());
     }
@@ -279,12 +356,38 @@ public class ReportTemplateDialog : Form
         using var picker = new OpenFileDialog
         {
             Title = S.TemplateFile,
-            Filter = "Excel (*.xlsx)|*.xlsx|Word (*.docx)|*.docx",
+            Filter = "Excel (*.xlsx)|*.xlsx|Word (*.doc;*.docx)|*.doc;*.docx",
             InitialDirectory = File.Exists(txtTemplatePath.Text) ? Path.GetDirectoryName(txtTemplatePath.Text) : AppSettings.TemplateFolderPath,
         };
         if (picker.ShowDialog() != DialogResult.OK) return;
+        if (!PathsEqual(picker.FileName, layout.TemplatePath))
+        {
+            layout.TemplatePath = picker.FileName;
+            layout.SheetName = string.Empty;
+            layout.FieldPlacements.Clear();
+        }
         txtTemplatePath.Text = picker.FileName;
         LoadTemplatePreview();
+    }
+
+    private void BtnOpenEditor_Click(object? sender, EventArgs e)
+    {
+        string path = txtTemplatePath.Text.Trim();
+        if (!File.Exists(path))
+        {
+            SetStatus(S.TemplateFileRequired);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            ShowStatus(S.TemplateOpenedInEditor, ThemeManager.Success);
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message);
+        }
     }
 
     private void LoadTemplatePreview()
@@ -299,22 +402,28 @@ public class ReportTemplateDialog : Form
             return;
         }
 
+        if (!PathsEqual(layout.TemplatePath, path))
+        {
+            layout.TemplatePath = path;
+            layout.SheetName = string.Empty;
+            layout.FieldPlacements.Clear();
+        }
+
         try
         {
-            string extension = Path.GetExtension(path).ToLowerInvariant();
-            if (extension == ".xlsx")
+            if (ReportTemplateService.IsExcelTemplate(path))
             {
                 lblHint.Text = S.TemplateLayoutHint;
                 PopulateSheets(path);
                 UpdateFormatVisibility(isExcel: true);
                 LoadExcelPreview();
             }
-            else if (extension == ".docx")
+            else if (WordTemplateSupport.IsWordTemplate(path))
             {
                 lblHint.Text = S.WordTemplateLayoutHint;
                 cmbSheet.Items.Clear();
                 UpdateFormatVisibility(isExcel: false);
-                wordPreview.Text = ReportTemplateService.ReadWordPreview(path);
+                wordPreview.Text = LocalizeTemplateText(ReportTemplateService.ReadWordPreview(path));
                 wordPreview.Visible = true;
                 excelPreview.Visible = false;
                 lblPreviewInfo.Text = Path.GetFileName(path);
@@ -326,8 +435,7 @@ public class ReportTemplateDialog : Form
         }
         catch (Exception exception)
         {
-            lblStatus.ForeColor = ThemeManager.Danger;
-            lblStatus.Text = exception.Message;
+            SetStatus(exception.Message);
         }
     }
 
@@ -350,7 +458,7 @@ public class ReportTemplateDialog : Form
     private void LoadExcelPreview()
     {
         string path = txtTemplatePath.Text.Trim();
-        if (!File.Exists(path) || !string.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase)) return;
+        if (!File.Exists(path) || !ReportTemplateService.IsExcelTemplate(path)) return;
         try
         {
             var preview = ReportTemplateService.ReadExcelPreview(path, cmbSheet.Text);
@@ -371,7 +479,14 @@ public class ReportTemplateDialog : Form
             for (int row = 0; row < preview.Rows.Count; row++)
             {
                 object[] values = new object[columns];
-                for (int column = 0; column < preview.Rows[row].Count; column++) values[column] = preview.Rows[row][column].Text;
+                for (int column = 0; column < preview.Rows[row].Count; column++)
+                {
+                    string text = preview.Rows[row][column].Text;
+                    string? mappedField = GetPlacement(cmbSheet.Text, row + 1, column + 1);
+                    values[column] = mappedField is null
+                        ? LocalizeTemplateText(text)
+                        : ReportTemplateService.DisplayToken(mappedField);
+                }
                 int index = excelPreview.Rows.Add(values);
                 var previewRow = excelPreview.Rows[index];
                 previewRow.Height = row < preview.RowHeights.Count ? preview.RowHeights[row] : FormKit.InputH - 4;
@@ -383,58 +498,184 @@ public class ReportTemplateDialog : Form
                     targetCell.Style.BackColor = sourceCell.BackgroundColor ?? ThemeManager.BackInput;
                     targetCell.Style.ForeColor = sourceCell.ForegroundColor ?? ThemeManager.TextSecondary;
                     if (sourceCell.Bold) targetCell.Style.Font = ThemeManager.BodyBold;
+                    string? mappedField = GetPlacement(cmbSheet.Text, row + 1, column + 1);
+                    if (mappedField is not null)
+                    {
+                        targetCell.Style.BackColor = ThemeManager.BackCardHover;
+                        targetCell.Style.ForeColor = ThemeManager.Accent;
+                        targetCell.Style.Font = ThemeManager.BodyBold;
+                        targetCell.ToolTipText = $"{S.SelectTemplateField}: {ReportTemplateService.DisplayToken(mappedField)}";
+                    }
                 }
             }
             excelPreview.ResumeLayout();
-            HighlightConfiguredRow();
+            HighlightConfiguredRegion();
             excelPreview.Visible = true;
             wordPreview.Visible = false;
             lblPreviewInfo.Text = $"{Path.GetFileName(path)}  ·  {S.TemplateSheet}: {cmbSheet.Text}";
+            UpdateSelectedCellLabel();
         }
         catch (Exception exception)
         {
-            lblStatus.ForeColor = ThemeManager.Danger;
-            lblStatus.Text = exception.Message;
+            SetStatus(exception.Message);
         }
     }
 
-    private void HighlightConfiguredRow()
+    private void HighlightConfiguredRegion()
     {
         if (excelPreview is null || !excelPreview.Visible) return;
-        int start = ParsePositive(txtStartRow.Text, 2);
+        int startRow = ParsePositive(txtStartRow.Text, 2);
+        int startColumn = ParseColumn(txtStartColumn.Text, 1);
         foreach (DataGridViewRow row in excelPreview.Rows)
         {
-            bool isStart = row.Index == start - 1;
+            bool isStart = row.Index == startRow - 1;
             // Keep the actual Excel fills visible. The coloured row-number gutter identifies the
             // configured data row without washing out a carefully designed template.
             row.HeaderCell.Value = PersianDigits.ToPersian((row.Index + 1).ToString());
             row.HeaderCell.Style.BackColor = isStart ? ThemeManager.Accent : ThemeManager.BackMedium;
             row.HeaderCell.Style.ForeColor = isStart ? Color.White : ThemeManager.TextMuted;
         }
+        foreach (DataGridViewColumn column in excelPreview.Columns)
+        {
+            bool isStart = column.Index == startColumn - 1;
+            column.HeaderCell.Style.BackColor = isStart ? ThemeManager.Accent : ThemeManager.BackMedium;
+            column.HeaderCell.Style.ForeColor = isStart ? Color.White : ThemeManager.TextMuted;
+        }
+    }
+
+    private void UpdateSelectedCellLabel()
+    {
+        if (excelPreview is null || !excelPreview.Visible || excelPreview.CurrentCell is null)
+        {
+            lblSelectedCell.Text = string.Empty;
+            return;
+        }
+
+        int row = excelPreview.CurrentCell.RowIndex + 1;
+        int column = excelPreview.CurrentCell.ColumnIndex + 1;
+        lblSelectedCell.Text = $"{S.SelectedTemplateCell}: {ExcelColumnName(column)}{PersianDigits.ToPersian(row.ToString())}";
+    }
+
+    private void BtnPlaceField_Click(object? sender, EventArgs e)
+    {
+        if (excelPreview.CurrentCell is null)
+        {
+            SetStatus(S.TemplateCellRequired);
+            return;
+        }
+        if (cmbField.SelectedItem is not TemplateFieldOption option) return;
+
+        int row = excelPreview.CurrentCell.RowIndex + 1;
+        int column = excelPreview.CurrentCell.ColumnIndex + 1;
+        int startRow = ParsePositive(txtStartRow.Text, 2);
+        int startColumn = ParseColumn(txtStartColumn.Text, 1);
+        if (row != startRow)
+        {
+            SetStatus(S.TemplateCellMustBeInDataRow);
+            return;
+        }
+        if (column < startColumn)
+        {
+            SetStatus(S.TemplateCellMustBeInDataRegion);
+            return;
+        }
+
+        layout.FieldPlacements.RemoveAll(placement => placement.Row == row
+            && placement.Column == column
+            && string.Equals(placement.SheetName, cmbSheet.Text, StringComparison.OrdinalIgnoreCase));
+        layout.FieldPlacements.Add(new ReportTemplateFieldPlacement
+        {
+            SheetName = cmbSheet.Text,
+            Row = row,
+            Column = column,
+            Field = option.Field,
+        });
+        LoadExcelPreview();
+    }
+
+    private void BtnRemoveField_Click(object? sender, EventArgs e)
+    {
+        if (excelPreview.CurrentCell is null)
+        {
+            SetStatus(S.TemplateCellRequired);
+            return;
+        }
+
+        int row = excelPreview.CurrentCell.RowIndex + 1;
+        int column = excelPreview.CurrentCell.ColumnIndex + 1;
+        int removed = layout.FieldPlacements.RemoveAll(placement => placement.Row == row
+            && placement.Column == column
+            && string.Equals(placement.SheetName, cmbSheet.Text, StringComparison.OrdinalIgnoreCase));
+        if (removed > 0) LoadExcelPreview();
+    }
+
+    private void BtnCopyField_Click(object? sender, EventArgs e)
+    {
+        if (cmbField.SelectedItem is not TemplateFieldOption option) return;
+        try
+        {
+            Clipboard.SetText(ReportTemplateService.DisplayToken(option.Field));
+            ShowStatus(S.TemplateFieldCopied, ThemeManager.Success);
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message);
+        }
+    }
+
+    private string? GetPlacement(string sheetName, int row, int column)
+        => layout.FieldPlacements
+            .LastOrDefault(placement => placement.Row == row
+                && placement.Column == column
+                && (string.IsNullOrWhiteSpace(placement.SheetName)
+                    || string.Equals(placement.SheetName, sheetName, StringComparison.OrdinalIgnoreCase)))
+            ?.Field;
+
+    private static string LocalizeTemplateText(string text)
+    {
+        string localized = text;
+        foreach (string field in ReportTemplateService.EmployeeFields
+            .Concat(ReportTemplateService.AttendanceFields)
+            .Concat(ReportTemplateService.OrderFields)
+            .Concat(ReportTemplateService.GeneralFields)
+            .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            localized = localized.Replace("{" + field + "}", ReportTemplateService.DisplayToken(field), StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(localized.Trim(), field, StringComparison.OrdinalIgnoreCase))
+                localized = ReportTemplateService.FriendlyFieldName(field);
+        }
+        return localized;
     }
 
     private void UpdateFormatVisibility(bool isExcel)
     {
         lblSheet.Visible = cmbSheet.Visible = isExcel;
         lblStart.Visible = txtStartRow.Visible = isExcel;
+        lblStartColumn.Visible = txtStartColumn.Visible = isExcel;
         lblMinimum.Visible = txtMinimumRows.Visible = isExcel;
         lblMaximum.Visible = txtMaximumRows.Visible = isExcel;
+        btnPlaceField.Visible = isExcel;
+        btnRemoveField.Visible = isExcel;
+        lblSelectedCell.Visible = isExcel;
+        lblField.Text = isExcel ? S.SelectTemplateField : S.TemplateFields;
+        LayoutTopControls();
     }
 
     private void BtnSave_Click(object? sender, EventArgs e)
     {
         string path = txtTemplatePath.Text.Trim();
-        string extension = Path.GetExtension(path).ToLowerInvariant();
-        if (!File.Exists(path) || (extension != ".xlsx" && extension != ".docx"))
+        if (!File.Exists(path) || !ReportTemplateService.IsSupportedTemplatePath(path))
         {
             SetStatus(S.TemplateFileRequired);
             return;
         }
 
+        bool isExcel = ReportTemplateService.IsExcelTemplate(path);
         int start = ParsePositive(txtStartRow.Text, 2);
+        int startColumn = ParseColumn(txtStartColumn.Text, 1);
         int minimum = ParsePositive(txtMinimumRows.Text, 1);
         int maximum = ParsePositive(txtMaximumRows.Text, 50);
-        if (extension == ".xlsx" && maximum < minimum)
+        if (isExcel && maximum < minimum)
         {
             SetStatus(S.InvalidTemplateRows);
             return;
@@ -443,10 +684,14 @@ public class ReportTemplateDialog : Form
         layout = new ReportTemplateLayout
         {
             TemplatePath = path,
-            SheetName = extension == ".xlsx" ? cmbSheet.Text : string.Empty,
+            SheetName = isExcel ? cmbSheet.Text : string.Empty,
             DataStartRow = start,
+            DataStartColumn = startColumn,
             MinimumRowsPerSheet = minimum,
             MaximumRowsPerSheet = maximum,
+            FieldPlacements = isExcel
+                ? layout.FieldPlacements.Select(placement => placement.Clone()).ToList()
+                : [],
         };
         try
         {
@@ -461,14 +706,29 @@ public class ReportTemplateDialog : Form
         }
     }
 
-    private void SetStatus(string text)
+    private void SetStatus(string text) => ShowStatus(text, ThemeManager.Danger);
+
+    private void ShowStatus(string text, Color color)
     {
-        lblStatus.ForeColor = ThemeManager.Danger;
+        lblStatus.ForeColor = color;
         lblStatus.Text = text;
     }
 
     private static int ParsePositive(string? text, int fallback)
         => int.TryParse(PersianDigits.ToLatin(text).Trim(), out int value) && value > 0 ? value : fallback;
+
+    private static int ParseColumn(string? text, int fallback)
+    {
+        string raw = PersianDigits.ToLatin(text).Trim().ToUpperInvariant();
+        if (int.TryParse(raw, out int numeric) && numeric > 0) return numeric;
+        int result = 0;
+        foreach (char character in raw)
+        {
+            if (character is < 'A' or > 'Z') return fallback;
+            result = checked(result * 26 + (character - 'A' + 1));
+        }
+        return result > 0 ? result : fallback;
+    }
 
     private static string ExcelColumnName(int index)
     {
@@ -480,5 +740,28 @@ public class ReportTemplateDialog : Form
             index /= 26;
         }
         return name.ToString();
+    }
+
+    private static bool PathsEqual(string left, string right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private sealed class TemplateFieldOption
+    {
+        public TemplateFieldOption(string field) => Field = field;
+
+        public string Field { get; }
+
+        public override string ToString()
+            => $"{ReportTemplateService.FriendlyFieldName(Field)} — {ReportTemplateService.DisplayToken(Field)}";
     }
 }

@@ -81,65 +81,70 @@ public static class TemplateExportService
     public static void ExportWordFromTemplate(string templatePath, string outputPath,
         Employee employee, Order? order = null)
     {
-        using var doc = DocX.Load(templatePath);
-
-        // Employee placeholders
-        var replacements = new Dictionary<string, string>
+        using var template = WordTemplateSupport.OpenTemplate(templatePath);
+        using var output = WordTemplateSupport.CreateOutput(outputPath);
+        using (var doc = DocX.Load(template.OpenXmlPath))
         {
-            ["{FullName}"]        = employee.FullName,
-            ["{FirstName}"]       = employee.FirstName,
-            ["{LastName}"]        = employee.LastName,
-            ["{FatherName}"]      = employee.FatherName,
-            ["{NationalCode}"]    = employee.NationalCode,
-            ["{PassportNumber}"]  = employee.PassportNumber,
-            ["{BirthDate}"]       = employee.BirthDate.ToString("yyyy-MM-dd"),
-            ["{Address}"]         = employee.Address,
-            ["{Phone}"]           = employee.Phone,
-            ["{Email}"]           = employee.Email,
-            ["{Department}"]      = employee.Department,
-            ["{Position}"]        = employee.Position,
-            ["{BankAccount}"]     = employee.BankAccount,
-            ["{CompanyCode}"]     = employee.CompanyCode,
-            ["{EmployeeNumber}"]  = employee.EmployeeNumber.ToString(),
-            ["{HireDate}"]        = ShamsiDate.ToShamsi(employee.HireDate, ""),
-            ["{ExitDate}"]        = ShamsiDate.ToShamsi(employee.ExitDate, ""),
-            ["{Education}"]       = employee.Education,
-            ["{AcademicDegree}"]  = employee.AcademicDegree,
-            ["{MilitaryStatus}"]  = employee.MilitaryServiceStatus,
-            ["{MilitaryExemptionType}"] = employee.MilitaryExemptionType,
-            ["{MilitaryServiceEndDate}"] = ShamsiDate.ToShamsi(employee.MilitaryServiceEndDate, ""),
-            ["{Status}"]          = employee.StatusText,
-        };
-
-        // Order placeholders (if provided)
-        if (order != null)
-        {
-            replacements["{OrderId}"]          = order.Id.ToString("D5");
-            replacements["{OrderTitle}"]       = order.Title;
-            replacements["{OrderType}"]        = order.OrderType;
-            replacements["{OrderDescription}"] = order.Description;
-            replacements["{OrderPriority}"]    = order.Priority;
-            replacements["{OrderStatus}"]      = order.Status;
-            replacements["{OrderCreatedAt}"]   = order.CreatedAt.ToString("yyyy-MM-dd");
-            replacements["{OrderDueDate}"]     = order.DueDate?.ToString("yyyy-MM-dd") ?? "—";
-        }
-
-        // General placeholders
-        replacements["{CompanyName}"] = AppSettings.CompanyName;
-        replacements["{Today}"]       = DateTime.Now.ToString("yyyy-MM-dd");
-        replacements["{Now}"]         = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-
-        // Replace all
-        foreach (var (placeholder, value) in replacements)
-        {
-            doc.ReplaceText(new StringReplaceTextOptions
+            // Employee placeholders
+            var replacements = new Dictionary<string, string>
             {
-                SearchValue = placeholder,
-                NewValue = value ?? "",
-            });
-        }
+                ["{FullName}"]        = employee.FullName,
+                ["{FirstName}"]       = employee.FirstName,
+                ["{LastName}"]        = employee.LastName,
+                ["{FatherName}"]      = employee.FatherName,
+                ["{NationalCode}"]    = employee.NationalCode,
+                ["{PassportNumber}"]  = employee.PassportNumber,
+                ["{BirthDate}"]       = employee.BirthDate.ToString("yyyy-MM-dd"),
+                ["{Address}"]         = employee.Address,
+                ["{Phone}"]           = employee.Phone,
+                ["{Email}"]           = employee.Email,
+                ["{Department}"]      = employee.Department,
+                ["{Position}"]        = employee.Position,
+                ["{BankAccount}"]     = employee.BankAccount,
+                ["{CompanyCode}"]     = employee.CompanyCode,
+                ["{EmployeeNumber}"]  = employee.EmployeeNumber.ToString(),
+                ["{HireDate}"]        = ShamsiDate.ToShamsi(employee.HireDate, ""),
+                ["{ExitDate}"]        = ShamsiDate.ToShamsi(employee.ExitDate, ""),
+                ["{Education}"]       = employee.Education,
+                ["{AcademicDegree}"]  = employee.AcademicDegree,
+                ["{MilitaryStatus}"]  = employee.MilitaryServiceStatus,
+                ["{MilitaryExemptionType}"] = employee.MilitaryExemptionType,
+                ["{MilitaryServiceEndDate}"] = ShamsiDate.ToShamsi(employee.MilitaryServiceEndDate, ""),
+                ["{Status}"]          = employee.StatusText,
+            };
 
-        doc.SaveAs(outputPath);
+            // Order placeholders (if provided)
+            if (order != null)
+            {
+                replacements["{OrderId}"]          = order.Id.ToString("D5");
+                replacements["{OrderTitle}"]       = order.Title;
+                replacements["{OrderType}"]        = order.OrderType;
+                replacements["{OrderDescription}"] = order.Description;
+                replacements["{OrderPriority}"]    = order.Priority;
+                replacements["{OrderStatus}"]      = order.Status;
+                replacements["{OrderCreatedAt}"]   = order.CreatedAt.ToString("yyyy-MM-dd");
+                replacements["{OrderDueDate}"]     = order.DueDate?.ToString("yyyy-MM-dd") ?? "—";
+            }
+
+            // General placeholders
+            replacements["{CompanyName}"] = AppSettings.CompanyName;
+            replacements["{Today}"]       = DateTime.Now.ToString("yyyy-MM-dd");
+            replacements["{Now}"]         = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+            AddPersianTokenAliases(replacements);
+
+            // Replace all occurrences of every token, including repeated Persian display tokens.
+            foreach (var (placeholder, value) in replacements)
+            {
+                doc.ReplaceText(new StringReplaceTextOptions
+                {
+                    SearchValue = placeholder,
+                    NewValue = value ?? "",
+                });
+            }
+
+            doc.SaveAs(output.OpenXmlPath);
+        }
+        output.Commit();
     }
 
     // ════════════════════════════════════════════════════════════
@@ -150,29 +155,33 @@ public static class TemplateExportService
     public static void ExportWordMultiEmployee(string templatePath, string outputPath,
         List<Employee> employees, Order? order = null)
     {
-        // For multi-employee: create one doc per employee, then merge
-        // Simple approach: load template for first employee, then append for each additional
-        using var doc = DocX.Load(templatePath);
-
-        // Replace placeholders for the FIRST employee
-        ReplaceAllPlaceholders(doc, employees[0], order);
-
-        // For each additional employee: insert page break + duplicate content
-        for (int i = 1; i < employees.Count; i++)
+        // For multi-employee: create one doc per employee, then merge.
+        // The source wrapper safely converts a genuine legacy .doc before DocX loads it.
+        using var template = WordTemplateSupport.OpenTemplate(templatePath);
+        using var output = WordTemplateSupport.CreateOutput(outputPath);
+        using (var doc = DocX.Load(template.OpenXmlPath))
         {
-            // Load a fresh copy of the template
-            using var tempDoc = DocX.Load(templatePath);
-            ReplaceAllPlaceholders(tempDoc, employees[i], order);
+            // Replace placeholders for the FIRST employee
+            ReplaceAllPlaceholders(doc, employees[0], order);
 
-            // Add page break and append
-            doc.InsertParagraph().InsertPageBreakAfterSelf();
-            foreach (var para in tempDoc.Paragraphs)
-                doc.InsertParagraph(para);
-            foreach (var table in tempDoc.Tables)
-                doc.InsertTable(table);
+            // For each additional employee: insert page break + duplicate content
+            for (int i = 1; i < employees.Count; i++)
+            {
+                // Load a fresh copy of the prepared Open XML template.
+                using var tempDoc = DocX.Load(template.OpenXmlPath);
+                ReplaceAllPlaceholders(tempDoc, employees[i], order);
+
+                // Add page break and append
+                doc.InsertParagraph().InsertPageBreakAfterSelf();
+                foreach (var para in tempDoc.Paragraphs)
+                    doc.InsertParagraph(para);
+                foreach (var table in tempDoc.Tables)
+                    doc.InsertTable(table);
+            }
+
+            doc.SaveAs(output.OpenXmlPath);
         }
-
-        doc.SaveAs(outputPath);
+        output.Commit();
     }
 
     // ════════════════════════════════════════════════════════════
@@ -196,138 +205,184 @@ public static class TemplateExportService
     public static void ExportWordTableTemplate(string templatePath, string outputPath,
         List<Employee> employees, Order? order = null, int rowsPerPage = 30)
     {
-        using var doc = DocX.Load(templatePath);
-
-        // Replace general placeholders
-        void ReplaceGeneral(DocX d)
+        using var template = WordTemplateSupport.OpenTemplate(templatePath);
+        using var output = WordTemplateSupport.CreateOutput(outputPath);
+        using (var doc = DocX.Load(template.OpenXmlPath))
         {
-            d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{CompanyName}", NewValue = AppSettings.CompanyName });
-            d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{Today}", NewValue = ShamsiDate.Today() });
-            d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{Now}", NewValue = ShamsiDate.ToShamsiDateTime(DateTime.Now) });
-            d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{EmployeeCount}", NewValue = employees.Count.ToString() });
-            if (order != null)
+            // Replace general placeholders in both the newer Persian notation and old templates.
+            void ReplaceGeneral(DocX d)
             {
-                d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{OrderTitle}", NewValue = order.Title ?? "" });
-                d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{OrderDescription}", NewValue = order.Description ?? "" });
-                d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{OrderPriority}", NewValue = order.Priority ?? "" });
-                d.ReplaceText(new StringReplaceTextOptions { SearchValue = "{OrderDueDate}", NewValue = order.DueDate.HasValue ? ShamsiDate.ToShamsi(order.DueDate.Value) : "" });
-            }
-        }
-
-        ReplaceGeneral(doc);
-
-        if (doc.Tables.Count > 0)
-        {
-            var table = doc.Tables[0];
-
-            // Find placeholder row
-            int placeholderRowIdx = -1;
-            for (int ri = 0; ri < table.RowCount; ri++)
-            {
-                foreach (var cell in table.Rows[ri].Cells)
+                var replacements = new Dictionary<string, string>
                 {
-                    if (cell.Paragraphs[0].Text.Trim() is { } txt && txt.StartsWith("{") && txt.EndsWith("}"))
-                    { placeholderRowIdx = ri; break; }
+                    ["{CompanyName}"] = AppSettings.CompanyName,
+                    ["{Today}"] = ShamsiDate.Today(),
+                    ["{Now}"] = ShamsiDate.ToShamsiDateTime(DateTime.Now),
+                    ["{EmployeeCount}"] = PersianDigits.ToPersian(employees.Count.ToString()),
+                };
+                if (order != null)
+                {
+                    replacements["{OrderTitle}"] = order.Title ?? "";
+                    replacements["{OrderDescription}"] = order.Description ?? "";
+                    replacements["{OrderPriority}"] = order.Priority ?? "";
+                    replacements["{OrderDueDate}"] = order.DueDate.HasValue ? ShamsiDate.ToShamsi(order.DueDate.Value) : "";
                 }
-                if (placeholderRowIdx >= 0) break;
+                AddPersianTokenAliases(replacements);
+                foreach (var (token, value) in replacements)
+                    d.ReplaceText(new StringReplaceTextOptions { SearchValue = token, NewValue = value });
             }
 
-            if (placeholderRowIdx >= 0)
+            ReplaceGeneral(doc);
+
+            if (doc.Tables.Count > 0)
             {
-                // Read placeholders
-                var cellPlaceholders = new List<string>();
-                for (int c = 0; c < table.Rows[placeholderRowIdx].Cells.Count; c++)
-                    cellPlaceholders.Add(table.Rows[placeholderRowIdx].Cells[c].Paragraphs[0].Text.Trim());
+                var table = doc.Tables[0];
 
-                // Read header rows (rows 0 to placeholderRowIdx-1) text for repeating on new pages
-                var headerTexts = new List<List<string>>();
-                for (int ri = 0; ri < placeholderRowIdx; ri++)
+                // Find placeholder row
+                int placeholderRowIdx = -1;
+                for (int ri = 0; ri < table.RowCount; ri++)
                 {
-                    var rowTexts = new List<string>();
-                    for (int c = 0; c < table.Rows[ri].Cells.Count; c++)
-                        rowTexts.Add(table.Rows[ri].Cells[c].Paragraphs[0].Text);
-                    headerTexts.Add(rowTexts);
-                }
-
-                // Remove placeholder row
-                table.RemoveRow(placeholderRowIdx);
-
-                // Split employees into pages
-                int totalPages = (int)Math.Ceiling(employees.Count / (double)rowsPerPage);
-
-                // Page 1: fill the existing table
-                int start = 0;
-                int count = Math.Min(rowsPerPage, employees.Count);
-                for (int i = 0; i < count; i++)
-                {
-                    var newRow = table.InsertRow(placeholderRowIdx + i);
-                    for (int c = 0; c < cellPlaceholders.Count && c < newRow.Cells.Count; c++)
-                        newRow.Cells[c].Paragraphs[0].Append(ReplaceHolder(cellPlaceholders[c], employees[start + i], start + i + 1));
-                }
-
-                // Pages 2+: page break + new table
-                for (int page = 1; page < totalPages; page++)
-                {
-                    start = page * rowsPerPage;
-                    count = Math.Min(rowsPerPage, employees.Count - start);
-
-                    // Page break
-                    doc.InsertParagraph().InsertPageBreakAfterSelf();
-
-                    // Load fresh template for header content
-                    using var tempDoc = DocX.Load(templatePath);
-                    ReplaceGeneral(tempDoc);
-
-                    // Copy all paragraphs before the table (title, header text)
-                    foreach (var para in tempDoc.Paragraphs)
+                    foreach (var cell in table.Rows[ri].Cells)
                     {
-                        if (para.Text.Contains("{")) continue; // skip unreplaced placeholders
-                        var p = doc.InsertParagraph(para);
+                        if (cell.Paragraphs[0].Text.Trim() is { } txt && txt.StartsWith("{") && txt.EndsWith("}"))
+                        { placeholderRowIdx = ri; break; }
+                    }
+                    if (placeholderRowIdx >= 0) break;
+                }
+
+                if (placeholderRowIdx >= 0)
+                {
+                    // Read placeholders
+                    var cellPlaceholders = new List<string>();
+                    for (int c = 0; c < table.Rows[placeholderRowIdx].Cells.Count; c++)
+                        cellPlaceholders.Add(table.Rows[placeholderRowIdx].Cells[c].Paragraphs[0].Text.Trim());
+
+                    // Read header rows (rows 0 to placeholderRowIdx-1) text for repeating on new pages
+                    var headerTexts = new List<List<string>>();
+                    for (int ri = 0; ri < placeholderRowIdx; ri++)
+                    {
+                        var rowTexts = new List<string>();
+                        for (int c = 0; c < table.Rows[ri].Cells.Count; c++)
+                            rowTexts.Add(table.Rows[ri].Cells[c].Paragraphs[0].Text);
+                        headerTexts.Add(rowTexts);
                     }
 
-                    // Create new table with headers + data
-                    var newTable = doc.AddTable(headerTexts.Count + count, cellPlaceholders.Count);
+                    // Remove placeholder row
+                    table.RemoveRow(placeholderRowIdx);
 
-                    // Fill header rows
-                    for (int ri = 0; ri < headerTexts.Count; ri++)
-                        for (int c = 0; c < headerTexts[ri].Count && c < newTable.Rows[ri].Cells.Count; c++)
-                            newTable.Rows[ri].Cells[c].Paragraphs[0].Append(headerTexts[ri][c]).Bold();
+                    // Split employees into pages
+                    int totalPages = (int)Math.Ceiling(employees.Count / (double)rowsPerPage);
 
-                    // Fill data rows
+                    // Page 1: fill the existing table
+                    int start = 0;
+                    int count = Math.Min(rowsPerPage, employees.Count);
                     for (int i = 0; i < count; i++)
                     {
-                        int dataRowIdx = headerTexts.Count + i;
-                        for (int c = 0; c < cellPlaceholders.Count && c < newTable.Rows[dataRowIdx].Cells.Count; c++)
-                            newTable.Rows[dataRowIdx].Cells[c].Paragraphs[0].Append(ReplaceHolder(cellPlaceholders[c], employees[start + i], start + i + 1));
+                        var newRow = table.InsertRow(placeholderRowIdx + i);
+                        for (int c = 0; c < cellPlaceholders.Count && c < newRow.Cells.Count; c++)
+                            newRow.Cells[c].Paragraphs[0].Append(ReplaceHolder(cellPlaceholders[c], employees[start + i], start + i + 1));
                     }
 
-                    doc.InsertTable(newTable);
+                    // Pages 2+: page break + new table
+                    for (int page = 1; page < totalPages; page++)
+                    {
+                        start = page * rowsPerPage;
+                        count = Math.Min(rowsPerPage, employees.Count - start);
+
+                        // Page break
+                        doc.InsertParagraph().InsertPageBreakAfterSelf();
+
+                        // Load fresh template for header content.
+                        using var tempDoc = DocX.Load(template.OpenXmlPath);
+                        ReplaceGeneral(tempDoc);
+
+                        // Copy all paragraphs before the table (title, header text)
+                        foreach (var para in tempDoc.Paragraphs)
+                        {
+                            if (para.Text.Contains("{")) continue; // skip unreplaced placeholders
+                            var p = doc.InsertParagraph(para);
+                        }
+
+                        // Create new table with headers + data
+                        var newTable = doc.AddTable(headerTexts.Count + count, cellPlaceholders.Count);
+
+                        // Fill header rows
+                        for (int ri = 0; ri < headerTexts.Count; ri++)
+                            for (int c = 0; c < headerTexts[ri].Count && c < newTable.Rows[ri].Cells.Count; c++)
+                                newTable.Rows[ri].Cells[c].Paragraphs[0].Append(headerTexts[ri][c]).Bold();
+
+                        // Fill data rows
+                        for (int i = 0; i < count; i++)
+                        {
+                            int dataRowIdx = headerTexts.Count + i;
+                            for (int c = 0; c < cellPlaceholders.Count && c < newTable.Rows[dataRowIdx].Cells.Count; c++)
+                                newTable.Rows[dataRowIdx].Cells[c].Paragraphs[0].Append(ReplaceHolder(cellPlaceholders[c], employees[start + i], start + i + 1));
+                        }
+
+                        doc.InsertTable(newTable);
+                    }
                 }
             }
-        }
 
-        doc.SaveAs(outputPath);
+            doc.SaveAs(output.OpenXmlPath);
+        }
+        output.Commit();
     }
 
-    private static string ReplaceHolder(string p, Employee emp, int n) => p switch
+    /// <summary>
+    /// Replaces every field occurrence in a table cell, not merely a cell that contains one
+    /// token. This keeps legacy table templates aligned with the configured export engine.
+    /// </summary>
+    private static string ReplaceHolder(string templateText, Employee emp, int n)
     {
-        "{#}" or "{Row}" => n.ToString(),
-        "{FirstName}" => emp.FirstName, "{LastName}" => emp.LastName,
-        "{FatherName}" => emp.FatherName, "{FullName}" => emp.FullName,
-        "{NationalCode}" => emp.NationalCode, "{PassportNumber}" => emp.PassportNumber,
-        "{BirthDate}" => ShamsiDate.ToShamsi(emp.BirthDate),
-        "{Phone}" => emp.Phone, "{Department}" => emp.Department,
-        "{Position}" => emp.Position, "{CompanyCode}" => emp.CompanyCode,
-        "{BankAccount}" => emp.BankAccount, "{EmployeeNumber}" => emp.EmployeeNumber.ToString(),
-        "{HireDate}" => ShamsiDate.ToShamsi(emp.HireDate, ""),
-        "{ExitDate}" => ShamsiDate.ToShamsi(emp.ExitDate, ""),
-        "{Education}" => emp.Education, "{AcademicDegree}" => emp.AcademicDegree,
-        "{MilitaryStatus}" => emp.MilitaryServiceStatus,
-        "{MilitaryExemptionType}" => emp.MilitaryExemptionType,
-        "{MilitaryServiceEndDate}" => ShamsiDate.ToShamsi(emp.MilitaryServiceEndDate, ""),
-        "{Address}" => emp.Address, "{Status}" => emp.StatusText,
-        _ => p,
-    };
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Row"] = PersianDigits.ToPersian(n.ToString()),
+            ["EmployeeNumber"] = PersianDigits.ToPersian(emp.EmployeeNumber.ToString()),
+            ["FirstName"] = emp.FirstName,
+            ["LastName"] = emp.LastName,
+            ["FullName"] = emp.FullName,
+            ["FatherName"] = emp.FatherName,
+            ["NationalCode"] = PersianDigits.ToPersian(emp.NationalCode),
+            ["PassportNumber"] = PersianDigits.ToPersian(emp.PassportNumber),
+            ["BirthDate"] = ShamsiDate.ToShamsi(emp.BirthDate),
+            ["Address"] = emp.Address,
+            ["Phone"] = PersianDigits.ToPersian(emp.Phone),
+            ["Email"] = emp.Email,
+            ["Department"] = emp.Department,
+            ["Position"] = emp.Position,
+            ["BankAccount"] = PersianDigits.ToPersian(emp.BankAccount),
+            ["CompanyCode"] = PersianDigits.ToPersian(emp.CompanyCode),
+            ["HireDate"] = ShamsiDate.ToShamsi(emp.HireDate, ""),
+            ["ExitDate"] = ShamsiDate.ToShamsi(emp.ExitDate, ""),
+            ["Education"] = emp.Education,
+            ["AcademicDegree"] = emp.AcademicDegree,
+            ["MilitaryServiceStatus"] = emp.MilitaryServiceStatus,
+            ["MilitaryExemptionType"] = emp.MilitaryExemptionType,
+            ["MilitaryServiceEndDate"] = ShamsiDate.ToShamsi(emp.MilitaryServiceEndDate, ""),
+            ["Status"] = emp.StatusText,
+        };
+        string result = templateText;
+        foreach (var (field, value) in values)
+        {
+            result = result.Replace("{" + field + "}", value ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            result = result.Replace(ReportTemplateService.DisplayToken(field), value ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+        // Retain the two former aliases accepted by existing templates.
+        result = result.Replace("{#}", values["Row"], StringComparison.OrdinalIgnoreCase);
+        result = result.Replace("{MilitaryStatus}", values["MilitaryServiceStatus"], StringComparison.OrdinalIgnoreCase);
+        return result;
+    }
+
+    /// <summary>Adds Persian display-token aliases while retaining older technical tokens.</summary>
+    private static void AddPersianTokenAliases(Dictionary<string, string> replacements)
+    {
+        foreach (var (token, value) in replacements.ToArray())
+        {
+            string field = NormalizeTemplateField(token);
+            if (!string.IsNullOrEmpty(field))
+                replacements[ReportTemplateService.DisplayToken(field)] = value;
+        }
+    }
 
     private static void ReplaceAllPlaceholders(DocX doc, Employee emp, Order? order)
     {
@@ -360,6 +415,7 @@ public static class TemplateExportService
             r["{OrderCreatedAt}"] = order.CreatedAt.ToString("yyyy-MM-dd");
             r["{OrderDueDate}"] = order.DueDate?.ToString("yyyy-MM-dd") ?? "";
         }
+        AddPersianTokenAliases(r);
         foreach (var (k, v) in r)
             doc.ReplaceText(new StringReplaceTextOptions { SearchValue = k, NewValue = v ?? "" });
     }
@@ -435,7 +491,8 @@ public static class TemplateExportService
             int row = dataStart + r;
             foreach (var (col, header) in columnMap)
             {
-                ws.Cell(row, col).Value = header switch
+                string field = NormalizeTemplateField(header);
+                ws.Cell(row, col).Value = field switch
                 {
                     "Employee" or "EmployeeName" => rec.EmployeeName,
                     "Department" or "EmployeeDepartment" => rec.EmployeeDepartment,
@@ -470,20 +527,21 @@ public static class TemplateExportService
     public static void GenerateWordTemplate(string outputPath)
     {
         using var doc = DocX.Create(outputPath);
+        string Token(string field) => ReportTemplateService.DisplayToken(field);
 
         // Title
-        var title = doc.InsertParagraph("{CompanyName}");
+        var title = doc.InsertParagraph(Token("CompanyName"));
         title.FontSize(20).Bold().Color(System.Drawing.Color.FromArgb(55, 120, 220));
         title.Alignment = Alignment.center;
 
-        doc.InsertParagraph("EMPLOYEE ORDER").FontSize(14).Bold().SpacingAfter(10)
+        doc.InsertParagraph("حکم پرسنلی").FontSize(14).Bold().SpacingAfter(10)
             .Alignment = Alignment.center;
 
-        doc.InsertParagraph($"Date: {{Today}}          Order #: {{OrderId}}")
+        doc.InsertParagraph($"{S.AttendanceDate}: {Token("Today")}          {S.OrderNumber}: {Token("OrderId")}")
             .FontSize(10).SpacingAfter(20);
 
         // Employee info table
-        doc.InsertParagraph("EMPLOYEE INFORMATION").FontSize(11).Bold()
+        doc.InsertParagraph("اطلاعات کارمند").FontSize(11).Bold()
             .Color(System.Drawing.Color.FromArgb(55, 120, 220)).SpacingAfter(6);
 
         var table = doc.AddTable(8, 4);
@@ -495,35 +553,35 @@ public static class TemplateExportService
             if (bold) p.Bold();
         }
 
-        SetCell(0, 0, "Full Name", true);     SetCell(0, 1, "{FullName}");
-        SetCell(0, 2, "Employee #", true);    SetCell(0, 3, "{EmployeeNumber}");
-        SetCell(1, 0, "Father Name", true);   SetCell(1, 1, "{FatherName}");
-        SetCell(1, 2, "National Code", true); SetCell(1, 3, "{NationalCode}");
-        SetCell(2, 0, "Department", true);    SetCell(2, 1, "{Department}");
-        SetCell(2, 2, "Position", true);      SetCell(2, 3, "{Position}");
-        SetCell(3, 0, "Phone", true);         SetCell(3, 1, "{Phone}");
-        SetCell(3, 2, "Company Code", true);  SetCell(3, 3, "{CompanyCode}");
-        SetCell(4, 0, "Passport", true);      SetCell(4, 1, "{PassportNumber}");
-        SetCell(4, 2, "Bank Account", true);  SetCell(4, 3, "{BankAccount}");
-        SetCell(5, 0, "Hire Date", true);     SetCell(5, 1, "{HireDate}");
-        SetCell(5, 2, "Education", true);      SetCell(5, 3, "{Education}");
-        SetCell(6, 0, "Academic Degree", true); SetCell(6, 1, "{AcademicDegree}");
-        SetCell(6, 2, "Military Status", true); SetCell(6, 3, "{MilitaryStatus}");
-        SetCell(7, 0, "Exemption Type", true);  SetCell(7, 1, "{MilitaryExemptionType}");
-        SetCell(7, 2, "Service End", true);     SetCell(7, 3, "{MilitaryServiceEndDate}");
+        SetCell(0, 0, S.FullName, true);                SetCell(0, 1, Token("FullName"));
+        SetCell(0, 2, S.EmpNumber, true);               SetCell(0, 3, Token("EmployeeNumber"));
+        SetCell(1, 0, S.FatherName, true);              SetCell(1, 1, Token("FatherName"));
+        SetCell(1, 2, S.NationalCode, true);            SetCell(1, 3, Token("NationalCode"));
+        SetCell(2, 0, S.Department, true);              SetCell(2, 1, Token("Department"));
+        SetCell(2, 2, S.Position, true);                SetCell(2, 3, Token("Position"));
+        SetCell(3, 0, S.Phone, true);                   SetCell(3, 1, Token("Phone"));
+        SetCell(3, 2, S.CompanyCode, true);             SetCell(3, 3, Token("CompanyCode"));
+        SetCell(4, 0, S.Passport, true);                SetCell(4, 1, Token("PassportNumber"));
+        SetCell(4, 2, S.BankAccount, true);             SetCell(4, 3, Token("BankAccount"));
+        SetCell(5, 0, S.HireDate, true);                SetCell(5, 1, Token("HireDate"));
+        SetCell(5, 2, S.Education, true);               SetCell(5, 3, Token("Education"));
+        SetCell(6, 0, S.AcademicDegree, true);          SetCell(6, 1, Token("AcademicDegree"));
+        SetCell(6, 2, S.MilitaryStatus, true);          SetCell(6, 3, Token("MilitaryServiceStatus"));
+        SetCell(7, 0, S.MilitaryExemptionType, true);   SetCell(7, 1, Token("MilitaryExemptionType"));
+        SetCell(7, 2, S.MilitaryServiceEndDate, true);  SetCell(7, 3, Token("MilitaryServiceEndDate"));
 
         doc.InsertTable(table);
 
         // Order details
         doc.InsertParagraph("").SpacingAfter(12);
-        doc.InsertParagraph("ORDER DETAILS").FontSize(11).Bold()
+        doc.InsertParagraph("جزئیات حکم").FontSize(11).Bold()
             .Color(System.Drawing.Color.FromArgb(55, 120, 220)).SpacingAfter(6);
 
-        doc.InsertParagraph("Title: {OrderTitle}").FontSize(10).Bold();
-        doc.InsertParagraph("Type: {OrderType}     Priority: {OrderPriority}     Due: {OrderDueDate}").FontSize(9);
+        doc.InsertParagraph($"{S.OrderTitle}: {Token("OrderTitle")}").FontSize(10).Bold();
+        doc.InsertParagraph($"{S.OrderType}: {Token("OrderType")}     {S.OrderPriority}: {Token("OrderPriority")}     {S.DueDate}: {Token("OrderDueDate")}").FontSize(9);
         doc.InsertParagraph("").SpacingAfter(6);
-        doc.InsertParagraph("Description:").FontSize(9).Bold();
-        doc.InsertParagraph("{OrderDescription}").FontSize(9).SpacingAfter(20);
+        doc.InsertParagraph($"{S.OrderDescription}:").FontSize(9).Bold();
+        doc.InsertParagraph(Token("OrderDescription")).FontSize(9).SpacingAfter(20);
 
         // Signatures
         doc.InsertParagraph("").SpacingAfter(40);
@@ -531,8 +589,8 @@ public static class TemplateExportService
         var sigTable = doc.AddTable(2, 2);
         SetCell2(sigTable, 0, 0, "____________________________");
         SetCell2(sigTable, 0, 1, "____________________________");
-        SetCell2(sigTable, 1, 0, "Manager Signature");
-        SetCell2(sigTable, 1, 1, "Employee Signature");
+        SetCell2(sigTable, 1, 0, "امضای مدیر");
+        SetCell2(sigTable, 1, 1, "امضای کارمند");
         doc.InsertTable(sigTable);
 
         doc.Save();
@@ -568,44 +626,40 @@ public static class TemplateExportService
         wb.SaveAs(outputPath);
     }
 
-    /// <summary>Map English field name to Persian label for Excel headers.</summary>
-    private static string MapFieldToPersian(string field) => field switch
+    /// <summary>Maps a stable field key to its centrally managed Persian display name.</summary>
+    private static string MapFieldToPersian(string field)
     {
-        "EmployeeNumber" or "#" or "Emp#" => S.EmpNumber,
-        "FirstName" => S.FirstName,
-        "LastName" => S.LastName,
-        "FullName" => $"{S.FirstName} {S.LastName}",
-        "FatherName" => S.FatherName,
-        "NationalCode" => S.NationalCode,
-        "PassportNumber" or "Passport" => S.Passport,
-        "BirthDate" => S.BirthDate,
-        "Address" => S.Address,
-        "Phone" => S.Phone,
-        "Email" => "Email",
-        "Department" => S.Department,
-        "Position" => S.Position,
-        "BankAccount" => S.BankAccount,
-        "CompanyCode" => S.CompanyCode,
-        "HireDate" => S.HireDate,
-        "ExitDate" => S.ExitDate,
-        "Education" => S.Education,
-        "AcademicDegree" => S.AcademicDegree,
-        "MilitaryStatus" or "MilitaryServiceStatus" => S.MilitaryStatus,
-        "MilitaryExemptionType" => S.MilitaryExemptionType,
-        "MilitaryServiceEndDate" => S.MilitaryServiceEndDate,
-        "Status" => S.Status,
-        "Employee" or "EmployeeName" => S.Employee,
-        "Type" or "Category" => S.Status,
-        "Date" or "RecordDate" => S.HireDate,
-        "Days" => S.TotalDays,
-        "Notes" => S.OrderDescription,
-        _ => field,
-    };
+        string normalized = NormalizeTemplateField(field);
+        return string.IsNullOrEmpty(normalized) ? field : ReportTemplateService.FriendlyFieldName(normalized);
+    }
+
+    private static string NormalizeTemplateField(string? field)
+    {
+        string raw = (field ?? string.Empty).Trim();
+        if (raw.Length > 2 && raw.StartsWith('{') && raw.EndsWith('}')) raw = raw[1..^1].Trim();
+        if (raw == "#") return "Row";
+        if (string.Equals(raw, "Emp#", StringComparison.OrdinalIgnoreCase)) return "EmployeeNumber";
+        if (string.Equals(raw, "MilitaryStatus", StringComparison.OrdinalIgnoreCase)) return "MilitaryServiceStatus";
+        foreach (string candidate in ReportTemplateService.EmployeeFields
+            .Concat(ReportTemplateService.AttendanceFields)
+            .Concat(ReportTemplateService.OrderFields)
+            .Concat(ReportTemplateService.GeneralFields)
+            .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.Equals(raw, candidate, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(raw, ReportTemplateService.FriendlyFieldName(candidate), StringComparison.OrdinalIgnoreCase))
+                return candidate;
+        }
+        return string.Empty;
+    }
 
     // ── Field mapper ────────────────────────────────────────────
-    private static string GetFieldValue(Employee emp, string field) => field switch
+    private static string GetFieldValue(Employee emp, string field)
     {
-        "EmployeeNumber" or "#" or "Emp#" => emp.EmployeeNumber.ToString(),
+        string normalized = NormalizeTemplateField(field);
+        return (string.IsNullOrEmpty(normalized) ? field : normalized) switch
+        {
+        "Row" or "EmployeeNumber" or "#" or "Emp#" => emp.EmployeeNumber.ToString(),
         "FirstName" => emp.FirstName, "LastName" => emp.LastName, "FullName" => emp.FullName,
         "FatherName" => emp.FatherName, "NationalCode" => emp.NationalCode,
         "PassportNumber" or "Passport" => emp.PassportNumber,
@@ -621,7 +675,8 @@ public static class TemplateExportService
         "MilitaryServiceEndDate" => ShamsiDate.ToShamsi(emp.MilitaryServiceEndDate, ""),
         "Status" => emp.StatusText,
         _ => "",
-    };
+        };
+    }
 
     // ════════════════════════════════════════════════════════════
     //  EXCEL PLACEHOLDER-BASED IMPORT

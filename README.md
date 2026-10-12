@@ -126,18 +126,28 @@ the system, so the file can be imported as it is to check the round trip.
 ## Configurable Word and Excel Output Templates
 
 Use **خروجی با قالب** from the employee export dialog, attendance report, Create Order, or an
-order in history. The template dialog accepts a user-provided `.xlsx` or `.docx` file, gives a
-visual preview, and remembers one layout for each report area.
+order in history. The template dialog accepts a user-provided `.xlsx`, `.docx`, or legacy `.doc`
+file, gives a graphical configuration preview, and remembers one layout for each report area.
 
-For **Excel**, select the sheet, set the first data row, and set the minimum and maximum number
-of data rows for each output sheet. Put braces such as `{FullName}`, `{Department}`, or
-`{Education}` in the selected data row, or place the matching field labels in the row above it.
-The formatted source row is copied for every exported record; once the configured maximum is
-reached, the original sheet design is copied into a new sheet.
+For **Excel**, select the sheet, set both the first data **row** and **column**, and set the
+minimum and maximum number of data rows for each output sheet. All selectable field names are
+shown in Persian. In the graphical preview, select a cell in the configured data row and use
+**قرار دادن فیلد** to link it to a Persian field token such as `{نام و نام خانوادگی}` or
+`{دپارتمان}`. The links are stored separately, so the original source file is not changed. A
+field can be linked to as many cells as needed, and a token may appear repeatedly inside one
+cell; every occurrence is populated for every exported employee. Persian or older English field
+headers/tokens remain readable for existing templates. The formatted source row is copied for
+every exported record; once the configured maximum is reached, the original sheet design is
+copied into a new sheet.
 
-For **Word**, put the same brace tokens anywhere in the document or tables. Each report record
-is exported as a separate page based on the selected document, preserving the supplied layout,
-fonts, tables, and images. The template dialog lists the tokens available to the selected report.
+For **Word**, use **ویرایش دقیق فایل** to open the selected document in its native editor, where
+its page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised
+exactly. Copy a Persian field token from the dialog and paste it anywhere in the document or
+tables; it can be used repeatedly. Each report record is exported as a separate page based on the
+selected document while preserving the supplied layout, fonts, tables, and images. A genuine
+legacy binary `.doc` is converted safely through installed Microsoft Word; if Word is not
+available, the app explains that the file should first be saved as `.docx` rather than treating
+binary content as an Open XML file.
 
 ---
 

@@ -284,15 +284,28 @@ public class CreateOrderView : UserControl
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
         var order = MakeOrder();
+        string extension = ReportTemplateService.GetOutputExtension(tplPath);
         if (selected.Count == 1)
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"{tplName}_{selected[0].LastName}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(tplPath),
+                FileName = $"{tplName}_{selected[0].LastName}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordFromTemplate(tplPath, sfd.FileName, selected[0], order); lblSuccess.Text = S.Exported; } catch (Exception ex) { lblError.Text = ex.Message; }
         }
         else
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"{tplName}_multi_{selected.Count}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(tplPath),
+                FileName = $"{tplName}_multi_{selected.Count}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordMultiEmployee(tplPath, sfd.FileName, selected, order); lblSuccess.Text = $"{S.Exported} ({selected.Count})"; } catch (Exception ex) { lblError.Text = ex.Message; }
         }
@@ -324,15 +337,28 @@ public class CreateOrderView : UserControl
         if (tpls.Length == 0) { lblSuccess.Text = $"{S.OrderCreated}. {S.NoTemplates}"; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);
         if (picker.ShowDialog() != DialogResult.OK || picker.SelectedTemplate == null) { lblSuccess.Text = S.OrderCreated; return; }
+        string extension = ReportTemplateService.GetOutputExtension(picker.SelectedTemplate);
         if (selected.Count == 1)
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_{selected[0].LastName}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+                FileName = $"Order_{selected[0].LastName}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordFromTemplate(picker.SelectedTemplate, sfd.FileName, selected[0], MakeOrder()); lblSuccess.Text = S.Exported; ClearForm(); } catch (Exception ex) { lblError.Text = ex.Message; }
         }
         else
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_multi_{selected.Count}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+                FileName = $"Order_multi_{selected.Count}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordMultiEmployee(picker.SelectedTemplate, sfd.FileName, selected, MakeOrder()); lblSuccess.Text = $"{S.Exported} ({selected.Count})"; ClearForm(); } catch (Exception ex) { lblError.Text = ex.Message; }
         }
@@ -354,11 +380,11 @@ public class CreateOrderView : UserControl
             ReportTemplateService.OrderFields);
         if (designer.ShowDialog(FindForm()) != DialogResult.OK) return;
 
-        string extension = Path.GetExtension(designer.SelectedLayout.TemplatePath).ToLowerInvariant();
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
         using var save = new SaveFileDialog
         {
             Title = S.ExportWithTemplate,
-            Filter = extension == ".docx" ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
             FileName = $"حکم-{DateTime.Now:yyyyMMdd}{extension}",
             AddExtension = true,
             DefaultExt = extension.TrimStart('.'),
@@ -385,7 +411,14 @@ public class CreateOrderView : UserControl
         if (tpls.Length == 0) { lblError.Text = S.NoTemplates; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);
         if (picker.ShowDialog() != DialogResult.OK || picker.SelectedTemplate == null) return;
-        using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_multi_{selected.Count}.docx" };
+        string extension = ReportTemplateService.GetOutputExtension(picker.SelectedTemplate);
+        using var sfd = new SaveFileDialog
+        {
+            Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+            FileName = $"Order_multi_{selected.Count}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
         if (sfd.ShowDialog() != DialogResult.OK) return;
         try { TemplateExportService.ExportWordTableTemplate(picker.SelectedTemplate, sfd.FileName, selected, MakeOrder()); lblSuccess.Text = $"{S.Exported} ({selected.Count} {S.EmployeeCount})"; } catch (Exception ex) { lblError.Text = ex.Message; }
     }

@@ -317,12 +317,14 @@ public class TimeTrackingView : UserControl
             ReportTemplateService.AttendanceFields);
         if (designer.ShowDialog(FindForm()) != DialogResult.OK) return;
 
-        string extension = Path.GetExtension(designer.SelectedLayout.TemplatePath).ToLowerInvariant();
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
         using var save = new SaveFileDialog
         {
             Title = S.ExportWithTemplate,
-            Filter = extension == ".docx" ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
             FileName = $"گزارش-حضور-غیاب-{DateTime.Now:yyyyMMdd}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
         };
         if (save.ShowDialog(FindForm()) != DialogResult.OK) return;
 

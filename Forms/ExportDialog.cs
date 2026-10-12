@@ -57,7 +57,7 @@ public class ExportDialog : Form
             "MilitaryExemptionType", "MilitaryServiceEndDate", "Status"
         ];
         foreach (var col in allColumns)
-            chkColumns.Items.Add(col, true); // all checked by default
+            chkColumns.Items.Add(new ExportColumnOption(col), true); // all checked by default
         f.Add(chkColumns, width: listW);
 
         var btnAll = UIFactory.GhostButton("Select All", 0, 0, 110, 32);
@@ -113,12 +113,14 @@ public class ExportDialog : Form
             ReportTemplateService.EmployeeFields);
         if (designer.ShowDialog(this) != DialogResult.OK) return;
 
-        string extension = Path.GetExtension(designer.SelectedLayout.TemplatePath).ToLowerInvariant();
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
         using var save = new SaveFileDialog
         {
             Title = S.ExportWithTemplate,
-            Filter = extension == ".docx" ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
             FileName = $"Employees_{DateTime.Now:yyyyMMdd}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
         };
         if (save.ShowDialog(this) != DialogResult.OK) return;
 
@@ -137,7 +139,7 @@ public class ExportDialog : Form
 
     private void DoExport(string format)
     {
-        var selected = chkColumns.CheckedItems.Cast<string>().ToList();
+        var selected = chkColumns.CheckedItems.Cast<ExportColumnOption>().Select(option => option.Field).ToList();
         if (selected.Count == 0) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = "Select at least one column."; return; }
 
         var ext = format == "excel" ? "xlsx" : "pdf";
@@ -160,6 +162,14 @@ public class ExportDialog : Form
             lblInfo.Text = $"Exported to {sfd.FileName}";
         }
         catch (Exception ex) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = $"Error: {ex.Message}"; }
+    }
+
+    /// <summary>Keeps implementation field keys out of the visible column-selection list.</summary>
+    private sealed class ExportColumnOption
+    {
+        public ExportColumnOption(string field) => Field = field;
+        public string Field { get; }
+        public override string ToString() => ReportTemplateService.FriendlyFieldName(Field);
     }
 }
 
@@ -417,11 +427,11 @@ public class TimeExportDialog : Form
             ReportTemplateService.AttendanceFields);
         if (designer.ShowDialog(this) != DialogResult.OK) return;
 
-        string extension = Path.GetExtension(designer.SelectedLayout.TemplatePath).ToLowerInvariant();
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
         using var save = new SaveFileDialog
         {
             Title = S.ExportWithTemplate,
-            Filter = extension == ".docx" ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
             FileName = $"گزارش-حضور-غیاب-{DateTime.Now:yyyyMMdd}{extension}",
             AddExtension = true,
             DefaultExt = extension.TrimStart('.'),

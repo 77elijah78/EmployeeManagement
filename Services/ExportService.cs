@@ -129,7 +129,7 @@ public static class ExportService
         var ws = wb.Worksheets.Add("Employees");
         for (int i = 0; i < columns.Count; i++)
         {
-            ws.Cell(1, i + 1).Value = columns[i];
+            ws.Cell(1, i + 1).Value = ReportTemplateService.FriendlyFieldName(columns[i]);
             ws.Cell(1, i + 1).Style.Font.Bold = true;
             ws.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             ws.Cell(1, i + 1).Style.Font.FontColor = XLColor.White;

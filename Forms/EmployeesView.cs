@@ -358,8 +358,17 @@ public class EmployeesView : UserControl
 
     private static void ExportWordTpl(Employee emp)
     {
-        using var ofd = new OpenFileDialog { Title = S.SelectWordTemplate, Filter = "Word (*.docx)|*.docx" }; if (ofd.ShowDialog() != DialogResult.OK) return;
-        using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Export_{emp.LastName}.docx" }; if (sfd.ShowDialog() != DialogResult.OK) return;
+        using var ofd = new OpenFileDialog { Title = S.SelectWordTemplate, Filter = "Word (*.doc;*.docx)|*.doc;*.docx" };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
+        string extension = ReportTemplateService.GetOutputExtension(ofd.FileName);
+        using var sfd = new SaveFileDialog
+        {
+            Filter = ReportTemplateService.GetOutputFilter(ofd.FileName),
+            FileName = $"Export_{emp.LastName}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (sfd.ShowDialog() != DialogResult.OK) return;
         try { TemplateExportService.ExportWordFromTemplate(ofd.FileName, sfd.FileName, emp); MessageBox.Show(S.Exported, S.Success); } catch (Exception ex) { MessageBox.Show(ex.Message); }
     }
 }
