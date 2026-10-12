@@ -26,6 +26,9 @@ public class ModernInput : UserControl
     private bool _useSingleLineLayout = true;
     private bool _usePersianDigits = true;
     private bool _readOnly;
+    // Keep the app-facing alignment physical. WinForms otherwise treats Left/Right as
+    // logical Near/Far and reverses the native EDIT style when RightToLeft is Yes.
+    private HorizontalAlignment _textAlign = HorizontalAlignment.Center;
 
     /// <summary>True while the native child editor owns the keyboard focus.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -93,12 +96,26 @@ public class ModernInput : UserControl
         set => _editor.ScrollBars = value;
     }
 
-    /// <summary>Horizontal placement inside the input's own editable rectangle.</summary>
+    /// <summary>
+    /// Physical horizontal placement inside the input's own editable rectangle. In particular,
+    /// <see cref="HorizontalAlignment.Right"/> always paints at the visible right edge, even
+    /// when the editor uses RTL shaping.
+    /// </summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public HorizontalAlignment TextAlign
     {
-        get => _editor.TextAlign;
-        set => _editor.TextAlign = value;
+        get => _textAlign;
+        set
+        {
+            if (_textAlign == value) return;
+            if (value is not HorizontalAlignment.Left and not HorizontalAlignment.Center and not HorizontalAlignment.Right)
+                throw new System.ComponentModel.InvalidEnumArgumentException(nameof(value), (int)value, typeof(HorizontalAlignment));
+
+            // Store first: setting TextBox.TextAlign can recreate its HWND synchronously, and
+            // that recreation re-applies the requested physical alignment below.
+            _textAlign = value;
+            _editor.TextAlign = NativeTextAlignment(value);
+        }
     }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -248,9 +265,31 @@ public class ModernInput : UserControl
         _editor.Leave += EditorLeave;
         _editor.KeyDown += EditorKeyDown;
         _editor.KeyPress += EditorKeyPress;
-        _editor.HandleCreated += (s, e) => LayoutEditor();
+        _editor.HandleCreated += (s, e) =>
+        {
+            // TextBox recreates its HWND for some formatting changes; restore the physical
+            // alignment mapping after each recreation before applying its bounds.
+            ApplyTextAlignment();
+            LayoutEditor();
+        };
         Controls.Add(_editor);
         LayoutEditor();
+    }
+
+    private HorizontalAlignment NativeTextAlignment(HorizontalAlignment requested)
+        => RightToLeft == RightToLeft.Yes
+            ? requested switch
+            {
+                HorizontalAlignment.Left => HorizontalAlignment.Right,
+                HorizontalAlignment.Right => HorizontalAlignment.Left,
+                _ => HorizontalAlignment.Center,
+            }
+            : requested;
+
+    private void ApplyTextAlignment()
+    {
+        if (_editor is null) return;
+        _editor.TextAlign = NativeTextAlignment(_textAlign);
     }
 
     /// <summary>Enables secure, native password masking without losing centred caret geometry.</summary>
@@ -398,6 +437,7 @@ public class ModernInput : UserControl
         base.OnRightToLeftChanged(e);
         if (_editor is null) return;
         _editor.RightToLeft = RightToLeft;
+        ApplyTextAlignment();
     }
 
     protected override void OnEnabledChanged(EventArgs e)
