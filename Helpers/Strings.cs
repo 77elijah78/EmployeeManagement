@@ -211,6 +211,11 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     public const string TimeTracking        = "حضور و غیاب";
     public const string AttendanceRecords   = "سوابق حضور و غیاب";
+    public const string ManualAttendance    = "ثبت دستی";
+    public const string ManualAttendanceTitle = "ثبت دستی حضور و غیاب";
+    public const string ManualAttendanceHint = "کارمند، نوع حضور، تاریخ و تعداد روز را وارد کنید";
+    public const string AttendanceSaved     = "رکورد حضور و غیاب ثبت شد";
+    public const string CurrentMonthAttendance = "جمع حضور ماه جاری";
     public const string ImportExcel         = "ورود از اکسل";
     public const string UseTemplate         = "استفاده از قالب";
     public const string Period              = "دوره";
@@ -230,6 +235,15 @@ public static class S
     public const string FilterMethod        = "روش انتخاب بازه";
     public const string DateRange           = "بازه تاریخی (از / تا)";
     public const string LastNDays           = "آخرین تعداد روز";
+    public const string CurrentShamsiMonth  = "ماه جاری";
+    public const string CurrentShamsiYear   = "سال جاری";
+    public const string FirstFifteenDays    = "۱۵ روز اول ماه جاری";
+    public const string LastTwoMonths       = "دو ماه اخیر";
+    public const string AttendanceDaysFilter = "فیلتر مجموع روزهای حضور";
+    public const string NoAttendanceDaysFilter = "بدون فیلتر تعداد روز";
+    public const string AtLeastAttendanceDays = "حداقل تعداد روز";
+    public const string ExactlyAttendanceDays = "دقیقاً این تعداد روز";
+    public const string AtMostAttendanceDays = "حداکثر تعداد روز";
     public const string NumberOfDays        = "تعداد روز";
     public const string Day                 = "روز";
     public const string SelectedEmployees   = "کارکنان انتخاب‌شده";
@@ -241,6 +255,7 @@ public static class S
     public const string RecordCount         = "تعداد رکورد";
     public const string InvalidDateRange    = "تاریخ «از» باید پیش از یا برابر تاریخ «تا» باشد";
     public const string EnterValidDayCount  = "تعداد روز معتبر وارد کنید";
+    public const string EnterValidAttendanceDays = "تعداد روز حضور را به‌صورت عددی بزرگ‌تر از صفر وارد کنید";
     public const string SelectEmployeesFirst= "حداقل یک کارمند را انتخاب کنید";
     public const string NoEmployeesAvailable= "کارمندی برای انتخاب وجود ندارد";
 

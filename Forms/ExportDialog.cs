@@ -120,21 +120,35 @@ public class ExportDialog : Form
 }
 
 /// <summary>
-/// Attendance-report export flow. It deliberately separates the report's audience (one person,
-/// a department, chosen people, or everybody), its period, and its file type so a user can see
-/// exactly what will be included before a document is written.
+/// Attendance-report export flow. It separates the report audience, its calendar period, an
+/// optional employee attendance-total filter, and the output type. The combinations deliberately
+/// stay independent: a department, one employee, selected employees, or everybody can use every
+/// period preset and every day-total condition.
 /// </summary>
 public class TimeExportDialog : Form
 {
     private const int ContentW = 480;
 
+    private const int PeriodCustomRange = 0;
+    private const int PeriodLastNDays = 1;
+    private const int PeriodCurrentMonth = 2;
+    private const int PeriodCurrentYear = 3;
+    private const int PeriodAllTime = 4;
+    private const int PeriodFirstFifteenDays = 5;
+    private const int PeriodLastTwoMonths = 6;
+
+    private const int DayFilterNone = 0;
+    private const int DayFilterAtLeast = 1;
+    private const int DayFilterExactly = 2;
+    private const int DayFilterAtMost = 3;
+
     private readonly List<Employee> employees = [];
     private readonly HashSet<int> selectedEmployeeIds = [];
 
-    private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!, cmbPeriodMode = null!;
-    private ModernInput dtpFrom = null!, dtpTo = null!, txtLastDays = null!;
+    private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!, cmbPeriodMode = null!, cmbDayFilter = null!;
+    private ModernInput dtpFrom = null!, dtpTo = null!, txtLastDays = null!, txtDayAmount = null!;
     private RoundedButton btnSelectEmployees = null!;
-    private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblInfo = null!;
+    private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblDayAmount = null!, lblInfo = null!;
 
     public TimeExportDialog()
     {
@@ -153,7 +167,6 @@ public class TimeExportDialog : Form
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, 520);
 
         int y = FormKit.CardPad;
         var title = FormKit.Title(S.ExportTimeReport);
@@ -165,7 +178,7 @@ public class TimeExportDialog : Form
         cmbMode = UIFactory.ModernCombo(0, 0, ContentW);
         cmbMode.Items.AddRange([S.SingleEmp, S.ByDepartment, S.SelectedEmployees, S.AllEmployees]);
         cmbMode.SelectedIndex = 0;
-        cmbMode.SelectedIndexChanged += (s, e) => UpdateVisibility();
+        cmbMode.SelectedIndexChanged += (sender, args) => UpdateVisibility();
         Place(cmbMode, y + lblMode.Height + FormKit.LabelGap, ContentW);
         y += lblMode.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
@@ -199,23 +212,31 @@ public class TimeExportDialog : Form
         Place(lblAllTarget, targetTop, ContentW);
         y += lblTarget.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        // ── Period ──
+        // ── Calendar period ──
         var lblPeriodMode = AddCaption(S.FilterMethod, y);
         cmbPeriodMode = UIFactory.ModernCombo(0, 0, ContentW);
-        cmbPeriodMode.Items.AddRange([S.DateRange, S.LastNDays]);
-        cmbPeriodMode.SelectedIndex = 0;
-        cmbPeriodMode.SelectedIndexChanged += (s, e) => UpdateVisibility();
+        cmbPeriodMode.Items.AddRange([
+            S.DateRange,
+            S.LastNDays,
+            S.CurrentShamsiMonth,
+            S.CurrentShamsiYear,
+            S.AllTime,
+            S.FirstFifteenDays,
+            S.LastTwoMonths,
+        ]);
+        cmbPeriodMode.SelectedIndex = PeriodCustomRange;
+        cmbPeriodMode.SelectedIndexChanged += (sender, args) => UpdateVisibility();
         Place(cmbPeriodMode, y + lblPeriodMode.Height + FormKit.LabelGap, ContentW);
         y += lblPeriodMode.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        int halfW = (ContentW - FormKit.ColGap) / 2;
-        int leftMargin = FormKit.CardPad + halfW + FormKit.ColGap;
+        int halfWidth = (ContentW - FormKit.ColGap) / 2;
+        int leftMargin = FormKit.CardPad + halfWidth + FormKit.ColGap;
         lblFrom = AddCaption(S.From, y, FormKit.CardPad);
         lblTo = AddCaption(S.To, y, leftMargin);
-        dtpFrom = UIFactory.ShamsiDateBox(0, 0, halfW, DateTime.Today.AddMonths(-1));
-        dtpTo = UIFactory.ShamsiDateBox(0, 0, halfW, DateTime.Today);
-        Place(dtpFrom, y + lblFrom.Height + FormKit.LabelGap, halfW, FormKit.CardPad);
-        Place(dtpTo, y + lblTo.Height + FormKit.LabelGap, halfW, leftMargin);
+        dtpFrom = UIFactory.ShamsiDateBox(0, 0, halfWidth, DateTime.Today.AddMonths(-1));
+        dtpTo = UIFactory.ShamsiDateBox(0, 0, halfWidth, DateTime.Today);
+        Place(dtpFrom, y + lblFrom.Height + FormKit.LabelGap, halfWidth, FormKit.CardPad);
+        Place(dtpTo, y + lblTo.Height + FormKit.LabelGap, halfWidth, leftMargin);
 
         lblLastDays = AddCaption(S.NumberOfDays, y);
         txtLastDays = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
@@ -223,7 +244,27 @@ public class TimeExportDialog : Form
         Place(txtLastDays, y + lblLastDays.Height + FormKit.LabelGap, ContentW);
         y += FormKit.CaptionH + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        // ── Result / format ──
+        // ── Optional attendance total ──
+        var lblDayFilter = AddCaption(S.AttendanceDaysFilter, y);
+        cmbDayFilter = UIFactory.ModernCombo(0, 0, ContentW);
+        cmbDayFilter.Items.AddRange([
+            S.NoAttendanceDaysFilter,
+            S.AtLeastAttendanceDays,
+            S.ExactlyAttendanceDays,
+            S.AtMostAttendanceDays,
+        ]);
+        cmbDayFilter.SelectedIndex = DayFilterNone;
+        cmbDayFilter.SelectedIndexChanged += (sender, args) => UpdateVisibility();
+        Place(cmbDayFilter, y + lblDayFilter.Height + FormKit.LabelGap, ContentW);
+        y += lblDayFilter.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        lblDayAmount = AddCaption(S.NumberOfDays, y);
+        txtDayAmount = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
+        txtDayAmount.Text = PersianDigits.ToPersian("1");
+        Place(txtDayAmount, y + lblDayAmount.Height + FormKit.LabelGap, ContentW);
+        y += lblDayAmount.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        // ── Result / output format ──
         var lblFormat = AddCaption(S.ExportFormat, y);
         y += lblFormat.Height + FormKit.LabelGap;
 
@@ -236,15 +277,15 @@ public class TimeExportDialog : Form
             Size = new Size(ContentW, FormKit.CaptionH * 2 + 6),
             TextAlign = ContentAlignment.MiddleRight,
         };
-        int actionsTop = y + FormKit.CaptionH * 2 + FormKit.RowGapSm;
+        int actionsTop = y + lblInfo.Height + FormKit.RowGapSm;
         Place(lblInfo, y, ContentW);
 
         var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 150, FormKit.ControlH);
-        btnExcel.Click += (s, e) => Export("excel");
+        btnExcel.Click += (sender, args) => Export("excel");
         var btnWord = UIFactory.GhostButton(S.ExportToWord, 0, 0, 140, FormKit.ControlH);
-        btnWord.Click += (s, e) => Export("word");
+        btnWord.Click += (sender, args) => Export("word");
         var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 100, FormKit.ControlH);
-        btnCancel.Click += (s, e) => Close();
+        btnCancel.Click += (sender, args) => Close();
         var actionRow = new FormKit.Row(this, FormKit.CardPad, actionsTop, FormKit.ControlH);
         actionRow.Add(btnExcel);
         actionRow.Add(btnWord);
@@ -282,10 +323,14 @@ public class TimeExportDialog : Form
         btnSelectEmployees.Visible = selected;
         lblAllTarget.Visible = all;
 
-        bool dateRange = cmbPeriodMode.SelectedIndex != 1;
+        bool dateRange = cmbPeriodMode.SelectedIndex == PeriodCustomRange;
+        bool lastDays = cmbPeriodMode.SelectedIndex == PeriodLastNDays;
         lblFrom.Visible = dtpFrom.Visible = dateRange;
         lblTo.Visible = dtpTo.Visible = dateRange;
-        lblLastDays.Visible = txtLastDays.Visible = !dateRange;
+        lblLastDays.Visible = txtLastDays.Visible = lastDays;
+
+        bool filterUsesAmount = cmbDayFilter.SelectedIndex != DayFilterNone;
+        lblDayAmount.Visible = txtDayAmount.Visible = filterUsesAmount;
 
         lblInfo.Text = "";
         FormKit.AnchorRight(this, FormKit.CardPad);
@@ -350,7 +395,7 @@ public class TimeExportDialog : Form
         records = [];
         scope = "";
         period = "";
-        if (!TryGetPeriod(out var from, out var to, out period)) return false;
+        if (!TryGetPeriod(out DateTime? from, out DateTime? to, out period)) return false;
 
         try
         {
@@ -364,7 +409,8 @@ public class TimeExportDialog : Form
                     }
                     var employee = employees[cmbEmployee.SelectedIndex];
                     records = TimeRecordService.GetByEmployee(employee.Id)
-                        .Where(r => IsWithinRange(r, from, to)).ToList();
+                        .Where(record => IsWithinRange(record, from, to))
+                        .ToList();
                     scope = $"{S.SingleEmp}: {employee.FullName}";
                     break;
 
@@ -385,7 +431,8 @@ public class TimeExportDialog : Form
                         return false;
                     }
                     records = TimeRecordService.GetAll(from, to)
-                        .Where(r => selectedEmployeeIds.Contains(r.EmployeeId)).ToList();
+                        .Where(record => selectedEmployeeIds.Contains(record.EmployeeId))
+                        .ToList();
                     scope = $"{S.SelectedEmployees}: {PersianDigits.ToPersian(selectedEmployeeIds.Count.ToString())} {S.Employee}";
                     break;
 
@@ -401,10 +448,14 @@ public class TimeExportDialog : Form
             return false;
         }
 
+        if (!TryApplyAttendanceDayFilter(ref records, out string dayFilterDescription)) return false;
+        if (!string.IsNullOrEmpty(dayFilterDescription))
+            period = $"{period} — {dayFilterDescription}";
+
         records = records
-            .OrderBy(r => r.RecordDate)
-            .ThenBy(r => r.EmployeeDepartment)
-            .ThenBy(r => r.EmployeeName)
+            .OrderBy(record => record.RecordDate)
+            .ThenBy(record => record.EmployeeDepartment)
+            .ThenBy(record => record.EmployeeName)
             .ToList();
 
         if (records.Count == 0)
@@ -415,39 +466,137 @@ public class TimeExportDialog : Form
         return true;
     }
 
-    private bool TryGetPeriod(out DateTime from, out DateTime to, out string description)
+    private bool TryGetPeriod(out DateTime? from, out DateTime? to, out string description)
     {
-        from = DateTime.Today;
-        to = DateTime.Today;
+        from = null;
+        to = null;
         description = "";
 
-        if (cmbPeriodMode.SelectedIndex != 1)
+        switch (cmbPeriodMode.SelectedIndex)
         {
-            from = UIFactory.GetShamsiDate(dtpFrom).Date;
-            to = UIFactory.GetShamsiDate(dtpTo).Date;
-            if (from > to)
+            case PeriodCustomRange:
             {
-                ShowInfo(S.InvalidDateRange, ThemeManager.Danger);
-                return false;
+                DateTime selectedFrom = UIFactory.GetShamsiDate(dtpFrom).Date;
+                DateTime selectedTo = UIFactory.GetShamsiDate(dtpTo).Date;
+                if (selectedFrom > selectedTo)
+                {
+                    ShowInfo(S.InvalidDateRange, ThemeManager.Danger);
+                    return false;
+                }
+                from = selectedFrom;
+                to = selectedTo;
+                description = DescribeRange(S.DateRange, selectedFrom, selectedTo);
+                return true;
             }
-            description = $"{S.From} {ShamsiDate.ToShamsi(from)} {S.To} {ShamsiDate.ToShamsi(to)}";
-            return true;
-        }
 
-        if (!int.TryParse(PersianDigits.ToLatin(txtLastDays.Text).Trim(), out int dayCount) || dayCount is < 1 or > 36525)
+            case PeriodLastNDays:
+            {
+                if (!int.TryParse(PersianDigits.ToLatin(txtLastDays.Text).Trim(), out int dayCount) || dayCount is < 1 or > 36525)
+                {
+                    ShowInfo(S.EnterValidDayCount, ThemeManager.Danger);
+                    return false;
+                }
+
+                DateTime selectedTo = DateTime.Today;
+                DateTime selectedFrom = selectedTo.AddDays(1 - dayCount);
+                from = selectedFrom;
+                to = selectedTo;
+                description = $"{S.LastNDays}: {PersianDigits.ToPersian(dayCount.ToString())} {S.Day} — {S.From} {ShamsiDate.ToShamsi(selectedFrom)} {S.To} {ShamsiDate.ToShamsi(selectedTo)}";
+                return true;
+            }
+
+            case PeriodCurrentMonth:
+            {
+                var range = ShamsiDate.CurrentMonthToDate();
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.CurrentShamsiMonth, range.From, range.To);
+                return true;
+            }
+
+            case PeriodCurrentYear:
+            {
+                var range = ShamsiDate.CurrentYearToDate();
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.CurrentShamsiYear, range.From, range.To);
+                return true;
+            }
+
+            case PeriodFirstFifteenDays:
+            {
+                var range = ShamsiDate.FirstDaysOfCurrentMonth(15);
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.FirstFifteenDays, range.From, range.To);
+                return true;
+            }
+
+            case PeriodLastTwoMonths:
+            {
+                var range = ShamsiDate.LastPersianMonthsToDate(2);
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.LastTwoMonths, range.From, range.To);
+                return true;
+            }
+
+            case PeriodAllTime:
+            default:
+                description = S.AllTime;
+                return true;
+        }
+    }
+
+    private bool TryApplyAttendanceDayFilter(ref List<TimeRecord> records, out string description)
+    {
+        description = "";
+        int condition = cmbDayFilter.SelectedIndex;
+        if (condition <= DayFilterNone) return true;
+
+        if (!PersianDigits.TryParseDouble(txtDayAmount.Text, out double targetDays) || targetDays <= 0)
         {
-            ShowInfo(S.EnterValidDayCount, ThemeManager.Danger);
+            ShowInfo(S.EnterValidAttendanceDays, ThemeManager.Danger);
+            txtDayAmount.Focus();
             return false;
         }
 
-        to = DateTime.Today;
-        from = to.AddDays(1 - dayCount);
-        description = $"{S.LastNDays}: {PersianDigits.ToPersian(dayCount.ToString())} {S.Day} — {S.From} {ShamsiDate.ToShamsi(from)} {S.To} {ShamsiDate.ToShamsi(to)}";
+        var qualifyingEmployeeIds = records
+            .GroupBy(record => record.EmployeeId)
+            .Where(group => MeetsDayCondition(group.Sum(record => record.Days), targetDays, condition))
+            .Select(group => group.Key)
+            .ToHashSet();
+        records = records.Where(record => qualifyingEmployeeIds.Contains(record.EmployeeId)).ToList();
+
+        string conditionLabel = condition switch
+        {
+            DayFilterAtLeast => S.AtLeastAttendanceDays,
+            DayFilterExactly => S.ExactlyAttendanceDays,
+            DayFilterAtMost => S.AtMostAttendanceDays,
+            _ => S.NoAttendanceDaysFilter,
+        };
+        description = $"{conditionLabel}: {FormatDays(targetDays)} {S.Day}";
         return true;
     }
 
-    private static bool IsWithinRange(TimeRecord record, DateTime from, DateTime to)
-        => record.RecordDate.Date >= from.Date && record.RecordDate.Date <= to.Date;
+    private static bool MeetsDayCondition(double total, double target, int condition)
+        => condition switch
+        {
+            DayFilterAtLeast => total >= target,
+            DayFilterExactly => Math.Abs(total - target) < 0.000001,
+            DayFilterAtMost => total <= target,
+            _ => true,
+        };
+
+    private static string DescribeRange(string label, DateTime from, DateTime to)
+        => $"{label} — {S.From} {ShamsiDate.ToShamsi(from)} {S.To} {ShamsiDate.ToShamsi(to)}";
+
+    private static string FormatDays(double days)
+        => PersianDigits.ToPersian(days.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+
+    private static bool IsWithinRange(TimeRecord record, DateTime? from, DateTime? to)
+        => (!from.HasValue || record.RecordDate.Date >= from.Value.Date) &&
+           (!to.HasValue || record.RecordDate.Date <= to.Value.Date);
 
     private void ShowInfo(string text, Color color)
     {
@@ -458,6 +607,7 @@ public class TimeExportDialog : Form
     internal static string EmployeeDisplay(Employee employee)
         => $"{employee.FullName} — {employee.Department} — {S.EmpNumber} {PersianDigits.ToPersian(employee.EmployeeNumber.ToString())}";
 }
+
 
 /// <summary>
 /// Multi-selection picker for the attendance report. Checked identities are stored separately

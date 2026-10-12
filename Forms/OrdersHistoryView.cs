@@ -98,7 +98,7 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
             Padding = new Padding(FormKit.BorderInset),
         };
         gridPanel.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridPanel.ClientRectangle);
-        FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.ContentWidth(this, FormKit.PagePad, 1000));
+        FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.FullContentWidth(this, FormKit.PagePad, 1040));
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([
@@ -149,7 +149,7 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
     private void FitGrid(Panel gridPanel, int gridTop)
     {
         gridPanel.Size = new Size(
-            FormKit.ContentWidth(this, FormKit.PagePad, 1000),
+            FormKit.FullContentWidth(this, FormKit.PagePad, 1040),
             Math.Max(FormKit.MinContentW / 2, ClientSize.Height - gridTop - FormKit.PagePad));
     }
 

@@ -12,10 +12,9 @@ namespace EmployeeManagement.Forms;
 /// </summary>
 public class ImportEmployeesView : UserControl
 {
-    // Width of the page's content column and of one column of its four-column form. Both are
-    // measured from the window and capped at the design measure, so the form narrows with the
-    // window instead of being clipped at the left edge.
-    private int ContentW => FormKit.ContentWidth(this, FormKit.PagePad, 1040);
+    // Width of the page's content column and of one column of its four-column form. The preview
+    // uses all available page width while the form columns retain a readable maximum width.
+    private int ContentW => FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
     private int ColW => Math.Max(160, Math.Min(220, (ContentW - FormKit.CardPad * 2 - FormKit.ColGap * 3) / 4));
 
     private readonly MainForm mainForm;
@@ -125,6 +124,14 @@ public class ImportEmployeesView : UserControl
     private void FitBodies()
     {
         if (singlePanel is null || excelPanel is null) return;
+
+        int width = FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
+        int left = Math.Max(0, ClientSize.Width - FormKit.PagePad - width);
+        singlePanel.Width = width;
+        singlePanel.Left = left;
+        excelPanel.Width = width;
+        excelPanel.Left = left;
+
         singlePanel.Height = singleBodyH;
         excelPanel.Height = Math.Max(excelBodyH, ClientSize.Height - bodyTop - FormKit.PagePad);
     }

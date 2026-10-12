@@ -40,7 +40,7 @@ public class SettingsView : UserControl
 
     private void EnsureBuilt()
     {
-        int w = FormKit.ContentWidth(this);
+        int w = FormKit.FullContentWidth(this);
         if (w == builtFor) return;
         builtFor = w;
         Controls.Clear();
@@ -49,10 +49,9 @@ public class SettingsView : UserControl
 
     private void BuildUI()
     {
-        // Cards take the width the window actually offers, capped so text does not run the
-        // full width of a large display. A hard-coded width looked right on one monitor and
-        // was cut off on a smaller one, because WinForms does not reflow a control that has
-        // been placed past the client area.
+        // Cards take the full width the window actually offers. A hard-coded width looked
+        // right on one monitor and was cut off on a smaller one, because WinForms does not
+        // reflow a control that has been placed past the client area.
         cardW = builtFor;
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         int cw = cardW - FormKit.CardPad * 2;

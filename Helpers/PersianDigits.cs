@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace EmployeeManagement.Helpers;
 
 /// <summary>
@@ -28,6 +30,19 @@ public static class PersianDigits
     /// <summary>True when <paramref name="value"/> is one of the numeric types the UI formats.</summary>
     public static bool IsNumber(object? value)
         => value is byte or sbyte or short or ushort or int or uint or long or ulong or float or double or decimal;
+
+    /// <summary>
+    /// Parses a number entered with Persian, Arabic-Indic, or Latin digits. Persian and Arabic
+    /// decimal separators are normalised as well, so values such as <c>۰٫۵</c> work anywhere
+    /// the app accepts a day amount.
+    /// </summary>
+    public static bool TryParseDouble(string? text, out double value)
+    {
+        string normalized = ToLatin(text).Trim()
+            .Replace('٫', '.') // Arabic decimal separator: ٫
+            .Replace("٬", string.Empty); // Arabic thousands separator: ٬
+        return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
 
     /// <summary>
     /// Compares two pieces of text after normalising digit shape. This keeps a Persian-digit

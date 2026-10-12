@@ -53,6 +53,77 @@ public static class ShamsiDate
     /// <summary>Get current Shamsi date string.</summary>
     public static string Today() => ToShamsi(DateTime.Now);
 
+    /// <summary>
+    /// Gets the current Persian month from its first day through the supplied date (today by
+    /// default). Reports never include future calendar dates, even when they are used as a
+    /// convenient month preset.
+    /// </summary>
+    public static (DateTime From, DateTime To) CurrentMonthToDate(DateTime? date = null)
+    {
+        DateTime reference = (date ?? DateTime.Today).Date;
+        int year = PC.GetYear(reference);
+        int month = PC.GetMonth(reference);
+        return (FirstDayOfMonth(year, month), reference);
+    }
+
+    /// <summary>Gets the current Persian year from Farvardin 1 through the supplied date.</summary>
+    public static (DateTime From, DateTime To) CurrentYearToDate(DateTime? date = null)
+    {
+        DateTime reference = (date ?? DateTime.Today).Date;
+        int year = PC.GetYear(reference);
+        return (FirstDayOfMonth(year, 1), reference);
+    }
+
+    /// <summary>Gets the current three-month Persian quarter through the supplied date.</summary>
+    public static (DateTime From, DateTime To) CurrentQuarterToDate(DateTime? date = null)
+    {
+        DateTime reference = (date ?? DateTime.Today).Date;
+        int year = PC.GetYear(reference);
+        int month = PC.GetMonth(reference);
+        int quarterStartMonth = ((month - 1) / 3) * 3 + 1;
+        return (FirstDayOfMonth(year, quarterStartMonth), reference);
+    }
+
+    /// <summary>
+    /// Gets the first <paramref name="days"/> days of the current Persian month, capped at
+    /// today so a report cannot claim days that have not happened yet.
+    /// </summary>
+    public static (DateTime From, DateTime To) FirstDaysOfCurrentMonth(int days, DateTime? date = null)
+    {
+        DateTime reference = (date ?? DateTime.Today).Date;
+        int year = PC.GetYear(reference);
+        int month = PC.GetMonth(reference);
+        int monthDays = PC.GetDaysInMonth(year, month);
+        int lastDay = Math.Clamp(days, 1, monthDays);
+        DateTime through = PC.ToDateTime(year, month, lastDay, 0, 0, 0, 0);
+        return (FirstDayOfMonth(year, month), reference < through ? reference : through);
+    }
+
+    /// <summary>
+    /// Gets a rolling set of complete/current Persian months ending today. With <c>2</c>, the
+    /// result begins on day one of the previous Persian month and ends today.
+    /// </summary>
+    public static (DateTime From, DateTime To) LastPersianMonthsToDate(int months, DateTime? date = null)
+    {
+        DateTime reference = (date ?? DateTime.Today).Date;
+        int year = PC.GetYear(reference);
+        int month = PC.GetMonth(reference);
+        int offset = Math.Max(1, months) - 1;
+
+        while (offset-- > 0)
+        {
+            month--;
+            if (month != 0) continue;
+            month = 12;
+            year--;
+        }
+
+        return (FirstDayOfMonth(year, month), reference);
+    }
+
+    private static DateTime FirstDayOfMonth(int year, int month)
+        => PC.ToDateTime(year, month, 1, 0, 0, 0, 0);
+
     /// <summary>Get Shamsi day name (شنبه، یکشنبه، ...)</summary>
     public static string GetDayName(DateTime date)
     {

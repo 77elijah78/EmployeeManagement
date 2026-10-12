@@ -14,14 +14,15 @@ public class BackupView : UserControl
     private void BuildUI()
     {
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
-        // Capped at the window's own width so a narrow window narrows the card instead of
-        // clipping its left edge.
-        int cardW = FormKit.ContentWidth(this, FormKit.PagePad, 700);
+        // Use the full page width while still falling back to a practical size before the view
+        // receives its final docked bounds.
+        int cardW = FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
         int cw = cardW - FormKit.CardPad * 2;
 
         // ── Backup actions card ──
         var card = new Panel { Size = new Size(cardW, 10), BackColor = Color.Transparent };
         FormKit.Right(this, card, FormKit.PagePad, s.Y, cardW);
+        FormKit.FitFullWidth(this, card, FormKit.PagePad, 1040);
         var c = new Stack(card, FormKit.CardPad, 18);
 
         c.Title(S.Backup);
@@ -70,7 +71,8 @@ public class BackupView : UserControl
         s.Below(card);
 
         // ── Backup history ──
-        s.Section(S.BackupHistory, cardW);
+        var section = s.Section(S.BackupHistory, cardW);
+        FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
         int y = s.Y;
 
         var listHost = new Panel
@@ -81,6 +83,7 @@ public class BackupView : UserControl
         };
         listHost.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, listHost.ClientRectangle);
         FormKit.Right(this, listHost, FormKit.PagePad, y, cardW);
+        FormKit.FitFullWidth(this, listHost, FormKit.PagePad, 1040);
 
         lstBackups = new ListBox
         {

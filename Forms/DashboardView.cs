@@ -40,7 +40,7 @@ public class DashboardView : UserControl
 
     private void EnsureBuilt()
     {
-        int w = FormKit.ContentWidth(this);
+        int w = FormKit.FullContentWidth(this);
         if (w == _builtFor) return;
         _builtFor = w;
         Controls.Clear();

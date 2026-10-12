@@ -32,8 +32,8 @@ public class DepartmentsView : UserControl
     }
 
 
-    /// <summary>Width of the page's content column, capped at the design measure.</summary>
-    private int ContentW => FormKit.ContentWidth(this, FormKit.PagePad, 1000);
+    /// <summary>Width of the full available page column.</summary>
+    private int ContentW => FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
 
     private void BuildUI()
     {
@@ -94,7 +94,8 @@ public class DepartmentsView : UserControl
         s.Below(formCard);
 
         // ── Grid ──
-        s.Section(S.ExistingDepts, ContentW);
+        var section = s.Section(S.ExistingDepts, ContentW);
+        FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
         int y = s.Y;
 
         var gridBox = new Panel
@@ -103,7 +104,16 @@ public class DepartmentsView : UserControl
             Padding = new Padding(FormKit.BorderInset),
         };
         FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
+        FormKit.FitFullWidth(this, gridBox, FormKit.PagePad, 1040);
         gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
+
+        void FitGridHeight()
+        {
+            int available = ClientSize.Height - y - FormKit.PagePad;
+            gridBox.Height = available >= 260 ? available : 300;
+        }
+        Resize += (s2, e) => FitGridHeight();
+        FitGridHeight();
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([

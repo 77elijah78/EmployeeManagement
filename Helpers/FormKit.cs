@@ -492,6 +492,38 @@ public static class FormKit
     }
 
     /// <summary>
+    /// The full usable width of a page, retaining a practical fallback while a control is still
+    /// at WinForms' temporary designer-size during construction. Use this for data previews and
+    /// page surfaces that should behave like the Employees grid rather than stopping at a narrow
+    /// design cap.
+    /// </summary>
+    public static int FullContentWidth(Control host, int margin = PagePad, int fallback = 1040)
+    {
+        int available = host.ClientSize.Width - margin * 2;
+        return available < MinContentW ? fallback : Math.Max(MinContentW, available);
+    }
+
+    /// <summary>
+    /// Keeps a page-level child flush with the standard right/left page insets as its host grows.
+    /// <see cref="Right"/> remembers only an edge offset; this companion also updates the
+    /// child's width, which is what lets a table or preview use newly available screen width.
+    /// </summary>
+    public static void FitFullWidth(Control host, Control child, int margin = PagePad, int fallback = 1040)
+    {
+        void Apply()
+        {
+            if (child.IsDisposed || child.Parent != host) return;
+            int width = FullContentWidth(host, margin, fallback);
+            child.Width = width;
+            child.Left = Math.Max(0, host.ClientSize.Width - margin - width);
+        }
+
+        host.Resize += (sender, args) => Apply();
+        host.HandleCreated += (sender, args) => Apply();
+        Apply();
+    }
+
+    /// <summary>
     /// Re-measures every registered content block of <paramref name="host"/> against a new
     /// client width. Screens that own cards call this from their resize handler instead of
     /// assuming a fixed content width.
