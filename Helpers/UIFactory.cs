@@ -1,126 +1,11 @@
 using System.Drawing.Drawing2D;
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 
 namespace EmployeeManagement.Helpers;
 
 public static class UIFactory
 {
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
-
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern nint SendMessage(nint hWnd, uint msg, nint wParam, ref Rect lParam);
-
-    private const uint EM_SETMARGINS = 0x00D3;
-    private const uint EM_SETRECT = 0x00B0;
-
-    // The native EDIT caret sits a little above the mathematical top of the formatting
-    // rectangle with B Yekan's metrics. This small device-pixel correction centres the actual
-    // blinking indicator rather than only centring an abstract font line box.
-    private const int NativeCaretDownNudge = 2;
-
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct Rect { public int Left, Top, Right, Bottom; }
-
-    /// <summary>Inline padding for a TextBox, measured from the inside edge of its own outline.</summary>
-    private const int InputPadX = ModernInput.PadX + FormKit.BorderInset;
-
-    private sealed class TextMarginsConfig
-    {
-        public int Left;
-        public int Right;
-        public bool Hooked;
-    }
-
-    private static readonly ConditionalWeakTable<TextBox, TextMarginsConfig> TextMarginConfigs = new();
-
-    /// <summary>
-    /// Sets a text box's editable rectangle to its own outlined interior.
-    /// <para>
-    /// <c>EM_SETMARGINS</c> gives the native edit symmetric horizontal room. A normal WinForms
-    /// single-line edit has no controllable vertical format rectangle and centres the font's
-    /// line box rather than its actual ink. <see cref="ModernInput"/> deliberately uses the
-    /// multiline edit surface so <c>EM_SETRECT</c> can place its native line — including the
-    /// caret — exactly at the field's geometric centre.
-    /// </para>
-    /// The settings are remembered and reapplied after the native handle, font or size changes.
-    /// </summary>
-    public static void SetTextMargins(TextBox tb, int left = InputPadX, int right = InputPadX)
-    {
-        var config = TextMarginConfigs.GetOrCreateValue(tb);
-        config.Left = Math.Max(0, left);
-        config.Right = Math.Max(0, right);
-
-        if (!config.Hooked)
-        {
-            config.Hooked = true;
-            tb.HandleCreated += (s, e) => RefreshTextMargins(tb);
-            tb.Resize += (s, e) => RefreshTextMargins(tb);
-            tb.FontChanged += (s, e) => RefreshTextMargins(tb);
-        }
-
-        RefreshTextMargins(tb);
-    }
-
-    /// <summary>
-    /// Top of a one-line ModernInput's native formatting rectangle. It is shared with the custom
-    /// placeholder painter so an empty hint and the caret that replaces it stay on one centre
-    /// line, including the small B Yekan caret correction.
-    /// </summary>
-    internal static int CenteredInputTextTop(TextBox tb)
-    {
-        int height = Math.Max(1, tb.ClientSize.Height);
-        int border = FormKit.BorderInset;
-        int lineHeight = Math.Max(1, TextLayout.LineHeight(tb.Font));
-        int idealTop = (height - lineHeight) / 2 + NativeCaretDownNudge;
-        int maxTop = Math.Max(border, height - border - 1);
-        return Math.Clamp(idealTop, border, maxTop);
-    }
-
-    /// <summary>Re-applies a text box's remembered editable rectangle after its mode changes.</summary>
-    public static void RefreshTextMargins(TextBox tb)
-    {
-        if (!tb.IsHandleCreated || !TextMarginConfigs.TryGetValue(tb, out var config)) return;
-
-        int left = config.Left;
-        int right = config.Right;
-        nint lp = (nint)(((uint)left & 0xFFFF) | ((uint)right << 16));
-        SendMessage(tb.Handle, EM_SETMARGINS, (nint)0x3, lp);
-
-        // EM_SETRECT is defined for multiline edit controls only. ModernInput is deliberately
-        // multiline under the hood, even for its one-line visual mode.
-        if (!tb.Multiline) return;
-
-        int width = Math.Max(1, tb.ClientSize.Width);
-        int height = Math.Max(1, tb.ClientSize.Height);
-        int border = FormKit.BorderInset;
-        int top;
-
-        if (tb is ModernInput { UseSingleLineLayout: true })
-        {
-            // The native caret follows its full line box, not just a glyph's ink. Use the same
-            // measured top as the placeholder and nudge it down by the small amount B Yekan's
-            // real insertion indicator otherwise sits above the visual middle.
-            top = CenteredInputTextTop(tb);
-        }
-        else
-        {
-            // A genuine multi-line editor uses a modest top inset, not centre alignment.
-            top = Math.Min(Math.Max(border + 6, border), Math.Max(border, height - border - 1));
-        }
-
-        var rect = new Rect
-        {
-            Left = Math.Min(left, Math.Max(0, width - 1)),
-            Top = top,
-            Right = Math.Max(left + 1, width - right),
-            Bottom = Math.Max(top + 1, height - border),
-        };
-        SendMessage(tb.Handle, EM_SETRECT, (nint)0, ref rect);
-    }
-
     public static Panel Card(int x, int y, int w, int h)
     {
         var p = new DoubleBufferedPanel { Location = new Point(x, y), Size = new Size(w, h), BackColor = ThemeManager.BackCard };
@@ -207,7 +92,7 @@ public static class UIFactory
         => new() { Location = new Point(x, y), Width = w };
 
     /// <summary>
-    /// Gives a native list or checklist the same black 1.5px outline as an input. The native
+    /// Gives a native list or checklist the same soft-violet 1.5px outline as an input. The native
     /// control is left responsible for its selection and checkbox behaviour; only its sunken
     /// system border is removed and replaced with the app-owned frame.
     /// </summary>
@@ -223,7 +108,7 @@ public static class UIFactory
 /// A stock <see cref="ComboBox"/> with <see cref="FlatStyle.Flat"/> draws no outline of
 /// its own — on a white card the control is just a hole where the arrow used to be, so
 /// it does not read as something you can click. Owner-drawing the items lets the closed
-/// box paint its own background, text and black 1.5px border, and keeps the text on the
+/// box paint its own background, text and soft-violet 1.5px border, and keeps the text on the
 /// same optical centre line as the text boxes and buttons next to it.
 /// </para>
 /// </summary>
@@ -359,7 +244,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
             rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
 
         // Use the same restrained rounded outline as a text field. A selector is not editable,
-        // so it deliberately remains black while focused instead of borrowing the text field's
+        // so it deliberately retains the passive violet outline while focused instead of borrowing the text field's
         // accent focus state.
         FormKit.DrawInputFrame(g, Enabled ? ThemeManager.InputBorder : ThemeManager.Border, ClientRectangle);
     }
@@ -380,7 +265,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         return tb;
     }
 
-    public static DateTime GetShamsiDate(TextBox tb) => ShamsiDate.FromShamsi(tb.Text) ?? (DateTime)(tb.Tag ?? DateTime.Now);
+    public static DateTime GetShamsiDate(ModernInput tb) => ShamsiDate.FromShamsi(tb.Text) ?? (DateTime)(tb.Tag ?? DateTime.Now);
 
     /// <summary>Spinner sized like every other input on the scale.</summary>
     public static NumericUpDown ModernNumeric(int x, int y, int w = 120)
@@ -461,7 +346,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
     }
 
     /// <summary>
-    /// A themed list box: the same black 1.5px outline and text inset as <see cref="ModernInput"/>
+    /// A themed list box: the same soft-violet 1.5px outline and text inset as <see cref="ModernInput"/>
     /// and <see cref="ModernComboBox"/>, so a list sitting next to a text box does not read as a
     /// different control. The frame is painted rather than taken from
     /// <see cref="ListBox.BorderStyle"/> because the stock border is a sunken 3D edge in a

@@ -204,7 +204,6 @@ public class CreateOrderView : UserControl
         tb.WordWrap = true;
         tb.ScrollBars = ScrollBars.Vertical;
         tb.TextAlign = HorizontalAlignment.Right;
-        UIFactory.RefreshTextMargins(tb);
         return tb;
     }
 
