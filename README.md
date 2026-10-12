@@ -39,7 +39,9 @@
 
 The app ships in **Demo Mode** with 10 sample employees, 10 orders, and 26 time log entries — no database required.
 
-The interface uses Segoe UI for readable body text. If an IranYekan `.ttf` or `.otf` is supplied in `Assets`, it is used for headings and copied for folder publishes as well as embedded for single-file publishing; otherwise headings fall back to Segoe UI.
+The whole interface is set in **B Yekan+**, loaded at startup from `Assets/BYekan+.ttf` and `Assets/BYekan+ Bold.ttf` (regular + bold faces of the same family, so bold is the real face and not a synthesised one). Both files are copied beside the executable for folder publishes and embedded for single-file publishing. If they are missing, the app falls back to an installed Yekan, then to `IranYekan.ttf`/`.otf` in `Assets` if you supply one, and only then to Segoe UI — which has no Persian of its own and renders Arabic-script text through a substitution face.
+
+To change the typeface, drop a different `.ttf`/`.otf` into `Assets` and add it to the `AppFontFileNames` list in `Helpers/ThemeManager.cs`; every face in the theme is built from that one family. Font sizes live together in `ThemeManager.Initialize`.
 
 ### Switch to SQL Server
 

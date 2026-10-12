@@ -6,7 +6,13 @@ namespace EmployeeManagement.Forms;
 
 public class LoginForm : Form
 {
-    private TextBox txtUser = null!, txtPass = null!;
+    // Typed as ModernInput, not TextBox: the placeholder these boxes show is the one the
+    // control paints itself (PlaceholderText / PlaceholderOnRight), not the OS cue banner,
+    // and it only lines up with the typed text because ModernInput draws it with the app's
+    // own metrics. Declared as TextBox the assignments below resolve to the base class's
+    // members — PlaceholderOnRight does not exist there, and PlaceholderText would set the
+    // OS banner the custom painting is meant to replace.
+    private ModernInput txtUser = null!, txtPass = null!;
     private RoundedButton btnLogin = null!;
     private Label lblError = null!;
 

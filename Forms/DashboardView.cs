@@ -95,7 +95,7 @@ public class DashboardView : UserControl
                 int W = card.Width;
                 using var ab = new SolidBrush(lc); g.FillRectangle(ab, W - 38, 8, 24, 3);
                 PaintHelper.DrawRight(g, lt, ThemeManager.Small, ThemeManager.TextMuted, W, 14, 18);
-                using var bigFont = new Font(ThemeManager.CurrentFontFamily, 20, FontStyle.Bold);
+                using var bigFont = ThemeManager.CreateFont(20, FontStyle.Bold);
                 PaintHelper.DrawRight(g, lv, bigFont, ThemeManager.TextPrimary, W, 14, 38);
             };
             _kpiCards.Add(card);

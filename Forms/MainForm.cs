@@ -69,7 +69,7 @@ public class MainForm : Form
             // the sidebar and the Windows title bar together; no second NX badge can go stale.
             if (Icon is { } brandIcon)
                 g.DrawIcon(brandIcon, badge);
-            using var nf = new Font("Segoe UI", 12, FontStyle.Bold);
+            using var nf = ThemeManager.CreateFont(12, FontStyle.Bold);
             var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
             TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
             var titleSize = TextRenderer.MeasureText(AppSettings.CompanyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
