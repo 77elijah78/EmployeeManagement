@@ -164,11 +164,11 @@ public class ModernInput : UserControl
         set { _placeholderColor = value; Invalidate(); }
     }
 
-    /// <summary>Unfocused outline colour. Defaults to the theme's soft violet input border.</summary>
+    /// <summary>Unfocused outline colour. Defaults to the theme's formal slate-blue input border.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color BorderColor { get; set; } = ThemeManager.InputBorder;
 
-    /// <summary>Focused outline colour, matching the violet outlined-field cue.</summary>
+    /// <summary>Focused outline colour, matching the formal navy outlined-field cue.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color FocusBorderColor { get; set; } = ThemeManager.InputFocusBorder;
 

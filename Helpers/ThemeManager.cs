@@ -43,13 +43,13 @@ public static class ThemeManager
     public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
 
     // ── Borders ───────────────────────────────────────────────
-    // The old pure-black outlines were visually heavier than the 1.5px stroke calls for. A
-    // restrained violet keeps the reference field's softer outlined language, while the deeper
-    // focus violet gives an active field a clear state without changing the button palette.
-    public static readonly Color Border          = Color.FromArgb(103, 80, 164);  // #6750A4
-    public static readonly Color BorderLight     = Color.FromArgb(137, 119, 187); // #8977BB
-    public static readonly Color InputBorder     = Color.FromArgb(115, 92, 179);  // #735CB3
-    public static readonly Color InputFocusBorder = Color.FromArgb(98, 0, 238);   // #6200EE
+    // Cool slate-blue outlines replace the earlier violet treatment. They read as more
+    // restrained and administrative on white forms, while the deep navy focus state remains
+    // unmistakable without competing with the Office-blue action buttons.
+    public static readonly Color Border          = Color.FromArgb(196, 207, 219); // #C4CFDB
+    public static readonly Color BorderLight     = Color.FromArgb(222, 228, 235); // #DEE4EB
+    public static readonly Color InputBorder     = Color.FromArgb(126, 145, 165); // #7E91A5
+    public static readonly Color InputFocusBorder = Color.FromArgb(31, 78, 121);  // #1F4E79
 
     public static readonly Color Transparent     = Color.Transparent;
 

@@ -92,7 +92,7 @@ public static class UIFactory
         => new() { Location = new Point(x, y), Width = w };
 
     /// <summary>
-    /// Gives a native list or checklist the same soft-violet 1.5px outline as an input. The native
+    /// Gives a native list or checklist the same slate-blue 1.5px outline as an input. The native
     /// control is left responsible for its selection and checkbox behaviour; only its sunken
     /// system border is removed and replaced with the app-owned frame.
     /// </summary>
@@ -108,7 +108,7 @@ public static class UIFactory
 /// A stock <see cref="ComboBox"/> with <see cref="FlatStyle.Flat"/> draws no outline of
 /// its own — on a white card the control is just a hole where the arrow used to be, so
 /// it does not read as something you can click. Owner-drawing the items lets the closed
-/// box paint its own background, text and soft-violet 1.5px border, and keeps the text on the
+/// box paint its own background, text and slate-blue 1.5px border, and keeps the text on the
 /// same optical centre line as the text boxes and buttons next to it.
 /// </para>
 /// </summary>
@@ -244,7 +244,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
             rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
 
         // Use the same restrained rounded outline as a text field. A selector is not editable,
-        // so it deliberately retains the passive violet outline while focused instead of borrowing the text field's
+        // so it deliberately retains the passive slate-blue outline while focused instead of borrowing the text field's
         // accent focus state.
         FormKit.DrawInputFrame(g, Enabled ? ThemeManager.InputBorder : ThemeManager.Border, ClientRectangle);
     }
@@ -346,7 +346,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
     }
 
     /// <summary>
-    /// A themed list box: the same soft-violet 1.5px outline and text inset as <see cref="ModernInput"/>
+    /// A themed list box: the same slate-blue 1.5px outline and text inset as <see cref="ModernInput"/>
     /// and <see cref="ModernComboBox"/>, so a list sitting next to a text box does not read as a
     /// different control. The frame is painted rather than taken from
     /// <see cref="ListBox.BorderStyle"/> because the stock border is a sunken 3D edge in a
