@@ -38,6 +38,37 @@ public class ModernInput : TextBox
     private Color _placeholderColor = ThemeManager.TextSecondary;
     private bool _convertingDigits;
     private bool _useSingleLineLayout = true;
+    private TextBox? _passwordEditor;
+
+    /// <summary>
+    /// True while either this native editor or its password-only child editor owns the keyboard
+    /// focus. A password needs a real single-line Windows edit to keep its masking secure, so it
+    /// is hosted in a smaller centred child surface instead of inheriting the outer edit's tall
+    /// single-line metrics.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool IsEditorFocused => Focused || (_passwordEditor?.Focused ?? false);
+
+    /// <summary>
+    /// Returns the actual editable value. Ordinary fields use this edit control directly;
+    /// password fields forward it to the compact child edit that is vertically centred inside
+    /// this outlined host.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public override string Text
+    {
+        get => _passwordEditor?.Text ?? base.Text;
+        set
+        {
+            if (_passwordEditor is { } editor)
+            {
+                string next = value ?? string.Empty;
+                if (!string.Equals(editor.Text, next, StringComparison.Ordinal)) editor.Text = next;
+                return;
+            }
+            base.Text = value;
+        }
+    }
 
     /// <summary>
     /// Keeps this edit control to one logical line centred with its insertion caret. It is true
@@ -80,7 +111,14 @@ public class ModernInput : TextBox
     public new string PlaceholderText
     {
         get => _placeholder;
-        set { _placeholder = value ?? ""; InvalidateDecorations(); }
+        set
+        {
+            _placeholder = value ?? "";
+            // The password editor is a separate, compact native surface so its cue banner must
+            // be assigned there rather than painted behind an opaque child window.
+            if (_passwordEditor is not null) _passwordEditor.PlaceholderText = _placeholder;
+            InvalidateDecorations();
+        }
     }
 
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -106,6 +144,56 @@ public class ModernInput : TextBox
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool UsePersianDigits { get; set; } = true;
 
+    /// <summary>
+    /// Switches this field to a composed password editor. Windows documents password masking as
+    /// a single-line-only feature, whereas the normal ModernInput uses a multiline edit solely
+    /// to control its vertical formatting rectangle. A tight single-line child keeps the native
+    /// mask secure and is physically centred inside the outlined host, so its caret cannot
+    /// touch the host's upper frame.
+    /// </summary>
+    public void EnablePasswordMasking()
+    {
+        if (_passwordEditor is not null) return;
+
+        string existingText = base.Text;
+        base.Text = string.Empty;
+        UsePersianDigits = false;
+        // The outer native edit is now only a themed host; the child below owns text, selection,
+        // keyboard input and the native password mask.
+        ReadOnly = true;
+
+        var editor = new TextBox
+        {
+            AutoSize = false,
+            BorderStyle = BorderStyle.None,
+            BackColor = BackColor,
+            ForeColor = ForeColor,
+            Font = Font,
+            RightToLeft = RightToLeft,
+            TextAlign = TextAlign,
+            Multiline = false,
+            WordWrap = false,
+            UseSystemPasswordChar = true,
+            PlaceholderText = _placeholder,
+            // The outer ModernInput remains the tab stop and immediately redirects focus here,
+            // so this internal child cannot create a second stop in the login sequence.
+            TabStop = false,
+        };
+        editor.TextChanged += PasswordEditorTextChanged;
+        editor.GotFocus += PasswordEditorGotFocus;
+        editor.LostFocus += PasswordEditorLostFocus;
+        editor.KeyDown += PasswordEditorKeyDown;
+        editor.KeyPress += PasswordEditorKeyPress;
+        // A single-line edit can reassert its preferred height when its HWND is created.
+        // Reapply our measured bounds afterwards so the caret remains centred at every DPI.
+        editor.HandleCreated += (s, e) => LayoutPasswordEditor();
+
+        _passwordEditor = editor;
+        Controls.Add(editor);
+        if (!string.IsNullOrEmpty(existingText)) editor.Text = existingText;
+        LayoutPasswordEditor();
+    }
+
     public ModernInput()
     {
         // TextBox otherwise resizes itself to the font's line box as soon as its handle exists.
@@ -127,16 +215,94 @@ public class ModernInput : TextBox
         UIFactory.SetTextMargins(this, PadX + FormKit.BorderInset);
     }
 
+    private void PasswordEditorTextChanged(object? sender, EventArgs e)
+    {
+        // Raise the outer field's normal event too: consumers continue to interact with a
+        // ModernInput rather than learning that its password surface happens to be composed.
+        OnTextChanged(EventArgs.Empty);
+    }
+
+    private void PasswordEditorGotFocus(object? sender, EventArgs e) => OnGotFocus(EventArgs.Empty);
+    private void PasswordEditorLostFocus(object? sender, EventArgs e) => OnLostFocus(EventArgs.Empty);
+    private void PasswordEditorKeyDown(object? sender, KeyEventArgs e) => OnKeyDown(e);
+    private void PasswordEditorKeyPress(object? sender, KeyPressEventArgs e) => OnKeyPress(e);
+
+    /// <summary>Centres the compact native password edit in the larger outlined host.</summary>
+    private void LayoutPasswordEditor()
+    {
+        if (_passwordEditor is not { } editor) return;
+
+        int insetX = FormKit.BorderInset + PadX;
+        int availableHeight = Math.Max(1, ClientSize.Height - FormKit.BorderInset * 2);
+        int preferredHeight = TextLayout.LineHeight(Font) + 4;
+        int editorHeight = Math.Clamp(preferredHeight, 1, availableHeight);
+        int top = Math.Max(FormKit.BorderInset, (ClientSize.Height - editorHeight) / 2);
+        editor.Bounds = new Rectangle(insetX, top,
+            Math.Max(1, ClientSize.Width - insetX * 2), editorHeight);
+        editor.BringToFront();
+    }
+
     protected override void OnEnabledChanged(EventArgs e)
     {
         base.OnEnabledChanged(e);
         BackColor = Enabled ? ThemeManager.BackInput : ThemeManager.BackSurface;
         ForeColor = Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted;
+        if (_passwordEditor is { } editor)
+        {
+            editor.Enabled = Enabled;
+            editor.BackColor = BackColor;
+            editor.ForeColor = ForeColor;
+        }
         InvalidateDecorations();
     }
 
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); InvalidateDecorations(); }
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        LayoutPasswordEditor();
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        if (_passwordEditor is { } editor) editor.Font = Font;
+        LayoutPasswordEditor();
+    }
+
+    protected override void OnForeColorChanged(EventArgs e)
+    {
+        base.OnForeColorChanged(e);
+        if (_passwordEditor is { } editor) editor.ForeColor = ForeColor;
+    }
+
+    protected override void OnBackColorChanged(EventArgs e)
+    {
+        base.OnBackColorChanged(e);
+        if (_passwordEditor is { } editor) editor.BackColor = BackColor;
+    }
+
+    protected override void OnRightToLeftChanged(EventArgs e)
+    {
+        base.OnRightToLeftChanged(e);
+        if (_passwordEditor is { } editor) editor.RightToLeft = RightToLeft;
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        if (_passwordEditor is { } editor && !editor.Focused) editor.Focus();
+        InvalidateDecorations();
+    }
+
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); InvalidateDecorations(); }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        // A click in the outlined margin (rather than directly on the compact child) still
+        // belongs to the password field and should give its real masked editor keyboard focus.
+        if (_passwordEditor is { } editor && !editor.Focused) editor.Focus();
+        base.OnMouseDown(e);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -161,6 +327,15 @@ public class ModernInput : TextBox
 
     protected override void OnTextChanged(EventArgs e)
     {
+        if (_passwordEditor is not null)
+        {
+            // The child owns text in password mode. It already masks its glyphs natively, so do
+            // not run the display-digit conversion or touch the outer edit's empty text buffer.
+            base.OnTextChanged(e);
+            InvalidateDecorations();
+            return;
+        }
+
         // A native edit control draws its real value itself, so digit localisation has to happen
         // before it paints — unlike labels, where TextLayout can translate during drawing. The
         // conversion is one-to-one, which means the saved selection/caret position stays valid.
@@ -222,11 +397,16 @@ public class ModernInput : TextBox
     {
         using var g = CreateGraphics();
 
-        Color frame = !Enabled || ReadOnly
+        bool visualReadOnly = ReadOnly && _passwordEditor is null;
+        Color frame = !Enabled || visualReadOnly
             ? ThemeManager.Border
-            : Focused ? FocusBorderColor : BorderColor;
+            : IsEditorFocused ? FocusBorderColor : BorderColor;
         FormKit.DrawInputFrame(g, frame, ClientRectangle);
 
+        // The child password editor owns its own cue banner and text surface. Drawing a parent
+        // hint behind that opaque native child would only make its baseline disagree with the
+        // secure editor's deliberately centred caret.
+        if (_passwordEditor is not null) return;
         if (string.IsNullOrEmpty(_placeholder)) return;
         if (!string.IsNullOrEmpty(Text)) return;
         if (Composing) return; // an IME candidate window is open — its text is not ours to cover
@@ -245,13 +425,17 @@ public class ModernInput : TextBox
         }
         else
         {
-            // Match the native edit's centred line box exactly. TextLayout applies an optical
+            // Use the very same native-line top as EM_SETRECT. TextLayout applies an optical
             // ink lift for labels, but applying that lift here would put an empty hint above the
             // insertion caret that replaces it once the user starts typing.
+            int lineTop = UIFactory.CenteredInputTextTop(this);
+            int lineHeight = Math.Max(1, TextLayout.LineHeight(Font));
+            var lineArea = new Rectangle(insetX, lineTop, Math.Max(1, Width - insetX * 2),
+                Math.Max(1, Math.Min(lineHeight, Height - lineTop - FormKit.BorderInset)));
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
                       | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
                       | (PlaceholderOnRight ? TextFormatFlags.Right : TextFormatFlags.HorizontalCenter);
-            TextRenderer.DrawText(g, placeholder, Font, area, _placeholderColor, flags);
+            TextRenderer.DrawText(g, placeholder, Font, lineArea, _placeholderColor, flags);
         }
     }
 

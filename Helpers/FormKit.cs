@@ -301,7 +301,8 @@ public static class FormKit
         void Refresh()
         {
             label.BackColor = Color.Transparent;
-            label.ForeColor = input.Enabled && input.Focused ? ThemeManager.InputFocusBorder : normalColor;
+            bool focused = input is ModernInput modern ? modern.IsEditorFocused : input.Focused;
+            label.ForeColor = input.Enabled && focused ? ThemeManager.InputFocusBorder : normalColor;
         }
 
         label.Padding = new Padding(FloatingCaptionPadX, 0, FloatingCaptionPadX, 0);

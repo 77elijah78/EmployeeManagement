@@ -16,6 +16,11 @@ public static class UIFactory
     private const uint EM_SETMARGINS = 0x00D3;
     private const uint EM_SETRECT = 0x00B0;
 
+    // The native EDIT caret sits a little above the mathematical top of the formatting
+    // rectangle with B Yekan's metrics. This small device-pixel correction centres the actual
+    // blinking indicator rather than only centring an abstract font line box.
+    private const int NativeCaretDownNudge = 2;
+
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
@@ -59,6 +64,21 @@ public static class UIFactory
         RefreshTextMargins(tb);
     }
 
+    /// <summary>
+    /// Top of a one-line ModernInput's native formatting rectangle. It is shared with the custom
+    /// placeholder painter so an empty hint and the caret that replaces it stay on one centre
+    /// line, including the small B Yekan caret correction.
+    /// </summary>
+    internal static int CenteredInputTextTop(TextBox tb)
+    {
+        int height = Math.Max(1, tb.ClientSize.Height);
+        int border = FormKit.BorderInset;
+        int lineHeight = Math.Max(1, TextLayout.LineHeight(tb.Font));
+        int idealTop = (height - lineHeight) / 2 + NativeCaretDownNudge;
+        int maxTop = Math.Max(border, height - border - 1);
+        return Math.Clamp(idealTop, border, maxTop);
+    }
+
     /// <summary>Re-applies a text box's remembered editable rectangle after its mode changes.</summary>
     public static void RefreshTextMargins(TextBox tb)
     {
@@ -80,13 +100,10 @@ public static class UIFactory
 
         if (tb is ModernInput { UseSingleLineLayout: true })
         {
-            int lineHeight = Math.Max(1, TextLayout.LineHeight(tb.Font));
-            // The native caret follows its full line box, not just a glyph's ink. Keeping the
-            // line box geometrically centred gives the insertion indicator equal room above and
-            // below it; applying the old optical glyph lift made that indicator sit too high.
-            int idealTop = (height - lineHeight) / 2;
-            int maxTop = Math.Max(border, height - border - 1);
-            top = Math.Clamp(idealTop, border, maxTop);
+            // The native caret follows its full line box, not just a glyph's ink. Use the same
+            // measured top as the placeholder and nudge it down by the small amount B Yekan's
+            // real insertion indicator otherwise sits above the visual middle.
+            top = CenteredInputTextTop(tb);
         }
         else
         {
@@ -148,12 +165,10 @@ public static class UIFactory
         };
         if (isPassword)
         {
-            // Native password masking is only guaranteed by Windows for a single-line edit.
-            // It still gets the same centred horizontal alignment and outlined appearance;
-            // the native edit supplies its own vertical line-box centring in this one case.
-            tb.Multiline = false;
-            tb.UseSystemPasswordChar = true;
-            RefreshTextMargins(tb);
+            // ES_PASSWORD is valid only for a single-line Windows edit. ModernInput hosts that
+            // compact secure edit inside its normal outlined surface, preserving true password
+            // masking while placing the caret precisely in the visual centre of the field.
+            tb.EnablePasswordMasking();
         }
         return tb;
     }
