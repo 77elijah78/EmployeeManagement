@@ -47,11 +47,7 @@ public class ExportDialog : Form
             BorderStyle = BorderStyle.None,
             CheckOnClick = true,
         };
-        chkColumns.Paint += (s, e) =>
-        {
-            using var pen = new Pen(chkColumns.Focused ? ThemeManager.Accent : ThemeManager.InputBorder);
-            e.Graphics.DrawRectangle(pen, 0, 0, chkColumns.Width - 1, chkColumns.Height - 1);
-        };
+        UIFactory.StyleInputList(chkColumns);
 
         string[] allColumns = [
             "EmployeeNumber", "FirstName", "LastName", "FatherName", "NationalCode",

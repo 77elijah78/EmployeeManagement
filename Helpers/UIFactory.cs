@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.ComponentModel;
+using System.Globalization;
 
 namespace EmployeeManagement.Helpers;
 
@@ -17,8 +18,8 @@ public static class UIFactory
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
-    /// <summary>Inline padding for a TextBox, in pixels.</summary>
-    private const int InputPadX = FormKit.CellPadX + 1;
+    /// <summary>Inline padding for a TextBox, measured from the inside edge of its own frame.</summary>
+    private const int InputPadX = ModernInput.PadX + FormKit.BorderWidth;
 
     /// <summary>
     /// Inner padding (inline and vertical) for a TextBox.
@@ -56,7 +57,13 @@ public static class UIFactory
     public static Panel Card(int x, int y, int w, int h)
     {
         var p = new DoubleBufferedPanel { Location = new Point(x, y), Size = new Size(w, h), BackColor = ThemeManager.BackCard };
-        p.Paint += (s, e) => { e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; using var pen = new Pen(ThemeManager.Border, 1); using var path = ThemeManager.RoundRect(new Rectangle(0, 0, p.Width - 1, p.Height - 1), FormKit.RadiusLg); e.Graphics.DrawPath(pen, path); };
+        p.Paint += (s, e) =>
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var path = ThemeManager.RoundRect(FormKit.FrameBounds(p.ClientRectangle), FormKit.RadiusLg);
+            e.Graphics.DrawPath(pen, path);
+        };
         return p;
     }
 
@@ -71,7 +78,15 @@ public static class UIFactory
     public static RoundedButton SuccessButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(45, 155, 85), Color.White);
     public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(170, 50, 50), Color.White);
 
-    public static ModernInput ModernTextBox(int x, int y, int w = 300, bool isPassword = false, bool rtl = true)
+    /// <summary>
+    /// Creates the standard text input: right-aligned and vertically centred in its own framed
+    /// rectangle, with Persian digit glyphs and a small inset on both sides. <paramref
+    /// name="rtl"/> controls bidi shaping only; even LTR codes start at the right edge so every
+    /// field follows the Persian layout. Set <paramref name="usePersianDigits"/> to false for
+    /// technical values that must remain machine-readable while being edited.
+    /// </summary>
+    public static ModernInput ModernTextBox(int x, int y, int w = 300, bool isPassword = false,
+        bool rtl = true, bool usePersianDigits = true)
     {
         var tb = new ModernInput
         {
@@ -79,6 +94,8 @@ public static class UIFactory
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
             RightToLeft = rtl ? RightToLeft.Yes : RightToLeft.No,
+            TextAlign = HorizontalAlignment.Right,
+            UsePersianDigits = usePersianDigits && !isPassword,
         };
         if (isPassword) tb.UseSystemPasswordChar = true;
         return tb;
@@ -103,32 +120,45 @@ public static class UIFactory
             if (textX > 24)
             {
                 int lineY = p.Height / 2 - TextLayout.OpticalOffset(text, ThemeManager.SmallBold);
-                using var pen = new Pen(ThemeManager.Border, 1);
+                using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
                 g.DrawLine(pen, 0, lineY, textX - 14, lineY);
             }
         };
         return p;
     }
 
-    /// <summary>Thin 1px horizontal divider line for flat section separation.</summary>
+    /// <summary>Black two-pixel divider line for section separation.</summary>
     public static Panel Divider(int x, int y, int width)
-        => new() { Location = new Point(x, y), Size = new Size(width, 1), BackColor = ThemeManager.Border };
+        => new() { Location = new Point(x, y), Size = new Size(width, FormKit.BorderWidth), BackColor = ThemeManager.Border };
 
     public static ModernComboBox ModernCombo(int x, int y, int w = 300)
         => new() { Location = new Point(x, y), Width = w };
+
+    /// <summary>
+    /// Gives a native list or checklist the same black two-pixel frame as an input. The native
+    /// control is left responsible for its selection and checkbox behaviour; only its sunken
+    /// system border is removed and replaced with the app-owned frame.
+    /// </summary>
+    public static void StyleInputList(ListBox list)
+    {
+        list.BorderStyle = BorderStyle.None;
+        list.Paint += (s, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.InputBorder, list.ClientRectangle);
+    }
+
 /// <summary>
 /// Drop-down selector painted by hand.
 /// <para>
 /// A stock <see cref="ComboBox"/> with <see cref="FlatStyle.Flat"/> draws no outline of
 /// its own — on a white card the control is just a hole where the arrow used to be, so
 /// it does not read as something you can click. Owner-drawing the items lets the closed
-/// box paint its own background, text and 1px border, and keeps the text on the same
-/// optical centre line as the text boxes and buttons next to it.
+/// box paint its own background, text and black two-pixel border, and keeps the text on the
+/// same optical centre line as the text boxes and buttons next to it.
 /// </para>
 /// </summary>
 public class ModernComboBox : ComboBox
 {
-    private const int PadX = ModernInput.PadX;
+    // Measured from the outer edge: 2px frame + 10px inner input padding, matching ModernInput.
+    private const int PadX = ModernInput.PadX + FormKit.BorderWidth;
 
     /// <summary>Rows shown in the drop-down before it starts scrolling.</summary>
     private const int MaxVisibleRows = 8;
@@ -256,12 +286,9 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
             Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted, textRect,
             rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
 
-        // The combo redraws its own frame after this notification, so a border on the very edge
-        // would be wiped. One pixel in is painted after the frame and survives.
-        using var pen = new Pen(Enabled
-            ? (Focused ? ThemeManager.Accent : ThemeManager.InputBorder)
-            : ThemeManager.Border);
-        g.DrawRectangle(pen, 1, 1, Width - 3, Height - 3);
+        // The combo redraws its own frame after this notification, so the app frame is painted
+        // inside the client edge. It deliberately stays black while focused as well.
+        FormKit.DrawFrame(g, Enabled ? ThemeManager.InputBorder : ThemeManager.Border, ClientRectangle);
     }
 }
 
@@ -284,7 +311,13 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
 
     /// <summary>Spinner sized like every other input on the scale.</summary>
     public static NumericUpDown ModernNumeric(int x, int y, int w = 120)
-        => new() { Location = new Point(x, y), Size = new Size(w, FormKit.InputH), BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, BorderStyle = BorderStyle.FixedSingle };
+        => new()
+        {
+            Location = new Point(x, y), Size = new Size(w, FormKit.InputH),
+            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body, BorderStyle = BorderStyle.FixedSingle,
+            RightToLeft = RightToLeft.Yes, TextAlign = HorizontalAlignment.Right,
+        };
 
     public static DataGridView ModernGrid()
     {
@@ -316,6 +349,28 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
         g.ColumnHeadersDefaultCellStyle.Padding = new Padding(FormKit.CellPadX, 0, FormKit.CellPadX, 0);
         g.RowHeadersDefaultCellStyle.BackColor = ThemeManager.GridHeader; g.RowHeadersDefaultCellStyle.ForeColor = ThemeManager.TextMuted;
         g.AlternatingRowsDefaultCellStyle.BackColor = ThemeManager.BackRowAlt;
+        // Keep the underlying values intact for selection, sorting and commands, but format every
+        // display value through Persian digits. A grid receives both numeric CLR values and
+        // preformatted strings such as dates and national codes, so both cases are handled.
+        g.CellFormatting += (s, e) =>
+        {
+            if (e.Value is string text)
+            {
+                string display = PersianDigits.ToPersian(text);
+                if (!string.Equals(display, text, StringComparison.Ordinal))
+                {
+                    e.Value = display;
+                    e.FormattingApplied = true;
+                }
+            }
+            else if (PersianDigits.IsNumber(e.Value) && e.Value is IFormattable number)
+            {
+                string? format = e.CellStyle?.Format;
+                string display = PersianDigits.ToPersian(number.ToString(string.IsNullOrEmpty(format) ? null : format, CultureInfo.InvariantCulture));
+                e.Value = display;
+                e.FormattingApplied = true;
+            }
+        };
         g.RowPostPaint += (s, e) =>
         {
             var dg = (DataGridView)s!;
@@ -333,7 +388,7 @@ private void OnDrawItem(object? sender, DrawItemEventArgs e)
     }
 
     /// <summary>
-    /// A themed list box: the same 1px frame colour and text inset as <see cref="ModernInput"/>
+    /// A themed list box: the same black two-pixel frame and text inset as <see cref="ModernInput"/>
     /// and <see cref="ModernComboBox"/>, so a list sitting next to a text box does not read as a
     /// different control. The frame is painted rather than taken from
     /// <see cref="ListBox.BorderStyle"/> because the stock border is a sunken 3D edge in a
@@ -377,8 +432,9 @@ public class ThemedListBox : ListBox
             using (var b = new SolidBrush(ThemeManager.BackCardHover)) e.Graphics.FillRectangle(b, e.Bounds);
 
         var text = Items[e.Index]?.ToString() ?? "";
-        var inset = new Rectangle(e.Bounds.X + FormKit.CellPadX, e.Bounds.Y,
-                                  Math.Max(1, e.Bounds.Width - FormKit.CellPadX * 2), e.Bounds.Height);
+        int padX = ModernInput.PadX + FormKit.BorderWidth;
+        var inset = new Rectangle(e.Bounds.X + padX, e.Bounds.Y,
+                                  Math.Max(1, e.Bounds.Width - padX * 2), e.Bounds.Height);
         TextLayout.DrawCentered(e.Graphics, text, Font,
             (e.State & DrawItemState.Selected) != 0 ? ThemeManager.TextPrimary : ForeColor,
             inset, TextFormatFlags.Right, ellipsis: true);
@@ -393,8 +449,7 @@ public class ThemedListBox : ListBox
     private void PaintFrame()
     {
         using var g = CreateGraphics();
-        using var pen = new Pen(Focused ? ThemeManager.Accent : FrameColor);
-        g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        FormKit.DrawFrame(g, FrameColor, ClientRectangle);
     }
 }
 
@@ -413,26 +468,22 @@ public class RoundedButton : Control
     protected override void OnMouseDown(MouseEventArgs e) { _p = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { _p = false; Invalidate(); base.OnMouseUp(e); }
 
-    private Color GetAutomaticBorderColor()
-    {
-        if (BackgroundColor.A == 0) return ThemeManager.InputBorder;
-        Color fill = BackgroundColor;
-        return Color.FromArgb(fill.A,
-            (int)(fill.R * 0.78),
-            (int)(fill.G * 0.78),
-            (int)(fill.B * 0.78));
-    }
+    private Color GetAutomaticBorderColor() => ThemeManager.Border;
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         if (Parent != null) { using var cb = new SolidBrush(Parent.BackColor); g.FillRectangle(cb, 0, 0, Width, Height); }
-        var r = new Rectangle(0, 0, Width - 1, Height - 1); using var path = ThemeManager.RoundRect(r, Radius);
+
+        var outer = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+        using var fillPath = ThemeManager.RoundRect(outer, Radius);
         var fill = _p ? BackgroundColor : (_h ? HoverColor : BackgroundColor);
-        if (fill != Color.Transparent) { using var b = new SolidBrush(fill); g.FillPath(b, path); }
+        if (fill != Color.Transparent) { using var b = new SolidBrush(fill); g.FillPath(b, fillPath); }
+
         Color outline = BorderColor ?? GetAutomaticBorderColor();
-        using (var p = new Pen(outline, 1)) g.DrawPath(p, path);
-        TextLayout.DrawCentered(g, Text, Font, Enabled ? TextColor : ThemeManager.TextMuted, new Rectangle(0, 0, Width, Height));
+        using var outlinePath = ThemeManager.RoundRect(FormKit.FrameBounds(ClientRectangle), Radius);
+        using (var p = new Pen(outline, FormKit.BorderWidth)) g.DrawPath(p, outlinePath);
+        TextLayout.DrawCentered(g, Text, Font, Enabled ? TextColor : ThemeManager.TextMuted, ClientRectangle);
     }
 }
 
@@ -440,7 +491,10 @@ public static class PaintHelper
 {
     private static readonly StringFormat RightAlign = new() { Alignment = StringAlignment.Far };
     public static void DrawRight(Graphics g, string text, Font font, Color color, int panelWidth, int margin, int y)
-    { using var brush = new SolidBrush(color); g.DrawString(text, font, brush, panelWidth - margin, y, RightAlign); }
+    {
+        using var brush = new SolidBrush(color);
+        g.DrawString(PersianDigits.ToPersian(text), font, brush, panelWidth - margin, y, RightAlign);
+    }
 }
 
 public class DoubleBufferedPanel : Panel { public DoubleBufferedPanel() { DoubleBuffered = true; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true); } }

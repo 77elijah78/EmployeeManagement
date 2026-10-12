@@ -330,16 +330,12 @@ public class ImportEmployeesView : UserControl
         {
             Dock = DockStyle.Fill, BackColor = ThemeManager.BackCard,
             // Inset from the card on both sides, so the table ends on the same two lines as the
-            // section rules above it; one pixel of it is left for the frame drawn below.
+            // section rules above it; two pixels of it are left for the frame drawn below.
             Margin = new Padding(FormKit.CardPad, 0, FormKit.CardPad, 0),
-            Padding = new Padding(1),
+            Padding = new Padding(FormKit.BorderWidth),
             MinimumSize = new Size(0, ExcelGridMinH),
         };
-        gridHost.Paint += (s, e) =>
-        {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridHost.Width - 1, gridHost.Height - 1);
-        };
+        gridHost.Paint += (s, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridHost.ClientRectangle);
         host.Controls.Add(gridHost);
 
         BuildPreviewGrid();
@@ -380,7 +376,7 @@ public class ImportEmployeesView : UserControl
         previewGrid.CellToolTipTextNeeded += (s, e) =>
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
-            e.ToolTipText = previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "";
+            e.ToolTipText = PersianDigits.ToPersian(previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString());
         };
 
         // The outcome first, nearest the reading edge: the row, whether it will be imported and
@@ -484,8 +480,9 @@ public class ImportEmployeesView : UserControl
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
             RightToLeft = RightToLeft.Yes, CheckOnClick = true,
-            BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, ItemHeight = itemH,
+            BorderStyle = BorderStyle.None, IntegralHeight = false, ItemHeight = itemH,
         };
+        UIFactory.StyleInputList(clbImportCols);
         clbImportCols.ItemCheck += ClbImportCols_ItemCheck;
         FormKit.Right(top, clbImportCols, FormKit.CardPad, s.Y, w);
         clbImportCols.Enabled = false;
@@ -877,7 +874,7 @@ public class ImportEmployeesView : UserControl
                 importCheckFields.Add(field);
                 string label = ImportFieldLabel(field);
                 string item = raw == label || raw == field ? label : $"{raw}  →  {label}";
-                clbImportCols.Items.Add(item, !skippedImportFields.Contains(field));
+                clbImportCols.Items.Add(PersianDigits.ToPersian(item), !skippedImportFields.Contains(field));
             }
         }
         finally { suppressImportColEvents = false; }

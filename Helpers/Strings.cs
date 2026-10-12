@@ -10,7 +10,9 @@ public static class S
     // when the value that follows is numeric, Latin, or an exception message.
     private const string RtlColon = "\u200F:";
     public static string WithColon(string label) => string.Concat(label, RtlColon);
-    public static string LabelValue(string label, object? value) => $"{WithColon(label)} {value}";
+    /// <summary>Formats a label/value pair for the Persian UI, including Persian digit glyphs.</summary>
+    public static string LabelValue(string label, object? value)
+        => $"{WithColon(label)} {PersianDigits.ToPersian(value?.ToString())}";
 
     // ═══════════════════════════════════════════════════════════
     //  APP / GENERAL

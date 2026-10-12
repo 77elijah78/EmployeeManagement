@@ -67,7 +67,7 @@ public class CreateOrderView : UserControl
             {
                 var dept = cmbDept.Text;
                 for (int i = 0; i < chkEmployees.Items.Count; i++)
-                    if (chkEmployees.Items[i].ToString()?.Contains($"({dept})") == true) chkEmployees.SetItemChecked(i, true);
+                    if (PersianDigits.Contains(chkEmployees.Items[i]?.ToString(), $"({dept})")) chkEmployees.SetItemChecked(i, true);
             }
             else
             {
@@ -91,9 +91,10 @@ public class CreateOrderView : UserControl
             Size = new Size(500, 100),
             RightToLeft = RightToLeft.Yes,
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
-            Font = ThemeManager.Body, BorderStyle = BorderStyle.FixedSingle,
+            Font = ThemeManager.Body, BorderStyle = BorderStyle.None,
             CheckOnClick = true,
         };
+        UIFactory.StyleInputList(chkEmployees);
         PopulateEmployeeList();
         if (preselectedEmployeeId.HasValue)
             for (int i = 0; i < employees.Count; i++)
@@ -170,8 +171,8 @@ public class CreateOrderView : UserControl
                 tplCard.Paint += (s2, e2) =>
                 {
                     e2.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    using var p = ThemeManager.RoundRect(new Rectangle(0, 0, tplCard.Width - 1, tplCard.Height - 1), 6);
-                    using var pen = new Pen(ThemeManager.Border, 1);
+                    using var p = ThemeManager.RoundRect(FormKit.FrameBounds(tplCard.ClientRectangle), 6);
+                    using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
                     e2.Graphics.DrawPath(pen, p);
                     using var brush = new SolidBrush(ThemeManager.TextSecondary);
                     TextLayout.DrawCentered(e2.Graphics, ln, ThemeManager.Small, ThemeManager.TextSecondary,
@@ -226,15 +227,18 @@ public class CreateOrderView : UserControl
     private void PopulateEmployeeList()
     {
         chkEmployees.Items.Clear();
-        foreach (var emp in employees) chkEmployees.Items.Add($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})");
+        foreach (var emp in employees)
+            chkEmployees.Items.Add(PersianDigits.ToPersian($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})"));
     }
 
     private void FilterEmployeeList()
     {
-        var q = txtSearch.Text.Trim().ToLower();
+        // Search codes with either keyboard digit set while keeping names case-insensitive.
+        var q = PersianDigits.ToLatin(txtSearch.Text.Trim()).ToLowerInvariant();
         chkEmployees.Items.Clear();
-        var list = string.IsNullOrEmpty(q) ? employees : employees.Where(e => e.FullName.ToLower().Contains(q) || e.NationalCode.Contains(q) || e.Department.ToLower().Contains(q)).ToList();
-        foreach (var emp in list) chkEmployees.Items.Add($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})");
+        var list = string.IsNullOrEmpty(q) ? employees : employees.Where(e => e.FullName.ToLowerInvariant().Contains(q) || PersianDigits.Contains(e.NationalCode, q) || e.Department.ToLowerInvariant().Contains(q)).ToList();
+        foreach (var emp in list)
+            chkEmployees.Items.Add(PersianDigits.ToPersian($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})"));
     }
 
     private void UpdateSelectedCount() { lblSelected.Text = $"{chkEmployees.CheckedItems.Count} {S.Employees}"; }
@@ -246,7 +250,7 @@ public class CreateOrderView : UserControl
             if (chkEmployees.GetItemChecked(i))
             {
                 var text = chkEmployees.Items[i].ToString() ?? "";
-                var emp = employees.FirstOrDefault(e => text.Contains(e.NationalCode) || text.Contains(e.FullName));
+                var emp = employees.FirstOrDefault(e => PersianDigits.Contains(text, e.NationalCode) || text.Contains(e.FullName));
                 if (emp != null && !selected.Contains(emp)) selected.Add(emp);
             }
         return selected;

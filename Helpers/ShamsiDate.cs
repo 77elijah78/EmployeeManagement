@@ -10,7 +10,7 @@ public static class ShamsiDate
 {
     private static readonly PersianCalendar PC = new();
 
-    /// <summary>Convert DateTime to Shamsi string: "1405/04/28"</summary>
+    /// <summary>Convert DateTime to a Persian-digit Shamsi string: "۱۴۰۵/۰۴/۲۸"</summary>
     public static string ToShamsi(DateTime date)
     {
         try
@@ -19,28 +19,28 @@ public static class ShamsiDate
             int y = PC.GetYear(date);
             int m = PC.GetMonth(date);
             int d = PC.GetDayOfMonth(date);
-            return $"{y:D4}/{m:D2}/{d:D2}";
+            return PersianDigits.ToPersian($"{y:D4}/{m:D2}/{d:D2}");
         }
         catch { return ""; }
     }
 
-    /// <summary>Convert DateTime to Shamsi with time: "1405/04/28 14:30"</summary>
+    /// <summary>Convert DateTime to Shamsi with Persian digits and time: "۱۴۰۵/۰۴/۲۸ ۱۴:۳۰"</summary>
     public static string ToShamsiDateTime(DateTime date)
     {
         var s = ToShamsi(date);
-        return string.IsNullOrEmpty(s) ? "" : $"{s} {date:HH:mm}";
+        return string.IsNullOrEmpty(s) ? "" : PersianDigits.ToPersian($"{s} {date:HH:mm}");
     }
 
     /// <summary>Convert nullable DateTime to Shamsi or fallback.</summary>
     public static string ToShamsi(DateTime? date, string fallback = "—")
         => date.HasValue ? ToShamsi(date.Value) : fallback;
 
-    /// <summary>Parse Shamsi string "1405/04/28" to DateTime.</summary>
+    /// <summary>Parse a Shamsi string with Persian, Arabic or Latin digits to DateTime.</summary>
     public static DateTime? FromShamsi(string shamsi)
     {
         try
         {
-            var parts = shamsi.Split('/');
+            var parts = PersianDigits.ToLatin(shamsi).Split('/');
             if (parts.Length != 3) return null;
             int y = int.Parse(parts[0]);
             int m = int.Parse(parts[1]);
@@ -79,7 +79,7 @@ public static class ShamsiDate
         _ => "",
     };
 
-    /// <summary>Full Shamsi date with day and month name: "شنبه، 28 تیر 1405"</summary>
+    /// <summary>Full Shamsi date with day and month name: "شنبه، ۲۸ تیر ۱۴۰۵"</summary>
     public static string ToShamsiLong(DateTime date)
     {
         try
@@ -88,7 +88,7 @@ public static class ShamsiDate
             int y = PC.GetYear(date);
             int m = PC.GetMonth(date);
             int d = PC.GetDayOfMonth(date);
-            return $"{GetDayName(date)}، {d} {GetMonthName(m)} {y}";
+            return PersianDigits.ToPersian($"{GetDayName(date)}، {d} {GetMonthName(m)} {y}");
         }
         catch { return ""; }
     }

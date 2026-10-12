@@ -88,12 +88,9 @@ private TextBox dtpFrom = null!, dtpTo = null!;
         {
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
             BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderWidth),
         };
-        gridPanel.Paint += (s2, e) =>
-        {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridPanel.Width - 1, gridPanel.Height - 1);
-        };
+        gridPanel.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridPanel.ClientRectangle);
         FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.ContentWidth(this, FormKit.PagePad, 1000));
 
         grid = UIFactory.ModernGrid();

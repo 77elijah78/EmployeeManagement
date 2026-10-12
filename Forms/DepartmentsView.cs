@@ -97,13 +97,13 @@ public class DepartmentsView : UserControl
         s.Section(S.ExistingDepts, ContentW);
         int y = s.Y;
 
-        var gridBox = new Panel { Size = new Size(ContentW, 300), BackColor = ThemeManager.BackMedium };
-        FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
-        gridBox.Paint += (s2, e) =>
+        var gridBox = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridBox.Width - 1, gridBox.Height - 1);
+            Size = new Size(ContentW, 300), BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderWidth),
         };
+        FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
+        gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([
@@ -187,7 +187,7 @@ public class DepartmentsView : UserControl
         var id = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
         var name = grid.SelectedRows[0].Cells["Name"].Value?.ToString();
         var cnt = Convert.ToInt32(grid.SelectedRows[0].Cells["Count"].Value);
-        if (cnt > 0) { MessageBox.Show($"Cannot delete '{name}' — {cnt} employee(s) assigned.", S.CannotDelete); return; }
+        if (cnt > 0) { MessageBox.Show(PersianDigits.ToPersian($"Cannot delete '{name}' — {cnt} employee(s) assigned."), S.CannotDelete); return; }
         if (MessageBox.Show($"Delete '{name}'?", S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes)
         { try { DepartmentService.Delete(id); LoadDepartments(); } catch (Exception ex) { MessageBox.Show(ex.Message); } }
     }

@@ -53,7 +53,11 @@ public class MainForm : Form
         Controls.Add(contentArea);
 
         sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackMedium };
-        sideBar.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, 0, 0, sideBar.Height); };
+        sideBar.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            e.Graphics.DrawLine(p, FormKit.BorderWidth / 2, 0, FormKit.BorderWidth / 2, sideBar.Height);
+        };
         Controls.Add(sideBar);
 
         var logo = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 70, BackColor = Color.Transparent };
@@ -70,10 +74,12 @@ public class MainForm : Form
             if (Icon is { } brandIcon)
                 g.DrawIcon(brandIcon, badge);
             using var nf = ThemeManager.CreateFont(12, FontStyle.Bold);
-            var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
-            var titleSize = TextRenderer.MeasureText(AppSettings.CompanyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, AppSettings.CompanyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            string companyName = PersianDigits.ToPersian(AppSettings.CompanyName);
+            string companyTagline = PersianDigits.ToPersian(AppSettings.CompanyTagline);
+            var nameSize = TextRenderer.MeasureText(companyName, nf, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
+            var titleSize = TextRenderer.MeasureText(companyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
         };
         sideBar.Controls.Add(logo);
 
@@ -98,15 +104,26 @@ public class MainForm : Form
         }
 
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
-        bottom.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 16, 0, bottom.Width - 16, 0);
-            var sfB = new StringFormat { Alignment = StringAlignment.Far };
-            e.Graphics.DrawString($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}", ThemeManager.Tiny, new SolidBrush(ThemeManager.TextMuted), bottom.Width - 16, 56, sfB); };
+        bottom.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            e.Graphics.DrawLine(p, 16, FormKit.BorderWidth / 2, bottom.Width - 16, FormKit.BorderWidth / 2);
+            using var sfB = new StringFormat { Alignment = StringAlignment.Far };
+            using var brush = new SolidBrush(ThemeManager.TextMuted);
+            e.Graphics.DrawString(PersianDigits.ToPersian($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}"),
+                ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
+        };
         var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
         logout.Click += (s, e) => { AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
         headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };
-        headerBar.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, headerBar.Height - 1, headerBar.Width, headerBar.Height - 1); };
+        headerBar.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            int y = Math.Max(0, headerBar.Height - FormKit.BorderWidth / 2 - 1);
+            e.Graphics.DrawLine(p, 0, y, headerBar.Width, y);
+        };
         Controls.Add(headerBar);
 
         lblPageTitle = new ModernTextLabel { Text = S.NavDashboard, Location = new Point(20, 0), Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent };
@@ -258,12 +275,14 @@ public class NavButton : Control
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var cb = new SolidBrush(_bg)) g.FillRectangle(cb, 0, 0, Width, Height);
-        int r = Height / 2; var pill = new Rectangle(0, 0, Width - 1, Height - 1); using var pp = ThemeManager.RoundRect(pill, r);
-        if (_isActive) { using var fb = new SolidBrush(ThemeManager.Accent); g.FillPath(fb, pp); }
-        else if (_isHovered) { using var hb = new SolidBrush(Color.FromArgb(20, 0, 0, 0)); g.FillPath(hb, pp); }
+        int r = Height / 2;
+        var fillBounds = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+        using var fillPath = ThemeManager.RoundRect(fillBounds, r);
+        if (_isActive) { using var fb = new SolidBrush(ThemeManager.Accent); g.FillPath(fb, fillPath); }
+        else if (_isHovered) { using var hb = new SolidBrush(Color.FromArgb(20, 0, 0, 0)); g.FillPath(hb, fillPath); }
         var tc = _isActive ? Color.White : (_isHovered ? ThemeManager.TextPrimary : ThemeManager.TextSecondary);
-        Color outline = _isActive ? ThemeManager.AccentDeep : (_isHovered ? ThemeManager.InputBorder : ThemeManager.BorderLight);
-        using (var border = new Pen(outline, 1)) g.DrawPath(border, pp);
+        using var outlinePath = ThemeManager.RoundRect(FormKit.FrameBounds(ClientRectangle), r);
+        using (var border = new Pen(ThemeManager.Border, FormKit.BorderWidth)) g.DrawPath(border, outlinePath);
         TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body, tc,
             new Rectangle(0, 0, Width - 20, Height), TextFormatFlags.Right);
     }

@@ -1,5 +1,6 @@
 using Dapper;
 using EmployeeManagement.Data;
+using EmployeeManagement.Helpers;
 using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
@@ -14,7 +15,10 @@ public static class EmployeeService
 
     /// <summary>Search by national code, first name, or last name.</summary>
     public static List<Employee> Search(string query)
-        => AppSettings.UseMockData ? MockSearch(query) : SqlSearch(query);
+    {
+        string normalized = PersianDigits.ToLatin(query);
+        return AppSettings.UseMockData ? MockSearch(normalized) : SqlSearch(normalized);
+    }
 
     public static Employee? GetById(int id)
         => AppSettings.UseMockData ? MockGetById(id) : SqlGetById(id);
@@ -32,10 +36,30 @@ public static class EmployeeService
     }
 
     public static int Create(Employee emp)
-        => AppSettings.UseMockData ? MockCreate(emp) : SqlCreate(emp);
+    {
+        NormalizeMachineReadableDigits(emp);
+        return AppSettings.UseMockData ? MockCreate(emp) : SqlCreate(emp);
+    }
 
     public static void Update(Employee emp)
-    { if (AppSettings.UseMockData) MockUpdate(emp); else SqlUpdate(emp); }
+    {
+        NormalizeMachineReadableDigits(emp);
+        if (AppSettings.UseMockData) MockUpdate(emp); else SqlUpdate(emp);
+    }
+
+    /// <summary>
+    /// The UI displays Persian digits, while identifiers need one canonical representation for
+    /// SQL comparisons, exports and duplicate checks. Preserve each field's punctuation and text
+    /// but store its digits as Latin ASCII.
+    /// </summary>
+    private static void NormalizeMachineReadableDigits(Employee emp)
+    {
+        emp.NationalCode = PersianDigits.ToLatin(emp.NationalCode);
+        emp.PassportNumber = PersianDigits.ToLatin(emp.PassportNumber);
+        emp.Phone = PersianDigits.ToLatin(emp.Phone);
+        emp.BankAccount = PersianDigits.ToLatin(emp.BankAccount);
+        emp.CompanyCode = PersianDigits.ToLatin(emp.CompanyCode);
+    }
 
     public static void Delete(int id)
     { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
@@ -52,7 +76,7 @@ public static class EmployeeService
 
     private static List<Employee> MockSearch(string q)
         => MockDataStore.Employees.Where(e =>
-            e.NationalCode.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            PersianDigits.Contains(e.NationalCode, q) ||
             e.FirstName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             e.LastName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
             e.FullName.Contains(q, StringComparison.OrdinalIgnoreCase) ||

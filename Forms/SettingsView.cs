@@ -79,7 +79,7 @@ public class SettingsView : UserControl
 
         t.Title(S.TemplateManagement);
 
-        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700), 700, FormKit.CardPad);
+        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700, rtl: false, usePersianDigits: false), 700, FormKit.CardPad);
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 100, FormKit.ControlH);
         btnBrowse.Click += BtnBrowseFolder_Click;
@@ -147,7 +147,7 @@ public class SettingsView : UserControl
         d.Line(AppSettings.UseMockData ? "Currently using DEMO MODE (in-memory data)" : "Connected to SQL Server",
             ThemeManager.Body, AppSettings.UseMockData ? ThemeManager.Warning : ThemeManager.Success);
 
-        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780), 780, FormKit.CardPad);
+        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780, rtl: false, usePersianDigits: false), 780, FormKit.CardPad);
         txtConnString.Text = DatabaseHelper.ConnectionString;
         txtConnString.Enabled = !AppSettings.UseMockData;
 

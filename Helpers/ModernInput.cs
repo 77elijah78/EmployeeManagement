@@ -4,7 +4,7 @@ using System.Text;
 namespace EmployeeManagement.Helpers;
 
 /// <summary>
-/// The app's text input: a flat 1px frame, a focus ring, and a placeholder that sits exactly
+/// The app's text input: a flat black two-pixel frame and a placeholder that sits exactly
 /// where the text it stands in for will appear.
 /// <para>
 /// The built-in <see cref="TextBox.PlaceholderText"/> is the OS cue banner: its colour is
@@ -22,7 +22,7 @@ namespace EmployeeManagement.Helpers;
 /// <para>
 /// Painting happens after the native control has painted (WM_PAINT is forwarded first), which
 /// is why the text, caret and IME composition stay untouched. Text insets are
-/// <see cref="PadX"/> plus the 1px frame, applied through the same EM_SETMARGINS call the
+/// <see cref="PadX"/> plus the two-pixel frame, applied through the same EM_SETMARGINS call the
 /// rest of the app uses, so a click also puts the caret where the glyphs are.
 /// </para>
 /// </summary>
@@ -39,11 +39,12 @@ public class ModernInput : TextBox
     private static extern int ImmGetCompositionString(nint hIMC, uint index, StringBuilder buf, int len);
     [DllImport("imm32.dll")] private static extern bool ImmReleaseContext(nint hWnd, nint hIMC);
 
-    /// <summary>Padding between the frame and the text, in pixels.</summary>
-    public const int PadX = FormKit.CellPadX;
+    /// <summary>Padding between an input's own frame and its text, in pixels.</summary>
+    public const int PadX = FormKit.InputPadX;
 
     private string _placeholder = "";
     private Color _placeholderColor = ThemeManager.TextSecondary;
+    private bool _convertingDigits;
 
     /// <summary>
     /// Whether the placeholder is right-aligned rather than following the input's direction.
@@ -73,9 +74,17 @@ public class ModernInput : TextBox
         set { _placeholderColor = value; InvalidateDecorations(); }
     }
 
-    /// <summary>Frame colour. Defaults to the theme's input border; the focus ring replaces it.</summary>
+    /// <summary>Frame colour. Defaults to the theme's black input border.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color BorderColor { get; set; } = ThemeManager.InputBorder;
+
+    /// <summary>
+    /// Converts typed and programmatic Latin/Arabic-Indic digits to Persian glyphs while keeping
+    /// the rest of the value untouched. Turn this off only for technical values such as a path,
+    /// connection string, username, or password.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool UsePersianDigits { get; set; } = true;
 
     public ModernInput()
     {
@@ -85,7 +94,10 @@ public class ModernInput : TextBox
         AutoSize = false;
         BorderStyle = BorderStyle.None;
         BackColor = ThemeManager.BackInput;
-        UIFactory.SetTextMargins(this, PadX + 1);
+        // All values start at the Persian reading edge. RightToLeft still controls bidi shaping;
+        // TextAlign keeps LTR codes and usernames anchored to the same right inset.
+        TextAlign = HorizontalAlignment.Right;
+        UIFactory.SetTextMargins(this, PadX + FormKit.BorderWidth);
     }
 
     protected override void OnEnabledChanged(EventArgs e)
@@ -97,19 +109,53 @@ public class ModernInput : TextBox
 
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); InvalidateDecorations(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); InvalidateDecorations(); }
-    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); InvalidateDecorations(); }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        // A native edit control draws its real value itself, so digit localisation has to happen
+        // before it paints — unlike labels, where TextLayout can translate during drawing. The
+        // conversion is one-to-one, which means the saved selection/caret position stays valid.
+        if (UsePersianDigits && !UseSystemPasswordChar && !_convertingDigits)
+        {
+            string persian = PersianDigits.ToPersian(Text);
+            if (!string.Equals(persian, Text, StringComparison.Ordinal))
+            {
+                int start = IsHandleCreated ? SelectionStart : TextLength;
+                int length = IsHandleCreated ? SelectionLength : 0;
+                _convertingDigits = true;
+                try
+                {
+                    Text = persian;
+                    if (IsHandleCreated)
+                    {
+                        SelectionStart = Math.Min(start, TextLength);
+                        SelectionLength = Math.Min(length, TextLength - SelectionStart);
+                    }
+                }
+                finally { _convertingDigits = false; }
+                return; // The nested TextChanged completed the public event and repaint.
+            }
+        }
+
+        base.OnTextChanged(e);
+        InvalidateDecorations();
+    }
 
     protected override void WndProc(ref Message m)
     {
-        // The 1px frame is not part of the text area, so a click on it must not place the
-        // caret one pixel outside the padding the text is drawn with.
+        // The two-pixel frame is not part of the text area. Nudge a click that lands on the
+        // frame into the editable rectangle so the caret honours the same inside padding as the
+        // text and placeholder.
         if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
         {
             long lp = m.LParam;
-            int x = (int)(short)((lp >> 16) & 0xFFFF);
-            int cx = RightToLeft == RightToLeft.Yes ? x + 1 : x - 1;
-            if (cx < 0) cx = 0;
-            m.LParam = (nint)((lp & 0xFFFF) | (long)(ushort)(short)cx << 16);
+            int x = (short)(lp & 0xFFFF);
+            if (x < FormKit.BorderWidth || x >= Width - FormKit.BorderWidth)
+            {
+                int contentX = Math.Clamp(x, FormKit.BorderWidth,
+                    Math.Max(FormKit.BorderWidth, Width - FormKit.BorderWidth - 1));
+                m.LParam = (nint)((lp & ~0xFFFFL) | (ushort)(short)contentX);
+            }
         }
 
         base.WndProc(ref m);
@@ -127,29 +173,31 @@ public class ModernInput : TextBox
     {
         using var g = CreateGraphics();
 
-        Color frame = !Enabled ? ThemeManager.Border
-                   : ReadOnly ? ThemeManager.Border
-                   : Focused ? ThemeManager.Accent
-                   : BorderColor;
-        using (var pen = new Pen(frame)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        // Focus is communicated by the caret and selection; keeping the outline black makes
+        // every input frame match the requested black-border language in both states.
+        Color frame = !Enabled || ReadOnly ? ThemeManager.Border : BorderColor;
+        FormKit.DrawFrame(g, frame, ClientRectangle);
 
         if (string.IsNullOrEmpty(_placeholder)) return;
         if (!string.IsNullOrEmpty(Text)) return;
         if (Composing) return; // an IME candidate window is open — its text is not ours to cover
 
         bool rtl = PlaceholderOnRight;
-        var area = new Rectangle(1 + PadX, 1, Math.Max(1, Width - (PadX + 1) * 2), Math.Max(1, Height - 2));
+        int insetX = FormKit.BorderWidth + PadX;
+        var area = new Rectangle(insetX, FormKit.BorderWidth,
+            Math.Max(1, Width - insetX * 2), Math.Max(1, Height - FormKit.BorderWidth * 2));
+        string placeholder = PersianDigits.ToPersian(_placeholder);
 
         if (Multiline)
         {
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
                       | (rtl ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter
                       | TextFormatFlags.WordBreak;
-            TextRenderer.DrawText(g, _placeholder, Font, area, _placeholderColor, flags);
+            TextRenderer.DrawText(g, placeholder, Font, area, _placeholderColor, flags);
         }
         else
         {
-            TextLayout.DrawCentered(g, _placeholder, Font, _placeholderColor, area,
+            TextLayout.DrawCentered(g, placeholder, Font, _placeholderColor, area,
                 rtl ? TextFormatFlags.Right : TextFormatFlags.Left);
         }
     }

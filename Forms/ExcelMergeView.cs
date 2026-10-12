@@ -160,11 +160,12 @@ public class ExcelMergeView : UserControl
             BackColor = ThemeManager.BackInput,
             ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             RightToLeft = RightToLeft.Yes,
             HorizontalScrollbar = true,
             SelectionMode = SelectionMode.MultiExtended,
         };
+        UIFactory.StyleInputList(lstFiles);
         lstFiles.SelectedIndexChanged += (s, e) => { if (!suppressEvents) LoadSheetsForSelected(); };
         filesCard.Controls.Add(lstFiles);
 
@@ -175,10 +176,11 @@ public class ExcelMergeView : UserControl
             BackColor = ThemeManager.BackInput,
             ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             RightToLeft = RightToLeft.Yes,
             CheckOnClick = true,
         };
+        UIFactory.StyleInputList(clbSheets);
         clbSheets.ItemCheck += ClbSheets_ItemCheck;
         filesCard.Controls.Add(clbSheets);
 
@@ -223,10 +225,11 @@ public class ExcelMergeView : UserControl
             BackColor = ThemeManager.BackInput,
             ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             RightToLeft = RightToLeft.Yes,
             CheckOnClick = true,
         };
+        UIFactory.StyleInputList(clbCols);
         clbCols.ItemCheck += ClbCols_ItemCheck;
         colsCard.Controls.Add(clbCols);
 
@@ -535,7 +538,7 @@ public class ExcelMergeView : UserControl
     // ═══════════════════════════════════════════════════════════
     private int ParseHeaderRow()
     {
-        if (int.TryParse(txtHeaderRow.Text.Trim(), out int hr) && hr >= 1 && hr <= 20)
+        if (int.TryParse(PersianDigits.ToLatin(txtHeaderRow.Text.Trim()), out int hr) && hr >= 1 && hr <= 20)
             return hr;
         return 1;
     }
@@ -617,7 +620,7 @@ public class ExcelMergeView : UserControl
         suppressEvents = true;
         lstFiles.Items.Clear();
         foreach (var f in mergeFiles)
-            lstFiles.Items.Add($"{f.Name}  ({f.Sheets.Count} {S.MergeSheetCol})");
+            lstFiles.Items.Add(PersianDigits.ToPersian($"{f.Name}  ({f.Sheets.Count} {S.MergeSheetCol})"));
         suppressEvents = false;
         int idx = sel != null ? mergeFiles.FindIndex(f => f.Path == sel) : -1;
         lstFiles.SelectedIndex = idx;
@@ -634,7 +637,7 @@ public class ExcelMergeView : UserControl
             foreach (var s in mergeFiles[lstFiles.SelectedIndex].Sheets)
             {
                 currentSheetItems.Add(s);
-                clbSheets.Items.Add($"{s.Name}  ({s.RowCount} {S.MergeRowUnit})", s.Selected);
+                clbSheets.Items.Add(PersianDigits.ToPersian($"{s.Name}  ({s.RowCount} {S.MergeRowUnit})"), s.Selected);
             }
         }
         suppressEvents = false;
@@ -780,16 +783,16 @@ public class ExcelMergeView : UserControl
     /// <summary>Rebuild visible column items from search filter (checks preserved).</summary>
     private void ApplyColFilter()
     {
-        string f = txtColSearch.Text.Trim();
+        string f = PersianDigits.ToLatin(txtColSearch.Text.Trim());
         colVisibleIdx.Clear();
         suppressEvents = true;
         clbCols.Items.Clear();
         for (int i = 0; i < unionColumns.Count; i++)
         {
-            if (f != "" && !unionColumns[i].Contains(f, StringComparison.OrdinalIgnoreCase)) continue;
+            if (f != "" && !PersianDigits.Contains(unionColumns[i], f)) continue;
             colVisibleIdx.Add(i);
             string h = unionColumns[i];
-            clbCols.Items.Add(h, columnChecks.TryGetValue(h, out bool c) ? c : true);
+            clbCols.Items.Add(PersianDigits.ToPersian(h), columnChecks.TryGetValue(h, out bool c) ? c : true);
         }
         suppressEvents = false;
         UpdateColsTitle();
@@ -995,7 +998,7 @@ public class ExcelMergeView : UserControl
         if (!hadPreview || previewRows.Count != previewGrid.Rows.Count) return;
         bool allFiles = cmbRowFile.SelectedIndex <= 0;
         string f = cmbRowFile.SelectedItem?.ToString() ?? "";
-        string t = txtRowSearch.Text.Trim();
+        string t = PersianDigits.ToLatin(txtRowSearch.Text.Trim());
         for (int i = 0; i < previewGrid.Rows.Count; i++)
         {
             var r = previewRows[i];
@@ -1009,11 +1012,11 @@ public class ExcelMergeView : UserControl
 
     private static bool RowMatchesText(ExcelMergeService.PreviewRowRec r, string t)
     {
-        if (r.RowNum.ToString().Contains(t, StringComparison.OrdinalIgnoreCase)) return true;
-        if (r.File.Contains(t, StringComparison.OrdinalIgnoreCase)) return true;
-        if (r.Sheet.Contains(t, StringComparison.OrdinalIgnoreCase)) return true;
+        if (PersianDigits.Contains(r.RowNum.ToString(), t)) return true;
+        if (PersianDigits.Contains(r.File, t)) return true;
+        if (PersianDigits.Contains(r.Sheet, t)) return true;
         foreach (var v in r.Values)
-            if (v.Contains(t, StringComparison.OrdinalIgnoreCase)) return true;
+            if (PersianDigits.Contains(v, t)) return true;
         return false;
     }
 

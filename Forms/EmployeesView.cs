@@ -37,7 +37,12 @@ public class EmployeesView : UserControl
         int toolbarH = Row2Y + FormKit.InputH + 16;
 
         var toolbarPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = toolbarH, BackColor = ThemeManager.BackMedium };
-        toolbarPanel.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, toolbarPanel.Height - 1, toolbarPanel.Width, toolbarPanel.Height - 1); };
+        toolbarPanel.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            int y = Math.Max(0, toolbarPanel.Height - FormKit.BorderWidth / 2 - 1);
+            e.Graphics.DrawLine(p, 0, y, toolbarPanel.Width, y);
+        };
         toolbar = toolbarPanel;
         Controls.Add(toolbarPanel);
 
@@ -186,7 +191,8 @@ public class EmployeesView : UserControl
     private void BuildSearchField()
     {
         int hint = TextLayout.MeasureOneLine(S.PlaceholderSearch, ThemeManager.Body).Width;
-        int width = Math.Min(380, Math.Max(300, hint + ModernInput.PadX * 2 + 40));
+        int inputInset = ModernInput.PadX + FormKit.BorderWidth;
+        int width = Math.Min(380, Math.Max(300, hint + inputInset * 2 + 40));
 
         txtSearch = UIFactory.ModernTextBox(0, 0, width);
         txtSearch.PlaceholderText = S.PlaceholderSearch;
@@ -255,8 +261,9 @@ public class EmployeesView : UserControl
     private void FilterEmployees()
     {
         var list = currentEmployees.AsEnumerable();
-        var s = txtSearch.Text.Trim();
-        if (s.Length > 0) list = list.Where(e => e.FullName.Contains(s, StringComparison.OrdinalIgnoreCase) || e.NationalCode.Contains(s) || e.EmployeeNumber.ToString().Contains(s) || e.Department.Contains(s, StringComparison.OrdinalIgnoreCase));
+        // ModernInput displays Persian digits, while persisted identifiers stay canonical Latin.
+        var s = PersianDigits.ToLatin(txtSearch.Text.Trim());
+        if (s.Length > 0) list = list.Where(e => e.FullName.Contains(s, StringComparison.OrdinalIgnoreCase) || PersianDigits.Contains(e.NationalCode, s) || e.EmployeeNumber.ToString().Contains(s) || e.Department.Contains(s, StringComparison.OrdinalIgnoreCase));
         if (cmbDept.SelectedIndex > 0) list = list.Where(e => e.Department == cmbDept.Text);
         if (cmbStatus.SelectedIndex == 1) list = list.Where(e => e.IsActive);
         else if (cmbStatus.SelectedIndex == 2) list = list.Where(e => !e.IsActive);
@@ -289,7 +296,9 @@ public class EmployeesView : UserControl
             card.Paint += (s2, e2) =>
             {
                 var g = e2.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                using var lp = new Pen(ThemeManager.Border, 1); g.DrawLine(lp, 0, card.Height - 1, card.Width, card.Height - 1);
+                using var lp = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+                int dividerY = Math.Max(0, card.Height - FormKit.BorderWidth / 2 - 1);
+                g.DrawLine(lp, 0, dividerY, card.Width, dividerY);
                 if (hov) { using var ab = new SolidBrush(ThemeManager.Accent); g.FillRectangle(ab, card.Width - 3, 0, 3, card.Height); }
                 // RTL parent mirrors Paint coordinates: x=14 = 14px from RIGHT edge
                 int py = 12;

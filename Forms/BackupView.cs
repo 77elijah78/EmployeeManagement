@@ -25,7 +25,9 @@ public class BackupView : UserControl
         var c = new Stack(card, FormKit.CardPad, 18);
 
         c.Title(S.Backup);
-        txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400), 400, FormKit.CardPad);
+        // A filesystem path is technical text: keep its digits and LTR ordering intact while the
+        // control itself still uses the standard right-aligned, padded input treatment.
+        txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400, rtl: false, usePersianDigits: false), 400, FormKit.CardPad);
         txtFolder.Text = BackupService.GetDefaultBackupFolder();
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 90, FormKit.ControlH);
@@ -71,12 +73,13 @@ public class BackupView : UserControl
         s.Section(S.BackupHistory, cardW);
         int y = s.Y;
 
-        var listHost = new Panel { Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium };
-        listHost.Paint += (s2, e) =>
+        var listHost = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, listHost.Width - 1, listHost.Height - 1);
+            Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium,
+            // Keep the docked native list inside the two-pixel frame instead of painting over it.
+            Padding = new Padding(FormKit.BorderWidth),
         };
+        listHost.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, listHost.ClientRectangle);
         FormKit.Right(this, listHost, FormKit.PagePad, y, cardW);
 
         lstBackups = new ListBox
@@ -102,7 +105,7 @@ public class BackupView : UserControl
         foreach (var f in files)
         {
             var info = new FileInfo(f);
-            lstBackups.Items.Add($"{info.Name}    |    {info.CreationTime:yyyy-MM-dd HH:mm}    |    {info.Length / 1024:N0} KB");
+            lstBackups.Items.Add(PersianDigits.ToPersian($"{info.Name}    |    {info.CreationTime:yyyy-MM-dd HH:mm}    |    {info.Length / 1024:N0} KB"));
         }
     }
 

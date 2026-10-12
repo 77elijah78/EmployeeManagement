@@ -43,15 +43,11 @@ public static class ThemeManager
     public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
 
     // ── Borders ───────────────────────────────────────────────
-    public static readonly Color Border          = Color.FromArgb(192, 198, 206);
-    public static readonly Color BorderLight     = Color.FromArgb(218, 222, 228);
-
-    /// <summary>
-    /// Border for interactive inputs and selectors. A shade darker than <see cref="Border"/>
-    /// because those controls are drawn by hand: without a deliberate line they read as
-    /// a hole in the page rather than a field you can click.
-    /// </summary>
-    public static readonly Color InputBorder     = Color.FromArgb(144, 153, 164);
+    // All app-drawn frames share one solid black colour. Their two-pixel stroke is defined in
+    // FormKit.BorderWidth, so inputs, cards, selectors and button outlines do not drift apart.
+    public static readonly Color Border          = Color.Black;
+    public static readonly Color BorderLight     = Color.Black;
+    public static readonly Color InputBorder     = Color.Black;
 
     public static readonly Color Transparent     = Color.Transparent;
 

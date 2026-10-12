@@ -63,7 +63,7 @@ public class TimeTrackingView : UserControl
         var summaryBar = new Panel { Size = new Size(ContentW, 64), BackColor = Color.Transparent };
         summaryBar.Paint += (s2, e) =>
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
+            using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
             e.Graphics.DrawLine(pen, summaryBar.Width - 232, 8, summaryBar.Width - 232, summaryBar.Height - 8);
             e.Graphics.DrawLine(pen, summaryBar.Width - 472, 8, summaryBar.Width - 472, summaryBar.Height - 8);
         };
@@ -84,12 +84,12 @@ public class TimeTrackingView : UserControl
         s.Section(S.AttendanceRecords, ContentW);
         int y = s.Y;
 
-        var gridBox = new Panel { Size = new Size(ContentW, 360), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, BackColor = ThemeManager.BackMedium };
-        gridBox.Paint += (s2, e) =>
+        var gridBox = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridBox.Width - 1, gridBox.Height - 1);
+            Size = new Size(ContentW, 360), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+            BackColor = ThemeManager.BackMedium, Padding = new Padding(FormKit.BorderWidth),
         };
+        gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
         FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
 
         grid = UIFactory.ModernGrid();
@@ -177,7 +177,7 @@ public class TimeTrackingView : UserControl
             int imported = 0;
             foreach (var r in records)
             { try { TimeRecordService.Create(r); imported++; } catch { } }
-            MessageBox.Show($"Imported {imported} of {records.Count} records.", S.ImportComplete, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(PersianDigits.ToPersian($"Imported {imported} of {records.Count} records."), S.ImportComplete, MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshData();
         }
         catch (Exception ex) { MessageBox.Show($"Import failed: {ex.Message}", S.Error); }

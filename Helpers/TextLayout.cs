@@ -47,6 +47,7 @@ public static class TextLayout
     public static void DrawCentered(Graphics g, string text, Font font, Color color, Rectangle rect,
         TextFormatFlags flags = TextFormatFlags.HorizontalCenter, bool ellipsis = true)
     {
+        text = PersianDigits.ToPersian(text);
         if (string.IsNullOrEmpty(text)) return;
         rect.Offset(0, -OpticalOffset(text, font));
         if (ellipsis) flags |= TextFormatFlags.EndEllipsis;
@@ -57,12 +58,12 @@ public static class TextLayout
 
     /// <summary>Width the text needs on one line, in the same metric <see cref="DrawCentered"/> paints with.</summary>
     public static Size MeasureOneLine(string text, Font font)
-        => TextRenderer.MeasureText(text, font, new Size(10000, 10000),
+        => TextRenderer.MeasureText(PersianDigits.ToPersian(text), font, new Size(10000, 10000),
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
 
     /// <summary>Size the text needs when it may wrap inside <paramref name="width"/>.</summary>
     public static Size MeasureWrapped(string text, Font font, int width)
-        => TextRenderer.MeasureText(text, font, new Size(Math.Max(1, width), 10000),
+        => TextRenderer.MeasureText(PersianDigits.ToPersian(text), font, new Size(Math.Max(1, width), 10000),
             TextFormatFlags.NoPadding | TextFormatFlags.WordBreak);
 
     private static Metrics Get(Font font)

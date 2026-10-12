@@ -27,6 +27,15 @@ public static class FormKit
     /// <summary>Height of every single-line input and selector.</summary>
     public const int InputH = 36;
 
+    /// <summary>
+    /// Thickness of every app-drawn frame. A two-pixel black line stays crisp on the light
+    /// surfaces and gives fields, cards and selectors one shared visual weight.
+    /// </summary>
+    public const int BorderWidth = 2;
+
+    /// <summary>Horizontal inset used only inside text inputs and selectors.</summary>
+    public const int InputPadX = 10;
+
     /// <summary>Gap between a caption and the input under it.</summary>
     public const int LabelGap = 6;
 
@@ -69,7 +78,7 @@ public static class FormKit
     /// form beside it share one rhythm.</summary>
     public const int RowH = 36;
 
-    /// <summary>Shared left/right inset for text in inputs, grids, and list rows.</summary>
+    /// <summary>Shared left/right inset for grid cells and data-list rows.</summary>
     public const int CellPadX = 16;
 
     /// <summary>Top/bottom inset of a grid cell's text.</summary>
@@ -91,6 +100,29 @@ public static class FormKit
 
     /// <summary>Width of a square icon-only button.</summary>
     public const int IconBtnW = 44;
+
+    /// <summary>
+    /// Bounds that keep a <see cref="BorderWidth"/>-pixel pen fully inside a control. GDI draws
+    /// a pen centred on its geometry, so painting at the outermost coordinate clips half of a
+    /// two-pixel line and makes it look like the old one-pixel border.
+    /// </summary>
+    public static Rectangle FrameBounds(Rectangle bounds)
+    {
+        int inset = Math.Max(1, BorderWidth / 2);
+        return new Rectangle(
+            bounds.X + inset,
+            bounds.Y + inset,
+            Math.Max(1, bounds.Width - inset * 2 - 1),
+            Math.Max(1, bounds.Height - inset * 2 - 1));
+    }
+
+    /// <summary>Draws the standard black two-pixel frame entirely inside <paramref name="bounds"/>.</summary>
+    public static void DrawFrame(Graphics graphics, Color color, Rectangle bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        using var pen = new Pen(color, BorderWidth);
+        graphics.DrawRectangle(pen, FrameBounds(bounds));
+    }
 
     // ── Derived heights ──────────────────────────────────────────────────────
     /// <summary>Height of one caption line.</summary>
