@@ -69,8 +69,8 @@ public static class FormKit
     /// form beside it share one rhythm.</summary>
     public const int RowH = 36;
 
-    /// <summary>Left/right inset of a grid cell's text.</summary>
-    public const int CellPadX = 12;
+    /// <summary>Shared left/right inset for text in inputs, grids, and list rows.</summary>
+    public const int CellPadX = 16;
 
     /// <summary>Top/bottom inset of a grid cell's text.</summary>
     public const int CellPadY = 7;

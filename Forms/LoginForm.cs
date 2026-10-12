@@ -43,7 +43,7 @@ public class LoginForm : Form
         var t1 = UIFactory.ModernLabel(AppSettings.CompanyName, 0, titleTop, ThemeManager.HeadingLarge, ThemeManager.Accent);
         FormKit.Centered(this, t1);
 
-        var t2 = UIFactory.ModernLabel(S.AppTitle, 0, t1.Bottom + 6, ThemeManager.Small, ThemeManager.TextMuted);
+        var t2 = UIFactory.ModernLabel(AppSettings.CompanyTagline, 0, t1.Bottom + 6, ThemeManager.Small, ThemeManager.TextMuted);
         FormKit.Centered(this, t2);
 
         // Fields, captioned and flush right, exactly like every other form in the app.
@@ -51,8 +51,10 @@ public class LoginForm : Form
 
         txtUser = f.Field(S.Username, UIFactory.ModernTextBox(0, 0, w, rtl: false), w); // LTR for login
         txtUser.PlaceholderText = S.PlaceholderUsername;
+        txtUser.PlaceholderOnRight = false;
         txtPass = f.Field(S.Password, UIFactory.ModernTextBox(0, 0, w, isPassword: true, rtl: false), w);
         txtPass.PlaceholderText = S.PlaceholderPassword;
+        txtPass.PlaceholderOnRight = false;
 
         lblError = new ModernTextLabel
         {
@@ -73,7 +75,7 @@ public class LoginForm : Form
         txtPass.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) BtnLogin_Click(s, e); };
         txtUser.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) txtPass.Focus(); };
 
-        if (!AppSettings.UseMockData) { var err = DatabaseHelper.TestConnection(); if (err != null) lblError.Text = $"{S.ConnectionError}: {err}"; }
+        if (!AppSettings.UseMockData) { var err = DatabaseHelper.TestConnection(); if (err != null) lblError.Text = S.LabelValue(S.ConnectionError, err); }
         if (AppSettings.UseMockData) { txtUser.Text = "admin"; txtPass.Text = "demo"; }
     }
 
@@ -87,6 +89,6 @@ public class LoginForm : Form
             if (user is null) { lblError.Text = S.InvalidCredentials; txtPass.Clear(); txtPass.Focus(); return; }
             Hide(); var m = new MainForm(); m.FormClosed += (_, _) => Close(); m.Show();
         }
-        catch (Exception ex) { lblError.Text = $"{S.ConnectionError}: {ex.Message}"; }
+        catch (Exception ex) { lblError.Text = S.LabelValue(S.ConnectionError, ex.Message); }
     }
 }

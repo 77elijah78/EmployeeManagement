@@ -7,7 +7,7 @@ public static class AppSettings
 
     // ── Company branding ──
     public const string CompanyName     = "سیستم مدیریت اعضا";
-    public const string CompanyTagline  = "سامانه یکپارچه مدیریت منابع انسانی";
+    public const string CompanyTagline  = "مدیریت یکپارچه اعضا";
     public const string AppVersion      = "3.0";
     public const string CopyrightYear   = "2026";
 

@@ -39,7 +39,7 @@
 
 The app ships in **Demo Mode** with 10 sample employees, 10 orders, and 26 time log entries — no database required.
 
-The Persian UI font is embedded in the application as well as copied beside it for folder publishes, so it remains available when publishing as a single executable.
+The interface uses Segoe UI for readable body text. If an IranYekan `.ttf` or `.otf` is supplied in `Assets`, it is used for headings and copied for folder publishes as well as embedded for single-file publishing; otherwise headings fall back to Segoe UI.
 
 ### Switch to SQL Server
 
@@ -69,7 +69,7 @@ Open `Services/AppSettings.cs` to customise:
 
 ```csharp
 public const string CompanyName     = "سیستم مدیریت اعضا"; // App / company name
-public const string CompanyTagline  = "سامانه یکپارچه مدیریت منابع انسانی";
+public const string CompanyTagline  = "مدیریت یکپارچه اعضا";
 public const string AppVersion      = "3.0";
 public const string CopyrightYear   = "2026";
 ```

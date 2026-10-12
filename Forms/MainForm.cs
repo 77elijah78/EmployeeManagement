@@ -39,7 +39,7 @@ public class MainForm : Form
 
     private void InitializeComponent()
     {
-        Text = $"{AppSettings.CompanyName} — {S.AppTitle}";
+        Text = S.AppTitle;
         Size = new Size(1440, 870); MinimumSize = new Size(1200, 720);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
@@ -72,8 +72,8 @@ public class MainForm : Form
             using var nf = new Font("Segoe UI", 12, FontStyle.Bold);
             var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
             TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
-            var titleSize = TextRenderer.MeasureText(S.AppTitle, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, S.AppTitle, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            var titleSize = TextRenderer.MeasureText(AppSettings.CompanyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, AppSettings.CompanyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
         };
         sideBar.Controls.Add(logo);
 
@@ -262,6 +262,8 @@ public class NavButton : Control
         if (_isActive) { using var fb = new SolidBrush(ThemeManager.Accent); g.FillPath(fb, pp); }
         else if (_isHovered) { using var hb = new SolidBrush(Color.FromArgb(20, 0, 0, 0)); g.FillPath(hb, pp); }
         var tc = _isActive ? Color.White : (_isHovered ? ThemeManager.TextPrimary : ThemeManager.TextSecondary);
+        Color outline = _isActive ? ThemeManager.AccentDeep : (_isHovered ? ThemeManager.InputBorder : ThemeManager.BorderLight);
+        using (var border = new Pen(outline, 1)) g.DrawPath(border, pp);
         TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body, tc,
             new Rectangle(0, 0, Width - 20, Height), TextFormatFlags.Right);
     }

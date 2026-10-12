@@ -143,7 +143,7 @@ Already set in `UIFactory.ModernGrid()`:
 ## 8. Quick Reference: All S. Constants
 
 ```
-S.AppTitle           → سیستم مدیریت کارکنان
+S.AppTitle           → سیستم مدیریت اعضا
 S.Login              → ورود به سیستم
 S.SignIn             → ورود
 S.SignOut            → خروج

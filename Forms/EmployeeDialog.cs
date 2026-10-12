@@ -36,7 +36,7 @@ public class EmployeeDialog : Form
 
         f.Title(existing == null ? S.AddNewEmployee : S.EditEmployee);
         f.Line(existing != null
-            ? $"{S.EmpNumber}: {existing.EmployeeNumber}  ·  {S.HireDate}: {ShamsiDate.ToShamsi(existing.HireDate)}"
+            ? S.LabelValue(S.EmpNumber, existing.EmployeeNumber) + "  ·  " + S.LabelValue(S.HireDate, ShamsiDate.ToShamsi(existing.HireDate))
             : S.EmpNumberAuto,
             ThemeManager.Small, existing != null ? ThemeManager.Accent : ThemeManager.TextMuted);
 
@@ -92,7 +92,7 @@ public class EmployeeDialog : Form
         f.EndFieldRow();
 
         chkActive = Check(S.Active, true);
-        chkHasExit = Check($"{S.ExitDate}:", false);
+        chkHasExit = Check(S.WithColon(S.ExitDate), false);
         chkHasExit.CheckedChanged += (s, e) => dtpExit.Enabled = chkHasExit.Checked;
 
         dtpExit = UIFactory.ShamsiDateBox(0, 0, 160);
@@ -168,7 +168,7 @@ public class EmployeeDialog : Form
             // Same rule as the Excel import: a national code already in the system is a
             // duplicate, whatever the name or phone say.
             var dup = EmployeeService.FindByNationalCode(nc);
-            if (dup != null) { lblError.Text = $"{S.DuplicateInSystem}: {dup.FullName}"; txtNatCode.Focus(); return; }
+            if (dup != null) { lblError.Text = S.LabelValue(S.DuplicateInSystem, dup.FullName); txtNatCode.Focus(); return; }
         }
         var ba = txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", "");
         if (!string.IsNullOrEmpty(ba) && ba.Length != 24) { lblError.Text = S.BankAccount24; txtBankAccount.Focus(); return; }

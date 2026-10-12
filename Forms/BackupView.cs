@@ -115,10 +115,10 @@ public class BackupView : UserControl
         {
             var path = Path.Combine(txtFolder.Text, BackupService.GenerateBackupFileName());
             BackupService.BackupSqlDatabase(path);
-            lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = $"{S.BackupSuccess}: {Path.GetFileName(path)}";
+            lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = S.LabelValue(S.BackupSuccess, Path.GetFileName(path));
             RefreshList();
         }
-        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = $"{S.Error}: {ex.Message}"; }
+        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = S.LabelValue(S.Error, ex.Message); }
     }
 
     private void BtnRestore_Click(object? sender, EventArgs e)
@@ -136,6 +136,6 @@ public class BackupView : UserControl
             BackupService.RestoreSqlDatabase(ofd.FileName);
             lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = S.RestoreSuccess;
         }
-        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = $"{S.Error}: {ex.Message}"; }
+        catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = S.LabelValue(S.Error, ex.Message); }
     }
 }

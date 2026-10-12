@@ -12,12 +12,17 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Keep a sidecar copy for folder publish, and embed it so single-file publish also has the font. -->
-    <None Update="Assets\PersianFont.ttf">
+    <!-- Optional, user-provided IranYekan title font: available in folder and single-file publish. -->
+    <None Update="Assets\IranYekan.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
-    <EmbeddedResource Include="Assets\PersianFont.ttf" LogicalName="EmployeeManagement.Assets.PersianFont.ttf" />
+    <None Update="Assets\IranYekan.otf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <EmbeddedResource Include="Assets\IranYekan.ttf" LogicalName="EmployeeManagement.Assets.IranYekan.ttf" Condition="Exists('Assets\IranYekan.ttf')" />
+    <EmbeddedResource Include="Assets\IranYekan.otf" LogicalName="EmployeeManagement.Assets.IranYekan.otf" Condition="Exists('Assets\IranYekan.otf')" />
   </ItemGroup>
 
   <ItemGroup>

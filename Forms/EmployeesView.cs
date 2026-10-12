@@ -223,7 +223,7 @@ public class EmployeesView : UserControl
         var btn = new RoundedButton
         {
             Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover,
-            TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = bg == null ? ThemeManager.Border : null,
+            TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = bg == null ? ThemeManager.InputBorder : null,
         };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
         btn.Size = new Size(Math.Max(FormKit.IconBtnW, sz.Width + FormKit.CellPadX * 3), FormKit.ControlH);
@@ -244,7 +244,7 @@ public class EmployeesView : UserControl
         {
             Text = text, Font = ThemeManager.IconFont, BackgroundColor = Color.Transparent,
             HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextSecondary,
-            BorderColor = ThemeManager.Border,
+            BorderColor = ThemeManager.InputBorder,
         };
         btn.Size = new Size(FormKit.IconBtnW, FormKit.ControlH);
         return btn;

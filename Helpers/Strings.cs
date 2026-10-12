@@ -6,10 +6,16 @@ namespace EmployeeManagement.Helpers;
 /// </summary>
 public static class S
 {
+    // Put an RTL mark immediately before the neutral colon so it stays with its Persian label
+    // when the value that follows is numeric, Latin, or an exception message.
+    private const string RtlColon = "\u200F:";
+    public static string WithColon(string label) => string.Concat(label, RtlColon);
+    public static string LabelValue(string label, object? value) => $"{WithColon(label)} {value}";
+
     // ═══════════════════════════════════════════════════════════
     //  APP / GENERAL
     // ═══════════════════════════════════════════════════════════
-    public const string AppTitle            = "سامانه منابع انسانی";
+    public const string AppTitle            = "سیستم مدیریت اعضا";
     public const string Login               = "ورود به سیستم";
     public const string SignIn              = "ورود";
     public const string SignOut             = "خروج";
@@ -127,9 +133,9 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     //  EMPLOYEE CARD (only these 5 shown)
     // ═══════════════════════════════════════════════════════════
-    public const string CardFather          = "پدر:";
-    public const string CardNC              = "کد ملی:";
-    public const string CardCode            = "کد:";
+    public const string CardFather          = "پدر\u200F:";
+    public const string CardNC              = "کد ملی\u200F:";
+    public const string CardCode            = "کد\u200F:";
 
     // ═══════════════════════════════════════════════════════════
     //  SECTIONS
@@ -300,7 +306,7 @@ public static class S
     public const string BackupHistory       = "تاریخچه پشتیبان‌ها";
     public const string BackupSuccess       = "پشتیبان‌گیری با موفقیت انجام شد";
     public const string RestoreSuccess      = "بازیابی با موفقیت انجام شد";
-    public const string RestoreWarning      = "هشدار: تمام اطلاعات فعلی جایگزین می‌شود!";
+    public const string RestoreWarning      = "هشدار\u200F: تمام اطلاعات فعلی جایگزین می‌شود!";
     public const string BackupNotAvailable  = "پشتیبان‌گیری در حالت آزمایشی فعال نیست";
     public const string NoBackupsFound      = "پشتیبانی یافت نشد";
     public const string CleanOldBackups     = "پاکسازی نسخه‌های قدیمی";
@@ -374,12 +380,12 @@ public static class S
     public const string MergeInvert           = "معکوس";
     public const string ImportPickColumns     = "ستون‌های فایل";
     public const string ImportNeedNameCols    = "ستون «نام» یا «نام خانوادگی» باید انتخاب شود";
-    public const string ColSearchLabel        = "جستجوی ستون:";
+    public const string ColSearchLabel        = "جستجوی ستون\u200F:";
     public const string ColSearchPh           = "جستجوی ستون...";
     public const string ColFilterSel          = "تیک نتایج";
     public const string ColFilterDesel        = "حذف تیک نتایج";
     public const string ColCommonOnly         = "فقط مشترک‌ها";
-    public const string RowFilterLabel        = "فیلتر سطرها:";
+    public const string RowFilterLabel        = "فیلتر سطرها\u200F:";
     public const string RowFilterAll          = "همه فایل‌ها";
     public const string RowSearchPh           = "جستجو در سطرها...";
     public const string RowFilterSel          = "تیک فیلترشده‌ها";
@@ -410,7 +416,7 @@ public static class S
     public const string CopyFormatting       = "کپی قالب‌بندی (رنگ و فونت)";
     public const string OutputSheetName      = "نام شیت خروجی";
     public const string HeaderRowNum         = "شماره ردیف سرستون";
-    public const string MergeHint            = "راهنما: اگر ستون‌ها جابه‌جا هستند، گزینه «تطبیق بر اساس نام» را روشن بگذارید.";
+    public const string MergeHint            = "راهنما\u200F: اگر ستون‌ها جابه‌جا هستند، گزینه «تطبیق بر اساس نام» را روشن بگذارید.";
     public const string Preview              = "پیش‌نمایش";
     public const string MergeAndSave         = "ترکیب و ذخیره";
     public const string PreviewTitle         = "پیش‌نمایش نتیجه";
@@ -418,7 +424,7 @@ public static class S
     public const string FilesCount           = "تعداد فایل‌ها";
     public const string SheetsCount          = "تعداد شیت‌ها";
     public const string SelectAtLeastOneFile = "حداقل یک فایل اکسل انتخاب کنید";
-    public const string MergedSavedTo        = "فایل ترکیب‌شده ذخیره شد در:";
+    public const string MergedSavedTo        = "فایل ترکیب‌شده ذخیره شد در\u200F:";
     public const string MergeFailed          = "ترکیب ناموفق بود";
     public const string SourceFile           = "فایل منبع";
     public const string MergeFileCol         = "فایل";

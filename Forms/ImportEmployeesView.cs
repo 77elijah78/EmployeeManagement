@@ -268,7 +268,7 @@ public class ImportEmployeesView : UserControl
 
         // National code is the app's only duplicate key — checked before anything is written.
         var existing = EmployeeService.FindByNationalCode(nc);
-        if (existing != null) { Fail($"{S.DuplicateInSystem}: {existing.FullName}"); txtNatCode.Focus(); return; }
+        if (existing != null) { Fail(S.LabelValue(S.DuplicateInSystem, existing.FullName)); txtNatCode.Focus(); return; }
 
         string[] colors = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         var emp = new Employee
@@ -286,11 +286,11 @@ public class ImportEmployeesView : UserControl
         try
         {
             EmployeeService.Create(emp);
-            lblSingleMsg.Text = $"{S.ImportComplete}: {emp.FullName}";
+            lblSingleMsg.Text = S.LabelValue(S.ImportComplete, emp.FullName);
             mainForm.RefreshEmployees();
             ClearSingleForm();
         }
-        catch (Exception ex) { Fail($"{S.Error}: {ex.Message}"); }
+        catch (Exception ex) { Fail(S.LabelValue(S.Error, ex.Message)); }
     }
 
     private void Fail(string message)
@@ -737,7 +737,7 @@ public class ImportEmployeesView : UserControl
             validatedRows = ImportValidationService.ValidateForImport(parsedEmployees, startRowNum: dataStartRow);
             RenderPreview();
         }
-        catch (Exception ex) { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = $"{S.ParseError}: {ex.Message}"; }
+        catch (Exception ex) { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = S.LabelValue(S.ParseError, ex.Message); }
     }
 
     /// <summary>
@@ -814,7 +814,7 @@ public class ImportEmployeesView : UserControl
 
         lblPreviewCount.Text = validatedRows.Count == 0
             ? S.NoRowsInFile
-            : $"{S.ValidRows}: {valid}   ·   {S.InvalidRows}: {invalid}   ·   {S.DuplicateRows}: {duplicates}";
+            : string.Join("   ·   ", S.LabelValue(S.ValidRows, valid), S.LabelValue(S.InvalidRows, invalid), S.LabelValue(S.DuplicateRows, duplicates));
         // The count hugs its text, and the text has just changed width: re-apply the row's right
         // offsets so the label does not drift off the line the buttons end on.
         FormKit.AnchorRight(excelTop, FormKit.CardPad);
@@ -942,7 +942,7 @@ public class ImportEmployeesView : UserControl
         }
 
         lblExcelMsg.ForeColor = ThemeManager.Success;
-        lblExcelMsg.Text = $"{S.ImportComplete}: {imported} — {skipped} {S.InvalidRows}" + (dupes > 0 ? $" — {dupes} {S.DuplicateRows}" : "");
+        lblExcelMsg.Text = S.LabelValue(S.ImportComplete, $"{imported} — {skipped} {S.InvalidRows}" + (dupes > 0 ? $" — {dupes} {S.DuplicateRows}" : ""));
         mainForm.RefreshEmployees();
 
         // Re-reading the file reports the rows just written as duplicates of the system.
@@ -967,11 +967,11 @@ public class ImportEmployeesView : UserControl
 
             var lbl = activeTab == 0 ? lblSingleMsg : lblExcelMsg;
             lbl.ForeColor = ThemeManager.Success;
-            lbl.Text = $"{S.TemplateSaved}: {Path.GetFileName(sfd.FileName)}";
+            lbl.Text = $"{S.TemplateSaved} {Path.GetFileName(sfd.FileName)}";
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"{S.SaveTemplateError}: {ex.Message}", S.Error,
+            MessageBox.Show(S.LabelValue(S.SaveTemplateError, ex.Message), S.Error,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
