@@ -220,6 +220,29 @@ public static class S
     public const string Remote              = "دورکاری";
     public const string InCompany           = "حضوری";
     public const string TotalDays           = "مجموع روزها";
+    public const string AttendanceType      = "نوع حضور";
+    public const string AttendanceDate      = "تاریخ";
+    public const string AttendanceNotes     = "توضیحات";
+    public const string AttendanceDetails   = "ریز سوابق";
+    public const string EmployeeDaySummary  = "خلاصه روزهای هر کارمند";
+    public const string ReportScope         = "محدوده گزارش";
+    public const string ReportPeriod        = "بازه گزارش";
+    public const string FilterMethod        = "روش انتخاب بازه";
+    public const string DateRange           = "بازه تاریخی (از / تا)";
+    public const string LastNDays           = "آخرین تعداد روز";
+    public const string NumberOfDays        = "تعداد روز";
+    public const string Day                 = "روز";
+    public const string SelectedEmployees   = "کارکنان انتخاب‌شده";
+    public const string SelectEmployees     = "انتخاب کارکنان";
+    public const string EmployeeSelection   = "انتخاب کارکنان برای گزارش";
+    public const string ExportFormat        = "فرمت خروجی";
+    public const string ExportToWord        = "خروجی ورد";
+    public const string ReportCreatedAt     = "تاریخ تهیه گزارش";
+    public const string RecordCount         = "تعداد رکورد";
+    public const string InvalidDateRange    = "تاریخ «از» باید پیش از یا برابر تاریخ «تا» باشد";
+    public const string EnterValidDayCount  = "تعداد روز معتبر وارد کنید";
+    public const string SelectEmployeesFirst= "حداقل یک کارمند را انتخاب کنید";
+    public const string NoEmployeesAvailable= "کارمندی برای انتخاب وجود ندارد";
 
     // ═══════════════════════════════════════════════════════════
     //  TEMPLATES & EXPORT

@@ -204,19 +204,11 @@ public class TimeTrackingView : UserControl
 
     private void BtnExport_Click(object? sender, EventArgs e)
     {
-        var (from, to) = GetPeriod();
-        var records = cmbDept.SelectedIndex <= 0 ? TimeRecordService.GetAll(from, to) : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
-        if (records.Count == 0) { MessageBox.Show(S.NoRecords, "Info"); return; }
-
-        using var sfd = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = $"TimeRecords_{DateTime.Now:yyyyMMdd}.xlsx" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-
-        try
-        {
-            ExportService.ExportTimeRecordExcel(sfd.FileName, records, cmbDept.SelectedIndex <= 0 ? S.All : cmbDept.Text);
-            MessageBox.Show(S.Exported, S.Success);
-        }
-        catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
+        // The report dialog owns its own audience, period and output-format choices. Keeping
+        // them together prevents the old one-click Excel export from silently using whatever
+        // filter happened to be visible on this page.
+        using var dialog = new TimeExportDialog();
+        dialog.ShowDialog(FindForm());
     }
 
     /// <summary>Parse an Excel file with columns: EmployeeNationalCode or EmployeeName, Category (Remote/InCompany), Date, Days, Notes</summary>
