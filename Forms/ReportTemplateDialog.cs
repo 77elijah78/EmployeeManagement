@@ -46,7 +46,6 @@ public class ReportTemplateDialog : Form
     private void BuildUI(string reportTitle)
     {
         top = new Panel { Dock = DockStyle.Top, Height = 258, BackColor = ThemeManager.BackDark };
-        top.Resize += (sender, args) => LayoutTopControls();
         Controls.Add(top);
 
         var title = FormKit.Title($"{S.ConfigureTemplate} — {reportTitle}");
@@ -121,6 +120,9 @@ public class ReportTemplateDialog : Form
             Text = string.Join("   ", fields.Select(field => "{" + field + "}")),
         };
         top.Controls.Add(fieldValues);
+        // Subscribe only after every control used by LayoutTopControls exists. Docking the panel
+        // can raise Resize immediately, before the form has finished creating its children.
+        top.Resize += (sender, args) => LayoutTopControls();
 
         previewPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(FormKit.PagePad), BackColor = ThemeManager.BackDark };
         Controls.Add(previewPanel);
@@ -175,7 +177,6 @@ public class ReportTemplateDialog : Form
         previewFrame.Controls.Add(wordPreview);
 
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = FormKit.ControlH + FormKit.PagePad * 2, BackColor = ThemeManager.BackDark };
-        bottom.Resize += (sender, args) => LayoutBottomControls(bottom);
         Controls.Add(bottom);
         lblStatus = new ModernTextLabel
         {
@@ -194,8 +195,12 @@ public class ReportTemplateDialog : Form
         cancel.Name = "Cancel";
         cancel.Click += (sender, args) => Close();
         bottom.Controls.Add(cancel);
+        // The bottom panel can also resize as soon as it is docked, so attach after Save/Cancel
+        // have been created and lay it out once explicitly.
+        bottom.Resize += (sender, args) => LayoutBottomControls(bottom);
 
         LayoutTopControls();
+        LayoutBottomControls(bottom);
     }
 
     private static ModernInput NumericInput()
@@ -211,16 +216,20 @@ public class ReportTemplateDialog : Form
         const int gap = FormKit.ColGap;
         int width = Math.Max(1, top.ClientSize.Width);
         int contentWidth = Math.Max(1, width - margin * 2);
-        Control title = top.Controls["Title"]!;
+        if (top.Controls["Title"] is not Control title ||
+            top.Controls["PathCaption"] is not Control pathCaption ||
+            top.Controls["Browse"] is not Control browse ||
+            top.Controls["FieldsCaption"] is not Control fieldsCaption ||
+            top.Controls["Fields"] is not Control fieldValues)
+            return;
+
         title.Location = new Point(width - margin - title.Width, 12);
 
         lblHint.Location = new Point(margin, 39);
         lblHint.Size = new Size(contentWidth, 34);
 
-        var pathCaption = top.Controls["PathCaption"]!;
         pathCaption.Location = new Point(width - margin - pathCaption.Width, 78);
-        int browseWidth = top.Controls["Browse"]!.Width;
-        var browse = top.Controls["Browse"]!;
+        int browseWidth = browse.Width;
         browse.Location = new Point(width - margin - browseWidth, 100);
         txtTemplatePath.Location = new Point(margin, 100);
         txtTemplatePath.Width = Math.Max(180, contentWidth - browseWidth - gap);
@@ -232,9 +241,7 @@ public class ReportTemplateDialog : Form
         PlaceField(lblMinimum, txtMinimumRows, 2, fieldWidth, rowTop, width, margin, gap);
         PlaceField(lblMaximum, txtMaximumRows, 3, fieldWidth, rowTop, width, margin, gap);
 
-        var fieldsCaption = top.Controls["FieldsCaption"]!;
         fieldsCaption.Location = new Point(width - margin - fieldsCaption.Width, 229);
-        var fieldValues = top.Controls["Fields"]!;
         fieldValues.Location = new Point(margin, 228);
         fieldValues.Size = new Size(Math.Max(1, contentWidth - fieldsCaption.Width - gap), FormKit.CaptionH);
     }
@@ -250,8 +257,9 @@ public class ReportTemplateDialog : Form
     private void LayoutBottomControls(Panel bottom)
     {
         const int margin = FormKit.PagePad;
-        var save = bottom.Controls["Save"]!;
-        var cancel = bottom.Controls["Cancel"]!;
+        if (bottom.Controls["Save"] is not Control save || bottom.Controls["Cancel"] is not Control cancel)
+            return;
+
         save.Location = new Point(bottom.ClientSize.Width - margin - save.Width, margin);
         cancel.Location = new Point(save.Left - FormKit.ItemGap - cancel.Width, margin);
         lblStatus.Location = new Point(margin, margin);
