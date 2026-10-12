@@ -286,9 +286,20 @@ public static class ReportTemplateService
         using var workbook = new XLWorkbook(layout.TemplatePath);
         var source = SelectWorksheet(workbook, layout.SheetName);
         int maxRows = layout.MaximumRowsPerSheet;
-        var batches = rows.Count == 0
-            ? new List<List<Dictionary<string, string>>> { [] }
-            : rows.Chunk(maxRows).Select(chunk => chunk.ToList()).ToList();
+        List<List<Dictionary<string, string>>> batches;
+        if (rows.Count == 0)
+        {
+            // A nested collection expression has no target type inside this collection
+            // initializer, so construct the empty batch explicitly.
+            batches = new List<List<Dictionary<string, string>>>
+            {
+                new List<Dictionary<string, string>>(),
+            };
+        }
+        else
+        {
+            batches = rows.Chunk(maxRows).Select(chunk => chunk.ToList()).ToList();
+        }
 
         // Copy all sheets before modifying the source sheet. This keeps the supplied design,
         // including the data-row tokens and formatting, pristine for every following sheet.
