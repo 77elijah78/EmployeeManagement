@@ -44,8 +44,15 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
             {
                 Text = tabLabels[i], Size = new Size(bw, FormKit.InputH),
                 Font = ThemeManager.SmallBold,
-                BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover,
-                TextColor = ThemeManager.TextMuted, Radius = FormKit.Radius,
+                BackgroundColor = Color.Transparent,
+                HoverColor = ThemeManager.ButtonSecondaryHover,
+                PressedColor = ThemeManager.ButtonSecondaryPressed,
+                TextColor = ThemeManager.TextMuted,
+                BorderColor = ThemeManager.InputBorder,
+                HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+                PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+                FocusBorderColor = ThemeManager.InputFocusBorder,
+                Radius = FormKit.Radius,
             };
             btn.Click += (s2, e) => { activeTab = localI; UpdateTabState(); LoadOrders(); };
             tabButtons.Add(btn);
@@ -151,10 +158,18 @@ private void UpdateTabState()
     {
         for (int i = 0; i < tabButtons.Count; i++)
         {
-            tabButtons[i].BackgroundColor = i == activeTab ? ThemeManager.Accent : Color.Transparent;
-            tabButtons[i].HoverColor = i == activeTab ? ThemeManager.AccentHover : ThemeManager.BackCardHover;
-            tabButtons[i].TextColor = i == activeTab ? Color.White : ThemeManager.TextMuted;
-            tabButtons[i].Invalidate();
+            bool active = i == activeTab;
+            var tab = tabButtons[i];
+            // A selected tab owns a navy edge matching its fill. Keeping the old pale frame
+            // around a blue fill was what made its rounded sides look broken when selected.
+            tab.BackgroundColor = active ? ThemeManager.Accent : Color.Transparent;
+            tab.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.ButtonSecondaryHover;
+            tab.PressedColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressed;
+            tab.TextColor = active ? Color.White : ThemeManager.TextMuted;
+            tab.BorderColor = active ? ThemeManager.AccentDeep : ThemeManager.InputBorder;
+            tab.HoverBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryHoverBorder;
+            tab.PressedBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressedBorder;
+            tab.FocusBorderColor = ThemeManager.InputFocusBorder;
         }
         foreach (var c in dateParts) c.Visible = activeTab == 5;
     }

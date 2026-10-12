@@ -19,16 +19,34 @@ public static class UIFactory
         return p;
     }
 
-    private static RoundedButton MakeBtn(string text, int x, int y, int w, int h, Color bg, Color hover, Color fg, Color? border = null)
-        => new() { Text = text, Location = new Point(x, y), Size = new Size(w, h), BackgroundColor = bg, HoverColor = hover, TextColor = fg, BorderColor = border, Radius = FormKit.Radius };
+    private static RoundedButton MakeBtn(string text, int x, int y, int w, int h, Color bg, Color hover,
+        Color fg, Color? border = null, Color? pressed = null)
+        => new()
+        {
+            Text = text, Location = new Point(x, y), Size = new Size(w, h),
+            BackgroundColor = bg, HoverColor = hover, PressedColor = pressed,
+            TextColor = fg, BorderColor = border, Radius = FormKit.Radius,
+            // Outlined controls need a deliberate hover/pressed edge; a pale surface with the
+            // unchanged resting border was the source of the uneven-looking button corners.
+            HoverBorderColor = bg.A == 0 ? ThemeManager.ButtonSecondaryHoverBorder : null,
+            PressedBorderColor = bg.A == 0 ? ThemeManager.ButtonSecondaryPressedBorder : null,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
+        };
 
     // Height defaults come from the kit so a button created without an explicit height still
     // matches the buttons beside it. The 44 these used to default to made every such button
     // 4px taller than its row, which is exactly the misalignment this replaces.
-    public static RoundedButton AccentButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
-    public static RoundedButton GhostButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
-    public static RoundedButton SuccessButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(45, 155, 85), Color.White);
-    public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH) => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(170, 50, 50), Color.White);
+    public static RoundedButton AccentButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
+        => MakeBtn(text, x, y, w, h, ThemeManager.Accent, ThemeManager.AccentHover, Color.White, pressed: ThemeManager.AccentDeep);
+    public static RoundedButton GhostButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
+        => MakeBtn(text, x, y, w, h, Color.Transparent, ThemeManager.ButtonSecondaryHover,
+            ThemeManager.TextSecondary, ThemeManager.InputBorder, ThemeManager.ButtonSecondaryPressed);
+    public static RoundedButton SuccessButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
+        => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(62, 120, 46), Color.White,
+            pressed: Color.FromArgb(49, 95, 37));
+    public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
+        => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(166, 61, 61), Color.White,
+            pressed: Color.FromArgb(130, 47, 47));
 
     /// <summary>
     /// Creates the standard outlined text input. Its value and empty-state hint are centred on
@@ -414,34 +432,299 @@ public class ThemedListBox : ListBox
 
 public class RoundedButton : Control
 {
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Color BackgroundColor { get; set; } = ThemeManager.Accent;
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Color HoverColor { get; set; } = ThemeManager.AccentHover;
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Color TextColor { get; set; } = Color.White;
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public Color? BorderColor { get; set; }
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public int Radius { get; set; } = 6;
-    private bool _h, _p;
-    public RoundedButton() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; Cursor = Cursors.Hand; Font = ThemeManager.BodyBold; Radius = FormKit.Radius; Size = new Size(160, FormKit.ControlH); }
-    protected override void OnMouseEnter(EventArgs e) { _h = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _h = false; _p = false; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnMouseDown(MouseEventArgs e) { _p = true; Invalidate(); base.OnMouseDown(e); }
-    protected override void OnMouseUp(MouseEventArgs e) { _p = false; Invalidate(); base.OnMouseUp(e); }
+    private Color _backgroundColor = ThemeManager.Accent;
+    private Color _hoverColor = ThemeManager.AccentHover;
+    private Color? _pressedColor;
+    private Color _textColor = Color.White;
+    private Color? _borderColor;
+    private Color? _hoverBorderColor;
+    private Color? _pressedBorderColor;
+    private Color? _focusBorderColor;
+    private int _radius = FormKit.Radius;
+    private bool _hovered;
+    private bool _pressed;
+    private bool _keyboardPressed;
 
-    private Color GetAutomaticBorderColor() => ThemeManager.Border;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color BackgroundColor { get => _backgroundColor; set => SetVisual(ref _backgroundColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color HoverColor { get => _hoverColor; set => SetVisual(ref _hoverColor, value); }
+
+    /// <summary>Fill used while the pointer or keyboard is actively pressing the button.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? PressedColor { get => _pressedColor; set => SetVisual(ref _pressedColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color TextColor { get => _textColor; set => SetVisual(ref _textColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? BorderColor { get => _borderColor; set => SetVisual(ref _borderColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? HoverBorderColor { get => _hoverBorderColor; set => SetVisual(ref _hoverBorderColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? PressedBorderColor { get => _pressedBorderColor; set => SetVisual(ref _pressedBorderColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? FocusBorderColor { get => _focusBorderColor; set => SetVisual(ref _focusBorderColor, value); }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int Radius
+    {
+        get => _radius;
+        set => SetVisual(ref _radius, Math.Max(0, value));
+    }
+
+    public RoundedButton()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw |
+                 ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
+        BackColor = Color.Transparent;
+        Cursor = Cursors.Hand;
+        Font = ThemeManager.BodyBold;
+        Size = new Size(160, FormKit.ControlH);
+        AccessibleRole = AccessibleRole.PushButton;
+        TabStop = true;
+    }
+
+    private void SetVisual<T>(ref T field, T value)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        Invalidate();
+    }
+
+    private static Color Darken(Color color, float amount)
+    {
+        amount = Math.Clamp(amount, 0F, 1F);
+        return Color.FromArgb(color.A,
+            (int)Math.Round(color.R * (1F - amount)),
+            (int)Math.Round(color.G * (1F - amount)),
+            (int)Math.Round(color.B * (1F - amount)));
+    }
+
+    private Color SurfaceColor()
+    {
+        // Transparent tab bars and overlay panels do not have a usable colour of their own.
+        // Resolve the first real ancestor surface so anti-aliased rounded corners never retain
+        // stale pixels or show a dark/white square behind a selected button.
+        for (Control? surface = Parent; surface is not null; surface = surface.Parent)
+            if (surface.BackColor.A != 0) return surface.BackColor;
+
+        return BackColor.A != 0 ? BackColor : ThemeManager.BackDark;
+    }
+
+    private bool PressedVisual => _keyboardPressed || (_pressed && _hovered);
+
+    private Color ResolveFill()
+    {
+        if (!Enabled) return ThemeManager.ButtonDisabled;
+        if (PressedVisual)
+        {
+            if (PressedColor is { } pressed) return pressed;
+            Color basis = _hovered && HoverColor.A != 0
+                ? HoverColor
+                : BackgroundColor.A != 0 ? BackgroundColor : ThemeManager.ButtonSecondaryHover;
+            return Darken(basis, .12F);
+        }
+
+        return _hovered ? HoverColor : BackgroundColor;
+    }
+
+    private Color ResolveBorder(Color fill)
+    {
+        if (!Enabled) return ThemeManager.Border;
+
+        bool isOutlined = BackgroundColor.A == 0;
+        if (PressedVisual)
+            return PressedBorderColor ?? (isOutlined
+                ? ThemeManager.ButtonSecondaryPressedBorder
+                : Darken(fill, .18F));
+
+        if (_hovered)
+            return HoverBorderColor ?? (isOutlined
+                ? ThemeManager.ButtonSecondaryHoverBorder
+                : Darken(fill, .16F));
+
+        if (Focused) return FocusBorderColor ?? ThemeManager.InputFocusBorder;
+        return BorderColor ?? (isOutlined ? ThemeManager.InputBorder : Darken(BackgroundColor, .18F));
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        // OnPaint clears with SurfaceColor so a transparent parent cannot leave old pixels in
+        // the anti-aliased corners of an outlined button.
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (Parent != null) { using var cb = new SolidBrush(Parent.BackColor); g.FillRectangle(cb, 0, 0, Width, Height); }
+        var g = e.Graphics;
+        var oldSmoothing = g.SmoothingMode;
+        var oldPixelOffset = g.PixelOffsetMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        try
+        {
+            using (var surface = new SolidBrush(SurfaceColor()))
+                g.FillRectangle(surface, ClientRectangle);
 
-        var outer = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
-        using var fillPath = ThemeManager.RoundRect(outer, Radius);
-        var fill = _p ? BackgroundColor : (_h ? HoverColor : BackgroundColor);
-        if (fill != Color.Transparent) { using var b = new SolidBrush(fill); g.FillPath(b, fillPath); }
+            float width = Math.Max(1F, ClientSize.Width);
+            float height = Math.Max(1F, ClientSize.Height);
+            float outerRadius = Math.Min(Radius, Math.Min(width, height) / 2F);
+            var outerBounds = new RectangleF(0, 0, width, height);
+            Color fill = ResolveFill();
+            using (var fillPath = ThemeManager.RoundRect(outerBounds, outerRadius))
+            {
+                if (fill.A != 0)
+                {
+                    using var brush = new SolidBrush(fill);
+                    g.FillPath(brush, fillPath);
+                }
+            }
 
-        Color outline = BorderColor ?? GetAutomaticBorderColor();
-        using var outlinePath = ThemeManager.RoundRect(FormKit.FrameBounds(ClientRectangle), Radius);
-        using (var p = new Pen(outline, FormKit.BorderWidth)) g.DrawPath(p, outlinePath);
-        TextLayout.DrawCentered(g, Text, Font, Enabled ? TextColor : ThemeManager.TextMuted, ClientRectangle);
+            // The fill and outline deliberately share a symmetric rounded geometry. The old
+            // Width - 1 fill box and fractional outline were offset from one another, which
+            // made selected corners look clipped or uneven on some DPIs.
+            var frameBounds = FormKit.FrameBounds(ClientRectangle);
+            float frameRadius = Math.Max(0F, outerRadius - FormKit.BorderWidth / 2F);
+            using var outlinePath = ThemeManager.RoundRect(frameBounds, frameRadius);
+            using var outline = new Pen(ResolveBorder(fill), FormKit.BorderWidth);
+            g.DrawPath(outline, outlinePath);
+
+            TextLayout.DrawCentered(g, Text, Font,
+                Enabled ? TextColor : ThemeManager.TextMuted, ClientRectangle);
+        }
+        finally
+        {
+            g.SmoothingMode = oldSmoothing;
+            g.PixelOffsetMode = oldPixelOffset;
+        }
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _hovered = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hovered = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (_pressed)
+        {
+            bool overButton = ClientRectangle.Contains(e.Location);
+            if (_hovered != overButton)
+            {
+                _hovered = overButton;
+                Invalidate();
+            }
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (Enabled && e.Button == MouseButtons.Left)
+        {
+            _pressed = true;
+            _hovered = true;
+            Capture = true;
+            Focus();
+            Invalidate();
+        }
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        bool releaseCapture = e.Button == MouseButtons.Left && _pressed;
+        if (releaseCapture)
+        {
+            _pressed = false;
+            _hovered = ClientRectangle.Contains(e.Location);
+        }
+
+        // Let Control finish its normal click processing before releasing capture. Releasing it
+        // first can suppress the Click event on some WinForms hosts.
+        base.OnMouseUp(e);
+        if (releaseCapture) Capture = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        if (!Capture && _pressed)
+        {
+            _pressed = false;
+            Invalidate();
+        }
+        base.OnMouseCaptureChanged(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        _keyboardPressed = false;
+        base.OnLostFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        if (!Enabled)
+        {
+            _hovered = false;
+            _pressed = false;
+            _keyboardPressed = false;
+        }
+        base.OnEnabledChanged(e);
+        Invalidate();
+    }
+
+    protected override bool IsInputKey(Keys keyData)
+    {
+        Keys key = keyData & Keys.KeyCode;
+        return key is Keys.Space or Keys.Enter || base.IsInputKey(keyData);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (Enabled && e.KeyCode is Keys.Space or Keys.Enter)
+        {
+            _keyboardPressed = true;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Invalidate();
+        }
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        bool activate = Enabled && _keyboardPressed && e.KeyCode is Keys.Space or Keys.Enter;
+        _keyboardPressed = false;
+        base.OnKeyUp(e);
+        if (activate)
+        {
+            e.Handled = true;
+            OnClick(EventArgs.Empty);
+        }
+        Invalidate();
     }
 }
 

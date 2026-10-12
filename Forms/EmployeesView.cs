@@ -226,10 +226,17 @@ public class EmployeesView : UserControl
     /// </summary>
     private static RoundedButton MakeBtn(string text, Color? bg = null, Color? hover = null, Color? fg = null)
     {
+        bool isOutlined = !bg.HasValue || bg.Value.A == 0;
         var btn = new RoundedButton
         {
-            Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover,
-            TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = bg == null ? ThemeManager.InputBorder : null,
+            Text = text, BackgroundColor = bg ?? Color.Transparent,
+            HoverColor = hover ?? ThemeManager.ButtonSecondaryHover,
+            PressedColor = isOutlined ? ThemeManager.ButtonSecondaryPressed : null,
+            TextColor = fg ?? ThemeManager.TextSecondary,
+            BorderColor = isOutlined ? ThemeManager.InputBorder : null,
+            HoverBorderColor = isOutlined ? ThemeManager.ButtonSecondaryHoverBorder : null,
+            PressedBorderColor = isOutlined ? ThemeManager.ButtonSecondaryPressedBorder : null,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
         };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
         btn.Size = new Size(Math.Max(FormKit.IconBtnW, sz.Width + FormKit.CellPadX * 3), FormKit.ControlH);
@@ -249,8 +256,11 @@ public class EmployeesView : UserControl
         var btn = new RoundedButton
         {
             Text = text, Font = ThemeManager.IconFont, BackgroundColor = Color.Transparent,
-            HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextSecondary,
-            BorderColor = ThemeManager.InputBorder,
+            HoverColor = ThemeManager.ButtonSecondaryHover, PressedColor = ThemeManager.ButtonSecondaryPressed,
+            TextColor = ThemeManager.TextSecondary, BorderColor = ThemeManager.InputBorder,
+            HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+            PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
         };
         btn.Size = new Size(FormKit.IconBtnW, FormKit.ControlH);
         return btn;

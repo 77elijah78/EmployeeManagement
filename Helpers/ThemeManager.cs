@@ -27,9 +27,11 @@ public static class ThemeManager
     public static readonly Color GridHeader      = Color.FromArgb(233, 235, 239);
 
     // ── Accent ────────────────────────────────────────────────
-    public static readonly Color Accent          = Color.FromArgb(46, 117, 182);
-    public static readonly Color AccentHover     = Color.FromArgb(58, 134, 200);
-    public static readonly Color AccentDeep      = Color.FromArgb(31, 78, 121);
+    public static readonly Color Accent          = Color.FromArgb(46, 117, 182);  // #2E75B6
+    // A darker hover keeps primary actions formal and avoids the bright, playful glow the
+    // previous lighter-blue hover created around selected buttons.
+    public static readonly Color AccentHover     = Color.FromArgb(37, 95, 145);   // #255F91
+    public static readonly Color AccentDeep      = Color.FromArgb(31, 78, 121);   // #1F4E79
 
     // ── Status ────────────────────────────────────────────────
     public static readonly Color Success         = Color.FromArgb(84, 130, 53);
@@ -50,6 +52,17 @@ public static class ThemeManager
     public static readonly Color BorderLight     = Color.FromArgb(222, 228, 235); // #DEE4EB
     public static readonly Color InputBorder     = Color.FromArgb(126, 145, 165); // #7E91A5
     public static readonly Color InputFocusBorder = Color.FromArgb(31, 78, 121);  // #1F4E79
+
+    // ── Button states ──────────────────────────────────────────
+    // Secondary buttons use quiet blue-gray surfaces rather than a generic gray flash. The
+    // result feels deliberate next to the formal input borders and gives every hover/pressed
+    // state a clear edge without a heavy black outline.
+    public static readonly Color ButtonSecondaryHover          = Color.FromArgb(237, 243, 248); // #EDF3F8
+    public static readonly Color ButtonSecondaryPressed        = Color.FromArgb(221, 232, 241); // #DDE8F1
+    public static readonly Color ButtonSecondaryHoverBorder    = Color.FromArgb(93, 120, 147);  // #5D7893
+    public static readonly Color ButtonSecondaryPressedBorder  = Color.FromArgb(31, 78, 121);   // #1F4E79
+    public static readonly Color ButtonDisabled                = Color.FromArgb(241, 244, 247); // #F1F4F7
+    public static readonly Color ButtonSelected                = Color.FromArgb(231, 240, 248); // #E7F0F8
 
     public static readonly Color Transparent     = Color.Transparent;
 

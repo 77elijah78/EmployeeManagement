@@ -107,10 +107,8 @@ public class ImportEmployeesView : UserControl
     }
 
     /// <summary>
-    /// A tab body. Its background is the page colour rather than <c>Color.Transparent</c>: a
-    /// hand-painted button clears itself by filling with <c>Parent.BackColor</c>, and on a
-    /// transparent panel that fills with nothing, leaving the button's old pixels behind every
-    /// time it is repainted — tab switching smeared the toolbar across the form.
+    /// A tab body uses the page surface explicitly. It keeps its contents and the tab transition
+    /// visually stable even while the container is being resized or switched.
     /// </summary>
     private Panel NewPanel() => new() { Size = new Size(ContentW, 10), BackColor = ThemeManager.BackDark };
 
@@ -131,24 +129,32 @@ public class ImportEmployeesView : UserControl
         excelPanel.Height = Math.Max(excelBodyH, ClientSize.Height - bodyTop - FormKit.PagePad);
     }
 
-    private static RoundedButton NewTab(string text) => new()
-    {
-        Text = text, Size = new Size(200, 36), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
-        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextMuted,
-    };
+    private static RoundedButton NewTab(string text) => NewTabButton(text, 200, 36);
 
-    private static RoundedButton NewSegBtn(string text, int w) => new()
+    private static RoundedButton NewSegBtn(string text, int w) => NewTabButton(text, w, FormKit.InputH);
+
+    private static RoundedButton NewTabButton(string text, int width, int height) => new()
     {
-        Text = text, Size = new Size(w, FormKit.InputH), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
-        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextMuted,
+        Text = text, Size = new Size(width, height), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
+        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.ButtonSecondaryHover,
+        PressedColor = ThemeManager.ButtonSecondaryPressed, TextColor = ThemeManager.TextMuted,
+        BorderColor = ThemeManager.InputBorder,
+        HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+        PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+        FocusBorderColor = ThemeManager.InputFocusBorder,
     };
 
     private static void PaintTab(RoundedButton btn, bool active)
     {
+        // Match selected fill and outline so every rounded edge stays crisp at normal and high DPI.
         btn.BackgroundColor = active ? ThemeManager.Accent : Color.Transparent;
-        btn.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.BackCardHover;
+        btn.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.ButtonSecondaryHover;
+        btn.PressedColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressed;
         btn.TextColor = active ? Color.White : ThemeManager.TextMuted;
-        btn.Invalidate();
+        btn.BorderColor = active ? ThemeManager.AccentDeep : ThemeManager.InputBorder;
+        btn.HoverBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryHoverBorder;
+        btn.PressedBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressedBorder;
+        btn.FocusBorderColor = ThemeManager.InputFocusBorder;
     }
 
     // ──────────────────── Tab switch ─────────────────────────────

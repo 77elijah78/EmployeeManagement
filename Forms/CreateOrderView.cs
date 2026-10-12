@@ -136,11 +136,11 @@ public class CreateOrderView : UserControl
         lblError = Status(card, ThemeManager.Danger, FormKit.CardPad + 300, f.Y);
         f.Gap(FormKit.SectionGap);
 
-        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
+        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.ButtonSecondaryHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
         btnClear.Click += (s2, e) => ClearForm();
-        var btnMulti = MakeBtn("Multi Export", ThemeManager.CatPurple, Color.FromArgb(120, 80, 200), Color.White);
+        var btnMulti = MakeBtn("Multi Export", ThemeManager.CatPurple, Color.FromArgb(91, 43, 130), Color.White);
         btnMulti.Click += BtnMultiExport_Click;
-        var btnExport = MakeBtn(S.CreateAndExport, ThemeManager.Success, Color.FromArgb(45, 155, 85), Color.White);
+        var btnExport = MakeBtn(S.CreateAndExport, ThemeManager.Success, Color.FromArgb(62, 120, 46), Color.White);
         btnExport.Click += BtnCreateExport_Click;
         var btnCreate = MakeBtn(S.CreateOrder, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
         btnCreate.Click += BtnCreate_Click;
@@ -220,9 +220,21 @@ public class CreateOrderView : UserControl
 
     private static RoundedButton MakeBtn(string text, Color? bg = null, Color? hover = null, Color? fg = null, Color? border = null)
     {
-        var btn = new RoundedButton { Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover, TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = border ?? (bg == null ? ThemeManager.InputBorder : null), Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0) };
+        bool isOutlined = !bg.HasValue || bg.Value.A == 0;
+        var btn = new RoundedButton
+        {
+            Text = text, BackgroundColor = bg ?? Color.Transparent,
+            HoverColor = hover ?? ThemeManager.ButtonSecondaryHover,
+            PressedColor = isOutlined ? ThemeManager.ButtonSecondaryPressed : null,
+            TextColor = fg ?? ThemeManager.TextSecondary,
+            BorderColor = border ?? (isOutlined ? ThemeManager.InputBorder : null),
+            HoverBorderColor = isOutlined ? ThemeManager.ButtonSecondaryHoverBorder : null,
+            PressedBorderColor = isOutlined ? ThemeManager.ButtonSecondaryPressedBorder : null,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
+            Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0),
+        };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
-        btn.Size = new Size(Math.Max(68, sz.Width + 36), 40);
+        btn.Size = new Size(Math.Max(68, sz.Width + 36), FormKit.ControlH);
         return btn;
     }
 
