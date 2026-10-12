@@ -27,9 +27,17 @@ public class Employee
     public string Position { get; set; } = string.Empty;
     public string BankAccount { get; set; } = string.Empty;
     public string CompanyCode { get; set; } = string.Empty;
-    public DateTime HireDate { get; set; }
+    // Optional by design: an absent source value must remain blank instead of becoming today.
+    public DateTime? HireDate { get; set; }
     public DateTime? ExitDate { get; set; }
+    public string Education { get; set; } = string.Empty;
+    public string AcademicDegree { get; set; } = string.Empty;
+    public string MilitaryServiceStatus { get; set; } = string.Empty;
+    public string MilitaryExemptionType { get; set; } = string.Empty;
+    public DateTime? MilitaryServiceEndDate { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
     public string AvatarColor { get; set; } = "#4A8CDC";
 
     public string FullName => $"{FirstName} {LastName}";

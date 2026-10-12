@@ -10,7 +10,9 @@ public static class S
     // when the value that follows is numeric, Latin, or an exception message.
     private const string RtlColon = "\u200F:";
     public static string WithColon(string label) => string.Concat(label, RtlColon);
-    public static string LabelValue(string label, object? value) => $"{WithColon(label)} {value}";
+    /// <summary>Formats a label/value pair for the Persian UI, including Persian digit glyphs.</summary>
+    public static string LabelValue(string label, object? value)
+        => $"{WithColon(label)} {PersianDigits.ToPersian(value?.ToString())}";
 
     // ═══════════════════════════════════════════════════════════
     //  APP / GENERAL
@@ -56,6 +58,7 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     public const string NavDashboard        = "داشبورد";
     public const string NavEmployees        = "کارکنان";
+    public const string NavDeletedEmployees = "کارکنان حذف‌شده";
     public const string NavDepartments      = "دپارتمان‌ها";
     public const string NavCreateOrder      = "ایجاد حکم";
     public const string NavOrderHistory     = "تاریخچه احکام";
@@ -112,7 +115,17 @@ public static class S
     public const string HireDate            = "تاریخ استخدام";
     public const string ExitDate            = "تاریخ خروج";
     public const string Salary              = "حقوق";
-    public const string SearchNameNC        = "جستجو نام، کد ملی...";
+    public const string Education           = "آموزش";
+    public const string AcademicDegree      = "مدرک تحصیلی";
+    public const string MilitaryService     = "خدمت سربازی";
+    public const string MilitaryStatus      = "وضعیت خدمت";
+    public const string MilitaryExemptionType = "نوع معافیت";
+    public const string MilitaryServiceEndDate = "تاریخ اتمام خدمت";
+    public const string MilitaryCompleted   = "پایان خدمت";
+    public const string MilitaryExempt      = "معاف";
+    public const string MilitaryServing     = "در حال خدمت";
+    public const string MilitaryNotApplicable = "مشمول نیست";
+    public const string SearchNameNC        = "جستجو نام، کد ملی، آموزش...";
     public const string Status              = "وضعیت";
     public const string Father              = "پدر";
     public const string NC                  = "کد ملی";
@@ -128,7 +141,18 @@ public static class S
     public const string SelectDepartment    = "لطفاً دپارتمان را انتخاب کنید";
     public const string BirthInPast         = "تاریخ تولد باید در گذشته باشد";
     public const string ExitAfterHire       = "تاریخ خروج باید بعد از استخدام باشد";
-    public const string ConfirmDelete       = "آیا از حذف مطمئن هستید؟";
+    public const string EnterDate           = "تاریخ معتبر وارد کنید";
+    public const string ConfirmDelete       = "کارمند به بخش حذف‌شده‌ها منتقل می‌شود و تا پاک‌سازی دائمی قابل بازگردانی است. ادامه می‌دهید؟";
+    public const string DeletedEmployees    = "کارکنان حذف‌شده";
+    public const string Restore             = "بازگردانی";
+    public const string RestoreEmployee     = "بازگردانی کارمند";
+    public const string PermanentlyDelete   = "حذف دائمی";
+    public const string ClearDeletedEmployees = "پاک‌سازی حذف‌شده‌ها";
+    public const string DeletedAt           = "تاریخ حذف";
+    public const string ConfirmPermanentDelete = "این کارمند و سوابق وابستهٔ او برای همیشه پاک می‌شود. ادامه می‌دهید؟";
+    public const string ConfirmClearDeleted = "همهٔ کارکنان حذف‌شده و سوابق وابستهٔ آن‌ها برای همیشه پاک می‌شوند. ادامه می‌دهید؟";
+    public const string NoDeletedEmployees  = "کارمند حذف‌شده‌ای وجود ندارد";
+    public const string DeletedEmployeesHint = "این فهرست تا زمان پاک‌سازی دائمی، اطلاعات کارمند و سوابق وابسته را نگه می‌دارد.";
 
     // ═══════════════════════════════════════════════════════════
     //  EMPLOYEE CARD (only these 5 shown)
@@ -143,6 +167,8 @@ public static class S
     public const string SectionIdentity     = "اطلاعات هویتی";
     public const string SectionContact      = "اطلاعات تماس";
     public const string SectionEmployment   = "اطلاعات شغلی";
+    public const string SectionEducation    = "آموزش و تحصیلات";
+    public const string SectionMilitary     = "وضعیت خدمت سربازی";
     public const string SectionAssignment   = "تخصیص";
     public const string SectionOrderDetails = "جزئیات حکم";
 
@@ -209,6 +235,11 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     public const string TimeTracking        = "حضور و غیاب";
     public const string AttendanceRecords   = "سوابق حضور و غیاب";
+    public const string ManualAttendance    = "ثبت دستی";
+    public const string ManualAttendanceTitle = "ثبت دستی حضور و غیاب";
+    public const string ManualAttendanceHint = "کارمند، نوع حضور، تاریخ و تعداد روز را وارد کنید";
+    public const string AttendanceSaved     = "رکورد حضور و غیاب ثبت شد";
+    public const string CurrentMonthAttendance = "جمع حضور ماه جاری";
     public const string ImportExcel         = "ورود از اکسل";
     public const string UseTemplate         = "استفاده از قالب";
     public const string Period              = "دوره";
@@ -218,6 +249,39 @@ public static class S
     public const string Remote              = "دورکاری";
     public const string InCompany           = "حضوری";
     public const string TotalDays           = "مجموع روزها";
+    public const string AttendanceType      = "نوع حضور";
+    public const string AttendanceDate      = "تاریخ";
+    public const string AttendanceNotes     = "توضیحات";
+    public const string AttendanceDetails   = "ریز سوابق";
+    public const string EmployeeDaySummary  = "خلاصه روزهای هر کارمند";
+    public const string ReportScope         = "محدوده گزارش";
+    public const string ReportPeriod        = "بازه گزارش";
+    public const string FilterMethod        = "روش انتخاب بازه";
+    public const string DateRange           = "بازه تاریخی (از / تا)";
+    public const string LastNDays           = "آخرین تعداد روز";
+    public const string CurrentShamsiMonth  = "ماه جاری";
+    public const string CurrentShamsiYear   = "سال جاری";
+    public const string FirstFifteenDays    = "۱۵ روز اول ماه جاری";
+    public const string LastTwoMonths       = "دو ماه اخیر";
+    public const string AttendanceDaysFilter = "فیلتر مجموع روزهای حضور";
+    public const string NoAttendanceDaysFilter = "بدون فیلتر تعداد روز";
+    public const string AtLeastAttendanceDays = "حداقل تعداد روز";
+    public const string ExactlyAttendanceDays = "دقیقاً این تعداد روز";
+    public const string AtMostAttendanceDays = "حداکثر تعداد روز";
+    public const string NumberOfDays        = "تعداد روز";
+    public const string Day                 = "روز";
+    public const string SelectedEmployees   = "کارکنان انتخاب‌شده";
+    public const string SelectEmployees     = "انتخاب کارکنان";
+    public const string EmployeeSelection   = "انتخاب کارکنان برای گزارش";
+    public const string ExportFormat        = "فرمت خروجی";
+    public const string ExportToWord        = "خروجی ورد";
+    public const string ReportCreatedAt     = "تاریخ تهیه گزارش";
+    public const string RecordCount         = "تعداد رکورد";
+    public const string InvalidDateRange    = "تاریخ «از» باید پیش از یا برابر تاریخ «تا» باشد";
+    public const string EnterValidDayCount  = "تعداد روز معتبر وارد کنید";
+    public const string EnterValidAttendanceDays = "تعداد روز حضور را به‌صورت عددی بزرگ‌تر از صفر وارد کنید";
+    public const string SelectEmployeesFirst= "حداقل یک کارمند را انتخاب کنید";
+    public const string NoEmployeesAvailable= "کارمندی برای انتخاب وجود ندارد";
 
     // ═══════════════════════════════════════════════════════════
     //  TEMPLATES & EXPORT
@@ -239,6 +303,20 @@ public static class S
     public const string OpenFolder          = "باز کردن پوشه";
     public const string SelectWordTemplate  = "انتخاب قالب ورد";
     public const string TemplateFolder      = "پوشه قالب‌ها";
+    public const string ConfigureTemplate   = "تنظیم قالب خروجی";
+    public const string ExportWithTemplate  = "خروجی با قالب";
+    public const string TemplateFile        = "فایل قالب";
+    public const string TemplateSheet       = "شیت قالب";
+    public const string TemplatePreview     = "پیش‌نمایش گرافیکی قالب";
+    public const string DataStartRow        = "ردیف شروع داده";
+    public const string MinimumRowsPerSheet = "حداقل ردیف هر شیت";
+    public const string MaximumRowsPerSheet = "حداکثر ردیف هر شیت";
+    public const string TemplateFields      = "فیلدهای قابل استفاده";
+    public const string TemplateLayoutHint  = "در اکسل، در ردیف شروع توکن‌هایی مانند {FullName} بگذارید؛ یا نام فیلدها را در ردیف بالای آن بنویسید. قالب و تعداد ردیف‌ها برای این بخش ذخیره می‌شود.";
+    public const string WordTemplateLayoutHint = "پیش‌نمایش ورد شامل متن و جدول‌های قالب است. در ورد، هر رکورد با حفظ طراحی قالب در صفحه‌ای جدا صادر می‌شود.";
+    public const string SaveAndUseTemplate  = "ذخیره و استفاده از قالب";
+    public const string TemplateFileRequired = "یک فایل قالب اکسل یا ورد انتخاب کنید";
+    public const string InvalidTemplateRows = "حداکثر ردیف باید بزرگ‌تر یا برابر حداقل ردیف باشد";
 
     // ═══════════════════════════════════════════════════════════
     //  IMPORT
@@ -261,17 +339,61 @@ public static class S
     public const string ParseError          = "خطا در خواندن فایل";
     public const string SaveTemplateError   = "ذخیره قالب انجام نشد";
 
-    // ── The sample row the downloaded template is filled with ──
-    // One place for the names a template ships with, so changing them is a one-line edit here
-    // rather than hunting the literals inside the writer.
-    public const string SampleFirstName     = "زهرا";
-    public const string SampleLastName      = "محمدی";
-    public const string SampleFatherName    = "حسن";
-    public const string SampleNationalCode  = "0012345678";
-    public const string SamplePhone         = "09123456789";
-    public const string SamplePosition      = "کارشناس اداری";
-    public const string SampleCompanyCode   = "N1001";
-    public const string SampleBankAccount   = "000000000000000000000000";
+    // ── Employee-import template placeholders ──
+    // Keep every token here rather than in an Excel writer. The text inside braces is derived
+    // from the exact Persian caption that the import preview uses, so one edit here keeps the
+    // downloaded template and the preview in lockstep.
+    public const string ImportTemplatePlaceholderRow          = "{" + RowNum + "}";
+    public const string ImportTemplatePlaceholderFirstName    = "{" + FirstName + "}";
+    public const string ImportTemplatePlaceholderLastName     = "{" + LastName + "}";
+    public const string ImportTemplatePlaceholderFatherName   = "{" + FatherName + "}";
+    public const string ImportTemplatePlaceholderNationalCode = "{" + NationalCode + "}";
+    public const string ImportTemplatePlaceholderPassport     = "{" + Passport + "}";
+    public const string ImportTemplatePlaceholderBirthDate    = "{" + BirthDate + "}";
+    public const string ImportTemplatePlaceholderPhone        = "{" + Phone + "}";
+    public const string ImportTemplatePlaceholderDepartment   = "{" + Department + "}";
+    public const string ImportTemplatePlaceholderPosition     = "{" + Position + "}";
+    public const string ImportTemplatePlaceholderCompanyCode  = "{" + CompanyCode + "}";
+    public const string ImportTemplatePlaceholderBankAccount  = "{" + BankAccount + "}";
+    public const string ImportTemplatePlaceholderHireDate     = "{" + HireDate + "}";
+    public const string ImportTemplatePlaceholderExitDate     = "{" + ExitDate + "}";
+    public const string ImportTemplatePlaceholderEducation    = "{" + Education + "}";
+    public const string ImportTemplatePlaceholderAcademicDegree = "{" + AcademicDegree + "}";
+    public const string ImportTemplatePlaceholderMilitaryStatus = "{" + MilitaryStatus + "}";
+    public const string ImportTemplatePlaceholderMilitaryExemption = "{" + MilitaryExemptionType + "}";
+    public const string ImportTemplatePlaceholderMilitaryEnd  = "{" + MilitaryServiceEndDate + "}";
+    public const string ImportTemplatePlaceholderAddress      = "{" + Address + "}";
+    public const string ImportTemplatePlaceholderStatus       = "{" + Status + "}";
+
+    /// <summary>
+    /// Canonical columns for every employee-import template. Change the Persian labels or the
+    /// placeholder tokens above in this file; both the downloadable template and the placeholder
+    /// reader consume this one definition.
+    /// </summary>
+    public static readonly (string Field, string Label, string Placeholder)[] ImportTemplateColumns =
+    [
+        ("Row", RowNum, ImportTemplatePlaceholderRow),
+        ("FirstName", FirstName, ImportTemplatePlaceholderFirstName),
+        ("LastName", LastName, ImportTemplatePlaceholderLastName),
+        ("FatherName", FatherName, ImportTemplatePlaceholderFatherName),
+        ("NationalCode", NationalCode, ImportTemplatePlaceholderNationalCode),
+        ("PassportNumber", Passport, ImportTemplatePlaceholderPassport),
+        ("BirthDate", BirthDate, ImportTemplatePlaceholderBirthDate),
+        ("Phone", Phone, ImportTemplatePlaceholderPhone),
+        ("Department", Department, ImportTemplatePlaceholderDepartment),
+        ("Position", Position, ImportTemplatePlaceholderPosition),
+        ("CompanyCode", CompanyCode, ImportTemplatePlaceholderCompanyCode),
+        ("BankAccount", BankAccount, ImportTemplatePlaceholderBankAccount),
+        ("HireDate", HireDate, ImportTemplatePlaceholderHireDate),
+        ("ExitDate", ExitDate, ImportTemplatePlaceholderExitDate),
+        ("Education", Education, ImportTemplatePlaceholderEducation),
+        ("AcademicDegree", AcademicDegree, ImportTemplatePlaceholderAcademicDegree),
+        ("MilitaryServiceStatus", MilitaryStatus, ImportTemplatePlaceholderMilitaryStatus),
+        ("MilitaryExemptionType", MilitaryExemptionType, ImportTemplatePlaceholderMilitaryExemption),
+        ("MilitaryServiceEndDate", MilitaryServiceEndDate, ImportTemplatePlaceholderMilitaryEnd),
+        ("Address", Address, ImportTemplatePlaceholderAddress),
+        ("IsActive", Status, ImportTemplatePlaceholderStatus),
+    ];
 
     // ═══════════════════════════════════════════════════════════
     //  SETTINGS

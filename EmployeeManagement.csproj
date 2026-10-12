@@ -26,6 +26,23 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The app font: B Yekan+ (regular + bold) from Assets, copied next to the executable so
+         ThemeManager can load it at startup. The embedded copies are the fallback for a
+         single-file publish, where there is no Assets folder beside the exe. Logical names are
+         explicit because the file names contain characters MSBuild would mangle. -->
+    <None Update="Assets\BYekan+.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <None Update="Assets\BYekan+ Bold.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <EmbeddedResource Include="Assets\BYekan+.ttf" LogicalName="EmployeeManagement.Assets.BYekanRegular.ttf" Condition="Exists('Assets\BYekan+.ttf')" />
+    <EmbeddedResource Include="Assets\BYekan+ Bold.ttf" LogicalName="EmployeeManagement.Assets.BYekanBold.ttf" Condition="Exists('Assets\BYekan+ Bold.ttf')" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.1" />
     <PackageReference Include="Dapper" Version="2.1.44" />
     <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />

@@ -1,4 +1,3 @@
-using System.Drawing.Drawing2D;
 using EmployeeManagement.Helpers;
 using EmployeeManagement.Models;
 using EmployeeManagement.Services;
@@ -6,8 +5,9 @@ using EmployeeManagement.Services;
 namespace EmployeeManagement.Forms;
 
 /// <summary>
-/// Time Tracking — import attendance by department via Excel template.
-/// No manual log form — all data comes from Excel import.
+/// Time Tracking — attendance can be imported from Excel or entered manually for employees who
+/// already exist in the database. The table keeps the dated detail rows while also showing each
+/// employee's remote, in-company, and current-month totals.
 /// </summary>
 public class TimeTrackingView : UserControl
 {
@@ -15,155 +15,258 @@ public class TimeTrackingView : UserControl
     private DataGridView grid = null!;
     private Label lblRemote = null!, lblInCompany = null!, lblTotal = null!;
 
-    public TimeTrackingView() { DoubleBuffered = true; BackColor = ThemeManager.BackDark; AutoScroll = true; BuildUI(); FormKit.WatchRight(this, FormKit.PagePad); }
+    public TimeTrackingView()
+    {
+        DoubleBuffered = true;
+        BackColor = ThemeManager.BackDark;
+        AutoScroll = true;
+        BuildUI();
+        FormKit.WatchRight(this, FormKit.PagePad);
+    }
 
-    /// <summary>Width of the page's content column — capped so it never runs off a narrow
-    /// window, and never wider than the design measure.</summary>
-    private int ContentW => FormKit.ContentWidth(this, FormKit.PagePad, 1040);
+    /// <summary>Data surfaces use the full page width, matching the Employees page.</summary>
+    private int ContentW => FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
 
     private void BuildUI()
     {
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
 
-        // ── Filter bar: caption, control, caption, control, then the actions ──
-        var filterBar = new Panel { Size = new Size(ContentW, FormKit.InputH), BackColor = Color.Transparent };
+        // ── Filters and actions ──
+        // Keep actions on their own line so the attendance toolbar remains usable at the app's
+        // minimum window width instead of letting its last buttons overlap the filters.
+        int filterBarHeight = FormKit.InputH * 2 + FormKit.ItemGap;
+        var filterBar = new Panel { Size = new Size(ContentW, filterBarHeight), BackColor = Color.Transparent };
         FormKit.Right(this, filterBar, FormKit.PagePad, s.Y, ContentW);
-        var bar = new FormKit.Row(filterBar, 0, 0, FormKit.InputH);
-
+        FormKit.FitFullWidth(this, filterBar, FormKit.PagePad, 1040);
+        var filters = new FormKit.Row(filterBar, 0, 0, FormKit.InputH);
 
         cmbDept = UIFactory.ModernCombo(0, 0, 180);
         cmbDept.Items.Add(S.All);
-        try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
+        try { foreach (var department in EmployeeService.GetDepartments()) cmbDept.Items.Add(department.Name); } catch { }
         cmbDept.SelectedIndex = 0;
-        cmbDept.SelectedIndexChanged += (s2, e) => RefreshData();
+        cmbDept.SelectedIndexChanged += (sender, args) => RefreshData();
 
-        cmbPeriod = UIFactory.ModernCombo(0, 0, 160);
-        cmbPeriod.Items.AddRange([S.AllTime, S.ThisWeek, S.ThisMonth, "This Quarter", S.ThisYear]);
+        cmbPeriod = UIFactory.ModernCombo(0, 0, 150);
+        cmbPeriod.Items.AddRange([S.AllTime, S.ThisWeek, S.ThisMonth, "سه‌ماهه جاری", S.ThisYear]);
         cmbPeriod.SelectedIndex = 0;
-        cmbPeriod.SelectedIndexChanged += (s2, e) => RefreshData();
+        cmbPeriod.SelectedIndexChanged += (sender, args) => RefreshData();
 
-        var btnImport = UIFactory.AccentButton(S.ImportExcel, 0, 0, 140, FormKit.InputH);
+        var btnManual = UIFactory.AccentButton(S.ManualAttendance, 0, 0, 110, FormKit.InputH);
+        btnManual.Click += BtnManual_Click;
+        var btnImport = UIFactory.GhostButton(S.ImportExcel, 0, 0, 120, FormKit.InputH);
         btnImport.Click += BtnImport_Click;
-        var btnTemplate = UIFactory.GhostButton(S.UseTemplate, 0, 0, 120, FormKit.InputH);
+        var btnTemplate = UIFactory.GhostButton(S.UseTemplate, 0, 0, 115, FormKit.InputH);
         btnTemplate.Click += BtnUseTemplate_Click;
-        var btnExport = UIFactory.GhostButton(S.Export, 0, 0, 90, FormKit.InputH);
+        var btnExport = UIFactory.GhostButton(S.Export, 0, 0, 85, FormKit.InputH);
         btnExport.Click += BtnExport_Click;
 
-        bar.Inline(S.WithColon(S.Department), cmbDept, 180);
-        bar.Space(FormKit.ItemGap + 8);
-        bar.Inline(S.WithColon(S.Period), cmbPeriod, 160);
-        bar.Space(FormKit.ItemGap + 8);
-        bar.Add(btnImport);
-        bar.Add(btnTemplate);
-        bar.Add(btnExport);
+        filters.Inline(S.WithColon(S.Department), cmbDept, 180);
+        filters.Space(FormKit.ItemGap + 6);
+        filters.Inline(S.WithColon(S.Period), cmbPeriod, 150);
 
-        s.Gap(FormKit.InputH + FormKit.RowGap);
+        var actions = new FormKit.Row(filterBar, 0, FormKit.InputH + FormKit.ItemGap, FormKit.InputH);
+        actions.Add(btnManual);
+        actions.Add(btnImport);
+        actions.Add(btnTemplate);
+        actions.Add(btnExport);
+
+        s.Gap(filterBarHeight + FormKit.RowGap);
 
         // ── Summary ──
         var summaryBar = new Panel { Size = new Size(ContentW, 64), BackColor = Color.Transparent };
-        summaryBar.Paint += (s2, e) =>
+        summaryBar.Paint += (sender, args) =>
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawLine(pen, summaryBar.Width - 232, 8, summaryBar.Width - 232, summaryBar.Height - 8);
-            e.Graphics.DrawLine(pen, summaryBar.Width - 472, 8, summaryBar.Width - 472, summaryBar.Height - 8);
+            using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            args.Graphics.DrawLine(pen, summaryBar.Width - 232, 8, summaryBar.Width - 232, summaryBar.Height - 8);
+            args.Graphics.DrawLine(pen, summaryBar.Width - 472, 8, summaryBar.Width - 472, summaryBar.Height - 8);
         };
         FormKit.Right(this, summaryBar, FormKit.PagePad, s.Y, ContentW);
+        FormKit.FitFullWidth(this, summaryBar, FormKit.PagePad, 1040);
 
         lblRemote = Stat(summaryBar, S.WithColon(S.RemoteDays), ThemeManager.CatPurple, 0);
         lblInCompany = Stat(summaryBar, S.WithColon(S.InCompanyDays), ThemeManager.CatCyan, 240);
         lblTotal = Stat(summaryBar, S.WithColon(S.TotalDays), ThemeManager.Accent, 480);
-
-        // Height from the content: the big value is taller than a plain label, so a fixed 64px
-        // band clipped the numbers' descenders.
         summaryBar.Height = Math.Max(Math.Max(lblRemote.Bottom, lblInCompany.Bottom), lblTotal.Bottom) + FormKit.RowGapSm;
-
-
         s.Below(summaryBar);
 
         // ── Grid ──
-        s.Section(S.AttendanceRecords, ContentW);
-        int y = s.Y;
+        var section = s.Section(S.AttendanceRecords, ContentW);
+        FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
+        int gridTop = s.Y;
 
-        var gridBox = new Panel { Size = new Size(ContentW, 360), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, BackColor = ThemeManager.BackMedium };
-        gridBox.Paint += (s2, e) =>
+        var gridBox = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridBox.Width - 1, gridBox.Height - 1);
+            Size = new Size(ContentW, 360),
+            BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderInset),
         };
-        FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
+        gridBox.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
+        FormKit.Right(this, gridBox, FormKit.PagePad, gridTop, ContentW);
+        FormKit.FitFullWidth(this, gridBox, FormKit.PagePad, 1040);
+        Resize += (sender, args) => FitGridHeight(gridBox, gridTop);
+        FitGridHeight(gridBox, gridTop);
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([
-            new DataGridViewTextBoxColumn { Name = "EmpNo",      HeaderText = "#",                 FillWeight = 6  },
-            new DataGridViewTextBoxColumn { Name = "Employee",   HeaderText = S.Employee,           FillWeight = 18 },
-            new DataGridViewTextBoxColumn { Name = "Department", HeaderText = S.Department,         FillWeight = 14 },
-            new DataGridViewTextBoxColumn { Name = "Type",       HeaderText = S.Status,             FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Date",       HeaderText = S.HireDate,           FillWeight = 12 },
-            new DataGridViewTextBoxColumn { Name = "Days",       HeaderText = S.TotalDays,          FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "Notes",      HeaderText = S.OrderDescription,   FillWeight = 22 },
-            new DataGridViewTextBoxColumn { Name = "Id",         HeaderText = "ID",                 FillWeight = 5  },
+            new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                          FillWeight = 5  },
+            new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                    FillWeight = 15 },
+            new DataGridViewTextBoxColumn { Name = "Department",    HeaderText = S.Department,                  FillWeight = 12 },
+            new DataGridViewTextBoxColumn { Name = "Type",          HeaderText = S.AttendanceType,              FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Date",          HeaderText = S.AttendanceDate,              FillWeight = 10 },
+            new DataGridViewTextBoxColumn { Name = "Days",          HeaderText = S.NumberOfDays,                FillWeight = 8  },
+            new DataGridViewTextBoxColumn { Name = "RemoteDays",    HeaderText = S.RemoteDays,                  FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "InCompanyDays", HeaderText = S.InCompanyDays,               FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "MonthDays",     HeaderText = S.CurrentMonthAttendance,      FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "Id",            HeaderText = "ID", Visible = false },
         ]);
-
-        grid.CellFormatting += (s2, e) =>
-        { if (grid.Columns[e.ColumnIndex].Name == "Type") e.CellStyle!.ForeColor = e.Value?.ToString() == "Remote" ? ThemeManager.CatPurple : ThemeManager.CatCyan; };
+        grid.CellFormatting += Grid_CellFormatting;
         gridBox.Controls.Add(grid);
 
         RefreshData();
     }
 
+    /// <summary>Lets the table use the remaining page height on a large window.</summary>
+    private void FitGridHeight(Panel gridBox, int top)
+    {
+        int available = ClientSize.Height - top - FormKit.PagePad;
+        gridBox.Height = available >= 280 ? available : 360;
+    }
+
     /// <summary>
     /// One statistic: caption above a fixed-width value, in the column that starts
     /// <paramref name="margin"/> px from the right edge. A fixed value box keeps the three
-    /// figures aligned on their left edge as the numbers change length.
+    /// figures aligned as the numbers change length.
     /// </summary>
     private static ModernTextLabel Stat(Control host, string caption, Color color, int margin)
     {
-        var lbl = FormKit.Caption(caption, font: ThemeManager.Small);
-        FormKit.Right(host, lbl, margin, 4);
+        var label = FormKit.Caption(caption, font: ThemeManager.Small);
+        FormKit.Right(host, label, margin, 4);
 
         var value = new ModernTextLabel
         {
-            Text = "0", Font = ThemeManager.HeadingMedium, ForeColor = color, BackColor = Color.Transparent,
+            Text = "0",
+            Font = ThemeManager.HeadingMedium,
+            ForeColor = color,
+            BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
         };
-        FormKit.Right(host, value, margin, lbl.Height + 4 + 4, 100);
+        FormKit.Right(host, value, margin, label.Height + 8, 100);
         return value;
     }
 
-    private (DateTime? from, DateTime? to) GetPeriod() => cmbPeriod.SelectedIndex switch
+    private (DateTime? from, DateTime? to) GetPeriod()
     {
-        0 => (null, null), 1 => (DateTime.Today.AddDays(-(int)DateTime.Today.DayOfWeek), DateTime.Now),
-        2 => (new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1), DateTime.Now),
-        3 => (new DateTime(DateTime.Now.Year, ((DateTime.Now.Month - 1) / 3) * 3 + 1, 1), DateTime.Now),
-        4 => (new DateTime(DateTime.Now.Year, 1, 1), DateTime.Now), _ => (null, null),
-    };
+        switch (cmbPeriod.SelectedIndex)
+        {
+            case 1:
+                return (DateTime.Today.AddDays(-(int)DateTime.Today.DayOfWeek), DateTime.Today);
+            case 2:
+            {
+                var month = ShamsiDate.CurrentMonthToDate();
+                return (month.From, month.To);
+            }
+            case 3:
+            {
+                var quarter = ShamsiDate.CurrentQuarterToDate();
+                return (quarter.From, quarter.To);
+            }
+            case 4:
+            {
+                var year = ShamsiDate.CurrentYearToDate();
+                return (year.From, year.To);
+            }
+            default:
+                return (null, null);
+        }
+    }
 
     private void RefreshData()
     {
         var (from, to) = GetPeriod();
         List<TimeRecord> records;
+        List<TimeRecord> monthRecords;
         try
         {
             records = cmbDept.SelectedIndex <= 0
                 ? TimeRecordService.GetAll(from, to)
                 : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
+
+            var currentMonth = ShamsiDate.CurrentMonthToDate();
+            monthRecords = TimeRecordService.GetAll(currentMonth.From, currentMonth.To);
         }
-        catch { records = []; }
+        catch
+        {
+            records = [];
+            monthRecords = [];
+        }
 
-        var remote = records.Where(r => r.Category == "Remote").Sum(r => r.Days);
-        var inCo = records.Where(r => r.Category == "InCompany").Sum(r => r.Days);
-        lblRemote.Text = remote.ToString("N1"); lblInCompany.Text = inCo.ToString("N1"); lblTotal.Text = (remote + inCo).ToString("N1");
+        double remote = records.Where(record => record.Category == "Remote").Sum(record => record.Days);
+        double inCompany = records.Where(record => record.Category == "InCompany").Sum(record => record.Days);
+        lblRemote.Text = FormatDays(remote);
+        lblInCompany.Text = FormatDays(inCompany);
+        lblTotal.Text = FormatDays(remote + inCompany);
 
-        // Build employee number lookup
-        var empLookup = new Dictionary<int, int>();
-        try { foreach (var emp in EmployeeService.GetAll()) empLookup[emp.Id] = emp.EmployeeNumber; } catch { }
+        var periodTotals = records
+            .GroupBy(record => record.EmployeeId)
+            .ToDictionary(
+                group => group.Key,
+                group => new AttendanceTotals(
+                    group.Where(record => record.Category == "Remote").Sum(record => record.Days),
+                    group.Where(record => record.Category == "InCompany").Sum(record => record.Days)));
+        var monthTotals = monthRecords
+            .GroupBy(record => record.EmployeeId)
+            .ToDictionary(group => group.Key, group => group.Sum(record => record.Days));
+
+        var employeeNumbers = new Dictionary<int, int>();
+        try
+        {
+            foreach (var employee in EmployeeService.GetAll())
+                employeeNumbers[employee.Id] = employee.EmployeeNumber;
+        }
+        catch { }
 
         grid.Rows.Clear();
-        foreach (var r in records.Take(500))
+        foreach (var record in records.Take(500))
         {
-            var empNo = empLookup.TryGetValue(r.EmployeeId, out var n) ? n : 0;
-            grid.Rows.Add(empNo, r.EmployeeName, r.EmployeeDepartment, r.Category, ShamsiDate.ToShamsi(r.RecordDate), r.Days.ToString("N1"), r.Notes, r.Id);
+            int employeeNumber = employeeNumbers.TryGetValue(record.EmployeeId, out int number) ? number : 0;
+            AttendanceTotals totals = periodTotals.TryGetValue(record.EmployeeId, out var foundTotals)
+                ? foundTotals
+                : new AttendanceTotals(0, 0);
+            double currentMonthTotal = monthTotals.TryGetValue(record.EmployeeId, out double foundMonthTotal)
+                ? foundMonthTotal
+                : 0;
+
+            grid.Rows.Add(employeeNumber, record.EmployeeName, record.EmployeeDepartment, record.Category,
+                ShamsiDate.ToShamsi(record.RecordDate), record.Days, totals.RemoteDays, totals.InCompanyDays,
+                currentMonthTotal, record.Id);
         }
+    }
+
+    private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+    {
+        if (grid.Columns[e.ColumnIndex].Name != "Type") return;
+
+        bool remote = string.Equals(e.Value?.ToString(), "Remote", StringComparison.Ordinal);
+        e.CellStyle!.ForeColor = remote ? ThemeManager.CatPurple : ThemeManager.CatCyan;
+        e.Value = remote ? S.Remote : S.InCompany;
+        e.FormattingApplied = true;
+    }
+
+    private void BtnManual_Click(object? sender, EventArgs e)
+    {
+        List<Employee> employees;
+        try { employees = EmployeeService.GetAll(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show(S.LabelValue(S.Error, ex.Message), S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        using var dialog = new AttendanceEntryDialog(employees);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        RefreshData();
+        MessageBox.Show(S.AttendanceSaved, S.Success, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void BtnImport_Click(object? sender, EventArgs e)
@@ -175,9 +278,12 @@ public class TimeTrackingView : UserControl
         {
             var records = ImportTimeRecordsFromExcel(ofd.FileName);
             int imported = 0;
-            foreach (var r in records)
-            { try { TimeRecordService.Create(r); imported++; } catch { } }
-            MessageBox.Show($"Imported {imported} of {records.Count} records.", S.ImportComplete, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            foreach (var record in records)
+            {
+                try { TimeRecordService.Create(record); imported++; }
+                catch { }
+            }
+            MessageBox.Show(PersianDigits.ToPersian($"Imported {imported} of {records.Count} records."), S.ImportComplete, MessageBoxButtons.OK, MessageBoxIcon.Information);
             RefreshData();
         }
         catch (Exception ex) { MessageBox.Show($"Import failed: {ex.Message}", S.Error); }
@@ -185,102 +291,157 @@ public class TimeTrackingView : UserControl
 
     private void BtnUseTemplate_Click(object? sender, EventArgs e)
     {
-        var tpls = AppSettings.GetExcelTemplates();
-        if (tpls.Length == 0) { MessageBox.Show($"No templates in:\n{AppSettings.TemplateFolderPath}", S.NoTemplates); return; }
-
-        using var picker = new TemplatePicker(S.SelectTemplate, tpls);
-        if (picker.ShowDialog() != DialogResult.OK || picker.SelectedTemplate == null) return;
-
         var (from, to) = GetPeriod();
-        var records = cmbDept.SelectedIndex <= 0 ? TimeRecordService.GetAll(from, to) : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
-        if (records.Count == 0) { MessageBox.Show(S.NoRecords, "Info"); return; }
+        List<TimeRecord> records;
+        try
+        {
+            records = cmbDept.SelectedIndex <= 0
+                ? TimeRecordService.GetAll(from, to)
+                : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
 
-        using var sfd = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = $"TimeReport_{DateTime.Now:yyyyMMdd}.xlsx" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
+        if (records.Count == 0)
+        {
+            MessageBox.Show(S.NoRecords, S.TimeReport, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
-        try { TemplateExportService.ExportTimeRecordsFromTemplate(picker.SelectedTemplate, sfd.FileName, records); MessageBox.Show(S.Exported, S.Success); }
-        catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
+        using var designer = new ReportTemplateDialog(
+            ReportTemplateService.AttendanceReportKey,
+            S.TimeReport,
+            ReportTemplateService.AttendanceFields);
+        if (designer.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        string extension = Path.GetExtension(designer.SelectedLayout.TemplatePath).ToLowerInvariant();
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportWithTemplate,
+            Filter = extension == ".docx" ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            FileName = $"گزارش-حضور-غیاب-{DateTime.Now:yyyyMMdd}{extension}",
+        };
+        if (save.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            ReportTemplateService.ExportAttendance(designer.SelectedLayout, save.FileName, records);
+            MessageBox.Show($"{S.Exported} {Path.GetFileName(save.FileName)}", S.Success,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void BtnExport_Click(object? sender, EventArgs e)
     {
-        var (from, to) = GetPeriod();
-        var records = cmbDept.SelectedIndex <= 0 ? TimeRecordService.GetAll(from, to) : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
-        if (records.Count == 0) { MessageBox.Show(S.NoRecords, "Info"); return; }
-
-        using var sfd = new SaveFileDialog { Filter = "Excel (*.xlsx)|*.xlsx", FileName = $"TimeRecords_{DateTime.Now:yyyyMMdd}.xlsx" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-
-        try
-        {
-            ExportService.ExportTimeRecordExcel(sfd.FileName, records, cmbDept.SelectedIndex <= 0 ? S.All : cmbDept.Text);
-            MessageBox.Show(S.Exported, S.Success);
-        }
-        catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
+        using var dialog = new TimeExportDialog();
+        dialog.ShowDialog(FindForm());
     }
 
-    /// <summary>Parse an Excel file with columns: EmployeeNationalCode or EmployeeName, Category (Remote/InCompany), Date, Days, Notes</summary>
+    /// <summary>Parses an Excel file with EmployeeNationalCode or EmployeeName, Category, Date, Days, and Notes columns.</summary>
     private static List<TimeRecord> ImportTimeRecordsFromExcel(string filePath)
     {
         using var wb = new ClosedXML.Excel.XLWorkbook(filePath);
         var ws = wb.Worksheets.First();
         var colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        int lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
-        for (int c = 1; c <= lastCol; c++)
+        int lastColumn = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
+        for (int column = 1; column <= lastColumn; column++)
         {
-            var h = ws.Cell(1, c).GetString().Trim();
-            if (!string.IsNullOrEmpty(h)) colMap[h] = c;
+            string header = ws.Cell(1, column).GetString().Trim();
+            if (!string.IsNullOrEmpty(header)) colMap[header] = column;
         }
 
         var results = new List<TimeRecord>();
         var employees = EmployeeService.GetAll();
         int lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
 
-        for (int r = 2; r <= lastRow; r++)
+        for (int rowNumber = 2; rowNumber <= lastRow; rowNumber++)
         {
-            var row = ws.Row(r);
-            string empName = ""; int empId = 0; string empDept = "";
+            var row = ws.Row(rowNumber);
+            string employeeName = "";
+            int employeeId = 0;
+            string employeeDepartment = "";
 
-            // Match by national code first, then by name
-            if (colMap.TryGetValue("NationalCode", out int ncCol) || colMap.TryGetValue("EmployeeNationalCode", out ncCol))
+            // Match by national code first, then by full name.
+            if (colMap.TryGetValue("NationalCode", out int nationalCodeColumn) ||
+                colMap.TryGetValue("EmployeeNationalCode", out nationalCodeColumn))
             {
-                var nc = row.Cell(ncCol).GetString().Trim();
-                var emp = employees.FirstOrDefault(e => e.NationalCode == nc);
-                if (emp != null) { empId = emp.Id; empName = emp.FullName; empDept = emp.Department; }
+                string nationalCode = row.Cell(nationalCodeColumn).GetString().Trim();
+                var employee = employees.FirstOrDefault(candidate => candidate.NationalCode == nationalCode);
+                if (employee != null)
+                {
+                    employeeId = employee.Id;
+                    employeeName = employee.FullName;
+                    employeeDepartment = employee.Department;
+                }
             }
-            if (empId == 0 && (colMap.TryGetValue("Employee", out int nameCol) || colMap.TryGetValue("EmployeeName", out nameCol)))
+            if (employeeId == 0 && (colMap.TryGetValue("Employee", out int nameColumn) ||
+                                   colMap.TryGetValue("EmployeeName", out nameColumn)))
             {
-                var name = row.Cell(nameCol).GetString().Trim();
-                var emp = employees.FirstOrDefault(e => e.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
-                if (emp != null) { empId = emp.Id; empName = emp.FullName; empDept = emp.Department; }
+                string name = row.Cell(nameColumn).GetString().Trim();
+                var employee = employees.FirstOrDefault(candidate => candidate.FullName.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (employee != null)
+                {
+                    employeeId = employee.Id;
+                    employeeName = employee.FullName;
+                    employeeDepartment = employee.Department;
+                }
             }
 
-            if (empId == 0) continue; // skip unknown employees
+            if (employeeId == 0) continue;
 
             string category = "InCompany";
-            if (colMap.TryGetValue("Category", out int catCol) || colMap.TryGetValue("Type", out catCol))
-                category = row.Cell(catCol).GetString().Trim();
+            if (colMap.TryGetValue("Category", out int categoryColumn) || colMap.TryGetValue("Type", out categoryColumn))
+                category = row.Cell(categoryColumn).GetString().Trim();
             if (category != "Remote" && category != "InCompany") category = "InCompany";
 
             DateTime date = DateTime.Today;
-            if (colMap.TryGetValue("Date", out int dateCol) || colMap.TryGetValue("RecordDate", out dateCol))
+            if (colMap.TryGetValue("Date", out int dateColumn) || colMap.TryGetValue("RecordDate", out dateColumn))
             {
-                var cell = row.Cell(dateCol);
-                if (cell.DataType == ClosedXML.Excel.XLDataType.DateTime) date = cell.GetDateTime();
-                else DateTime.TryParse(cell.GetString(), out date);
+                var cell = row.Cell(dateColumn);
+                if (cell.DataType == ClosedXML.Excel.XLDataType.DateTime)
+                    date = cell.GetDateTime();
+                else
+                {
+                    string text = cell.GetString();
+                    DateTime? shamsi = ShamsiDate.FromShamsi(text);
+                    if (shamsi.HasValue) date = shamsi.Value;
+                    else if (DateTime.TryParse(text, out DateTime parsed)) date = parsed;
+                }
             }
 
             double days = 1;
-            if (colMap.TryGetValue("Days", out int daysCol))
-                double.TryParse(row.Cell(daysCol).GetString(), out days);
+            if (colMap.TryGetValue("Days", out int daysColumn) &&
+                PersianDigits.TryParseDouble(row.Cell(daysColumn).GetString(), out double parsedDays) && parsedDays > 0)
+                days = parsedDays;
 
             string notes = "";
-            if (colMap.TryGetValue("Notes", out int notesCol))
-                notes = row.Cell(notesCol).GetString().Trim();
+            if (colMap.TryGetValue("Notes", out int notesColumn))
+                notes = row.Cell(notesColumn).GetString().Trim();
 
-            results.Add(new TimeRecord { EmployeeId = empId, EmployeeName = empName, EmployeeDepartment = empDept, Category = category, RecordDate = date, Days = days, Notes = notes });
+            results.Add(new TimeRecord
+            {
+                EmployeeId = employeeId,
+                EmployeeName = employeeName,
+                EmployeeDepartment = employeeDepartment,
+                Category = category,
+                RecordDate = date,
+                Days = days,
+                Notes = notes,
+            });
         }
 
         return results;
     }
+
+    private static string FormatDays(double days)
+        => PersianDigits.ToPersian(days.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+
+    private readonly record struct AttendanceTotals(double RemoteDays, double InCompanyDays);
 }

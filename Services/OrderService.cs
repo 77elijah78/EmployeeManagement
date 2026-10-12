@@ -52,7 +52,7 @@ public static class OrderService
             from: new DateTime(now.Year, now.Month, 1), to: now);
         return new DashboardStats
         {
-            TotalEmployees = MockDataStore.Employees.Count(e => e.IsActive),
+            TotalEmployees = MockDataStore.Employees.Count(e => e.IsActive && !e.IsDeleted),
             ActiveOrders = MockDataStore.Orders.Count(o => o.Status is "Pending" or "InProgress"),
             CompletedOrders = MockDataStore.Orders.Count(o => o.Status == "Completed"),
             RemoteDaysThisMonth = remote,
@@ -78,7 +78,7 @@ public static class OrderService
         using var c = DatabaseHelper.GetConnection(); c.Open();
         return new DashboardStats
         {
-            TotalEmployees = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Employees WHERE IsActive=1"),
+            TotalEmployees = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Employees WHERE IsActive=1 AND IsDeleted=0"),
             ActiveOrders = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Orders WHERE Status IN('Pending','InProgress')"),
             CompletedOrders = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Orders WHERE Status='Completed'"),
             RemoteDaysThisMonth = c.ExecuteScalar<double>("SELECT ISNULL(SUM(Hours),0) FROM dbo.TimeLogs WHERE Category='Remote' AND MONTH(LogDate)=MONTH(GETDATE()) AND YEAR(LogDate)=YEAR(GETDATE())"),

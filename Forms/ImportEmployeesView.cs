@@ -12,10 +12,9 @@ namespace EmployeeManagement.Forms;
 /// </summary>
 public class ImportEmployeesView : UserControl
 {
-    // Width of the page's content column and of one column of its four-column form. Both are
-    // measured from the window and capped at the design measure, so the form narrows with the
-    // window instead of being clipped at the left edge.
-    private int ContentW => FormKit.ContentWidth(this, FormKit.PagePad, 1040);
+    // Width of the page's content column and of one column of its four-column form. The preview
+    // uses all available page width while the form columns retain a readable maximum width.
+    private int ContentW => FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
     private int ColW => Math.Max(160, Math.Min(220, (ContentW - FormKit.CardPad * 2 - FormKit.ColGap * 3) / 4));
 
     private readonly MainForm mainForm;
@@ -26,11 +25,12 @@ public class ImportEmployeesView : UserControl
     private Panel singlePanel = null!, excelPanel = null!;
 
     // ── Single form controls ──
-    private TextBox txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
-                    txtPassport = null!, txtPhone = null!, txtAddress = null!,
-                    txtPosition = null!, txtBankAccount = null!, txtCompanyCode = null!;
-    private ComboBox cmbDept = null!;
-    private TextBox dtpHire = null!, dtpBirth = null!;
+    private ModernInput txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
+                    txtPassport = null!, txtPhone = null!, txtAddress = null!, txtPosition = null!,
+                    txtBankAccount = null!, txtCompanyCode = null!, txtEducation = null!,
+                    txtAcademicDegree = null!, txtMilitaryExemption = null!;
+    private ComboBox cmbDept = null!, cmbMilitaryStatus = null!;
+    private ModernInput dtpHire = null!, dtpBirth = null!, dtpMilitaryEnd = null!;
     private CheckBox chkActive = null!;
     private ModernTextLabel lblSingleMsg = null!;
 
@@ -107,10 +107,8 @@ public class ImportEmployeesView : UserControl
     }
 
     /// <summary>
-    /// A tab body. Its background is the page colour rather than <c>Color.Transparent</c>: a
-    /// hand-painted button clears itself by filling with <c>Parent.BackColor</c>, and on a
-    /// transparent panel that fills with nothing, leaving the button's old pixels behind every
-    /// time it is repainted — tab switching smeared the toolbar across the form.
+    /// A tab body uses the page surface explicitly. It keeps its contents and the tab transition
+    /// visually stable even while the container is being resized or switched.
     /// </summary>
     private Panel NewPanel() => new() { Size = new Size(ContentW, 10), BackColor = ThemeManager.BackDark };
 
@@ -127,28 +125,44 @@ public class ImportEmployeesView : UserControl
     private void FitBodies()
     {
         if (singlePanel is null || excelPanel is null) return;
+
+        int width = FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
+        int left = Math.Max(0, ClientSize.Width - FormKit.PagePad - width);
+        singlePanel.Width = width;
+        singlePanel.Left = left;
+        excelPanel.Width = width;
+        excelPanel.Left = left;
+
         singlePanel.Height = singleBodyH;
         excelPanel.Height = Math.Max(excelBodyH, ClientSize.Height - bodyTop - FormKit.PagePad);
     }
 
-    private static RoundedButton NewTab(string text) => new()
-    {
-        Text = text, Size = new Size(200, 36), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
-        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextMuted,
-    };
+    private static RoundedButton NewTab(string text) => NewTabButton(text, 200, 36);
 
-    private static RoundedButton NewSegBtn(string text, int w) => new()
+    private static RoundedButton NewSegBtn(string text, int w) => NewTabButton(text, w, FormKit.InputH);
+
+    private static RoundedButton NewTabButton(string text, int width, int height) => new()
     {
-        Text = text, Size = new Size(w, FormKit.InputH), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
-        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextMuted,
+        Text = text, Size = new Size(width, height), Font = ThemeManager.SmallBold, Radius = FormKit.Radius,
+        BackgroundColor = Color.Transparent, HoverColor = ThemeManager.ButtonSecondaryHover,
+        PressedColor = ThemeManager.ButtonSecondaryPressed, TextColor = ThemeManager.TextMuted,
+        BorderColor = ThemeManager.InputBorder,
+        HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+        PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+        FocusBorderColor = ThemeManager.InputFocusBorder,
     };
 
     private static void PaintTab(RoundedButton btn, bool active)
     {
+        // Match selected fill and outline so every rounded edge stays crisp at normal and high DPI.
         btn.BackgroundColor = active ? ThemeManager.Accent : Color.Transparent;
-        btn.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.BackCardHover;
+        btn.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.ButtonSecondaryHover;
+        btn.PressedColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressed;
         btn.TextColor = active ? Color.White : ThemeManager.TextMuted;
-        btn.Invalidate();
+        btn.BorderColor = active ? ThemeManager.AccentDeep : ThemeManager.InputBorder;
+        btn.HoverBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryHoverBorder;
+        btn.PressedBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressedBorder;
+        btn.FocusBorderColor = ThemeManager.InputFocusBorder;
     }
 
     // ──────────────────── Tab switch ─────────────────────────────
@@ -207,10 +221,21 @@ public class ImportEmployeesView : UserControl
         cmbDept = s.RowField(S.Department, UIFactory.ModernCombo(0, 0, ColW), ColW, cols[0], required: true);
         txtPosition = s.RowField(S.Position, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[1]);
         txtCompanyCode = s.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[2]);
-        dtpHire = s.RowField(S.HireDate, UIFactory.ShamsiDateBox(0, 0, ColW), ColW, cols[3]);
+        dtpHire = s.RowField(S.HireDate, UIFactory.OptionalShamsiDateBox(0, 0, ColW), ColW, cols[3]);
         s.EndFieldRow();
         try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
         if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
+
+        s.Section(S.SectionEducation, s.Width);
+        s.BeginFieldRow();
+        txtEducation = s.RowField(S.Education, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[0]);
+        txtAcademicDegree = s.RowField(S.AcademicDegree, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[1]);
+        cmbMilitaryStatus = s.RowField(S.MilitaryStatus, UIFactory.ModernCombo(0, 0, ColW), ColW, cols[2]);
+        cmbMilitaryStatus.Items.AddRange(["", S.MilitaryCompleted, S.MilitaryExempt, S.MilitaryServing, S.MilitaryNotApplicable]);
+        cmbMilitaryStatus.SelectedIndex = 0;
+        txtMilitaryExemption = s.RowField(S.MilitaryExemptionType, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[3]);
+        s.EndFieldRow();
+        dtpMilitaryEnd = s.Field(S.MilitaryServiceEndDate, UIFactory.OptionalShamsiDateBox(0, 0, ColW), ColW);
 
         int full = ColW * 4 + FormKit.ColGap * 3;
         txtAddress = s.Field(S.Address, UIFactory.ModernTextBox(0, 0, full), full);
@@ -279,7 +304,11 @@ public class ImportEmployeesView : UserControl
             Phone = txtPhone.Text.Trim(), BankAccount = txtBankAccount.Text.Trim(),
             Department = cmbDept.Text, Position = txtPosition.Text.Trim(),
             CompanyCode = txtCompanyCode.Text.Trim(), Address = txtAddress.Text.Trim(),
-            HireDate = UIFactory.GetShamsiDate(dtpHire), IsActive = chkActive.Checked,
+            HireDate = UIFactory.GetOptionalShamsiDate(dtpHire), IsActive = chkActive.Checked,
+            Education = txtEducation.Text.Trim(), AcademicDegree = txtAcademicDegree.Text.Trim(),
+            MilitaryServiceStatus = cmbMilitaryStatus.Text,
+            MilitaryExemptionType = txtMilitaryExemption.Text.Trim(),
+            MilitaryServiceEndDate = UIFactory.GetOptionalShamsiDate(dtpMilitaryEnd),
             AvatarColor = colors[Random.Shared.Next(colors.Length)],
         };
 
@@ -304,8 +333,11 @@ public class ImportEmployeesView : UserControl
         txtFirst.Clear(); txtLast.Clear(); txtFather.Clear(); txtNatCode.Clear();
         txtPassport.Clear(); txtPhone.Clear(); txtBankAccount.Clear();
         txtPosition.Clear(); txtCompanyCode.Clear(); txtAddress.Clear();
+        txtEducation.Clear(); txtAcademicDegree.Clear(); txtMilitaryExemption.Clear();
         if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
-        dtpHire.Text = ShamsiDate.ToShamsi(DateTime.Now); dtpHire.Tag = DateTime.Now;
+        cmbMilitaryStatus.SelectedIndex = 0;
+        dtpHire.Clear(); dtpHire.Tag = null;
+        dtpMilitaryEnd.Clear(); dtpMilitaryEnd.Tag = null;
         dtpBirth.Text = ShamsiDate.ToShamsi(new DateTime(1990, 1, 1)); dtpBirth.Tag = new DateTime(1990, 1, 1);
         chkActive.Checked = true;
     }
@@ -330,16 +362,12 @@ public class ImportEmployeesView : UserControl
         {
             Dock = DockStyle.Fill, BackColor = ThemeManager.BackCard,
             // Inset from the card on both sides, so the table ends on the same two lines as the
-            // section rules above it; one pixel of it is left for the frame drawn below.
+            // section rules above it; a rounded-up two-pixel layout inset is left for the 1.5px frame drawn below.
             Margin = new Padding(FormKit.CardPad, 0, FormKit.CardPad, 0),
-            Padding = new Padding(1),
+            Padding = new Padding(FormKit.BorderInset),
             MinimumSize = new Size(0, ExcelGridMinH),
         };
-        gridHost.Paint += (s, e) =>
-        {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridHost.Width - 1, gridHost.Height - 1);
-        };
+        gridHost.Paint += (s, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridHost.ClientRectangle);
         host.Controls.Add(gridHost);
 
         BuildPreviewGrid();
@@ -380,7 +408,7 @@ public class ImportEmployeesView : UserControl
         previewGrid.CellToolTipTextNeeded += (s, e) =>
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
-            e.ToolTipText = previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "";
+            e.ToolTipText = PersianDigits.ToPersian(previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString());
         };
 
         // The outcome first, nearest the reading edge: the row, whether it will be imported and
@@ -398,6 +426,9 @@ public class ImportEmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "Phone",       HeaderText = S.Phone,        Width = 118 },
             new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount,  Width = 196 },
             new DataGridViewTextBoxColumn { Name = "Position",    HeaderText = S.Position,     Width = 130 },
+            new DataGridViewTextBoxColumn { Name = "Education",   HeaderText = S.Education,    Width = 160 },
+            new DataGridViewTextBoxColumn { Name = "Degree",      HeaderText = S.AcademicDegree, Width = 140 },
+            new DataGridViewTextBoxColumn { Name = "Military",    HeaderText = S.MilitaryStatus, Width = 130 },
             new DataGridViewTextBoxColumn { Name = "HireDate",    HeaderText = S.HireDate,     Width = 112 },
             new DataGridViewTextBoxColumn { Name = "Address",     HeaderText = S.Address,      Width = 240 },
         ]);
@@ -484,8 +515,9 @@ public class ImportEmployeesView : UserControl
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
             RightToLeft = RightToLeft.Yes, CheckOnClick = true,
-            BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, ItemHeight = itemH,
+            BorderStyle = BorderStyle.None, IntegralHeight = false, ItemHeight = itemH,
         };
+        UIFactory.StyleInputList(clbImportCols);
         clbImportCols.ItemCheck += ClbImportCols_ItemCheck;
         FormKit.Right(top, clbImportCols, FormKit.CardPad, s.Y, w);
         clbImportCols.Enabled = false;
@@ -633,6 +665,11 @@ public class ImportEmployeesView : UserControl
             S.BankAccount or "شماره حساب بانکی" or "شماره بانکی" => "BankAccount",
             S.HireDate or "تاریخ استخدام" => "HireDate",
             S.ExitDate or "تاریخ خروج" => "ExitDate",
+            S.Education or "آموزش" => "Education",
+            S.AcademicDegree or "مدرک تحصیلی" => "AcademicDegree",
+            S.MilitaryStatus or "وضعیت خدمت" => "MilitaryServiceStatus",
+            S.MilitaryExemptionType or "نوع معافیت" => "MilitaryExemptionType",
+            S.MilitaryServiceEndDate or "تاریخ اتمام خدمت" => "MilitaryServiceEndDate",
             S.Address or "آدرس" => "Address",
             S.EmpNumber or "شماره پرسنلی" => "EmployeeNumber",
             S.Status or "وضعیت" => "IsActive",
@@ -708,12 +745,36 @@ public class ImportEmployeesView : UserControl
             }
 
             int lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
+
+            // A newly downloaded template intentionally has a second row of display tokens such
+            // as {نام}. It is a guide for the user, not an invalid employee waiting to be shown
+            // in the preview. Once a real value replaces any token the row is parsed normally.
+            if (dataStartRow <= lastRow && IsUntouchedTemplatePlaceholderRow(ws.Row(dataStartRow), detected.Select(d => d.Col)))
+                dataStartRow++;
+
             string[] avatarCols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
 
             for (int r = dataStartRow; r <= lastRow; r++)
             {
                 var row = ws.Row(r);
-                string Get(string key) { if (!colMap.TryGetValue(key, out int c)) return ""; var cell = row.Cell(c); try { return cell.DataType == XLDataType.DateTime ? cell.GetDateTime().ToString("yyyy-MM-dd") : cell.GetString().Trim(); } catch { return cell.GetString().Trim(); } }
+                string Get(string key)
+                {
+                    if (!colMap.TryGetValue(key, out int column)) return "";
+
+                    var cell = row.Cell(column);
+                    string value;
+                    try
+                    {
+                        value = cell.DataType == XLDataType.DateTime
+                            ? cell.GetDateTime().ToString("yyyy-MM-dd")
+                            : cell.GetString().Trim();
+                    }
+                    catch { value = cell.GetString().Trim(); }
+
+                    // A user can replace only the required fields in the instructional row.
+                    // Remaining {Persian labels} are instructions, never employee data.
+                    return IsTemplatePlaceholder(value) ? "" : value;
+                }
 
                 var fn = Get("FirstName"); var ln = Get("LastName");
                 if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln)) continue;
@@ -724,11 +785,16 @@ public class ImportEmployeesView : UserControl
                     NationalCode = Get("NationalCode"), PassportNumber = Get("PassportNumber"),
                     Phone = Get("Phone"), Department = Get("Department"), Position = Get("Position"),
                     BankAccount = Get("BankAccount"), CompanyCode = Get("CompanyCode"), Address = Get("Address"),
+                    Education = Get("Education"), AcademicDegree = Get("AcademicDegree"),
+                    MilitaryServiceStatus = Get("MilitaryServiceStatus"),
+                    MilitaryExemptionType = Get("MilitaryExemptionType"),
                     AvatarColor = avatarCols[Random.Shared.Next(avatarCols.Length)],
                 };
                 emp.BirthDate = ParseDateCell(Get("BirthDate")) ?? new DateTime(1990, 1, 1);
-                emp.HireDate = ParseDateCell(Get("HireDate")) ?? DateTime.Today;
-                var ia = Get("IsActive"); emp.IsActive = string.IsNullOrWhiteSpace(ia) || ia is "1" or "true" or "True" or "yes" or "Yes";
+                // Do not invent today's date when a HireDate column is empty or not provided.
+                emp.HireDate = ParseDateCell(Get("HireDate"));
+                emp.MilitaryServiceEndDate = ParseDateCell(Get("MilitaryServiceEndDate"));
+                emp.IsActive = IsActiveImportValue(Get("IsActive"));
 
                 parsedEmployees.Add(emp);
             }
@@ -775,6 +841,41 @@ public class ImportEmployeesView : UserControl
         return sb.ToString();
     }
 
+    private static bool IsActiveImportValue(string value)
+    {
+        string normalized = NormalizeDigits(value ?? "").Trim();
+        return string.IsNullOrEmpty(normalized) ||
+               normalized.Equals("1", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals(S.Active, StringComparison.Ordinal) ||
+               normalized.Equals(S.Yes, StringComparison.Ordinal);
+    }
+
+    private static bool IsTemplatePlaceholder(string value)
+    {
+        value = value.Trim();
+        return value.Length > 2 && value.StartsWith("{") && value.EndsWith("}");
+    }
+
+    /// <summary>
+    /// Returns true when every non-empty detected cell is still a braced template token. This
+    /// specifically excludes the instructional row in a fresh downloaded file from the preview.
+    /// </summary>
+    private static bool IsUntouchedTemplatePlaceholderRow(IXLRow row, IEnumerable<int> columns)
+    {
+        bool hasValue = false;
+        foreach (int column in columns.Distinct())
+        {
+            string value = row.Cell(column).GetString().Trim();
+            if (value.Length == 0) continue;
+
+            hasValue = true;
+            if (!IsTemplatePlaceholder(value)) return false;
+        }
+        return hasValue;
+    }
+
     /// <summary>
     /// Fills the preview and the counts. Duplicates are a first-class outcome: their own row
     /// tint, their own status word, their own count, and they are never imported.
@@ -806,8 +907,8 @@ public class ImportEmployeesView : UserControl
                 emp.FirstName, emp.LastName, emp.FatherName,
                 ImportValidationService.NormalizeNationalCode(emp.NationalCode),
                 emp.PassportNumber, ShamsiDate.ToShamsi(emp.BirthDate), emp.Phone,
-                emp.BankAccount, emp.Position,
-                ShamsiDate.ToShamsi(emp.HireDate), emp.Address);
+                emp.BankAccount, emp.Position, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
+                ShamsiDate.ToShamsi(emp.HireDate, ""), emp.Address);
         }
         previewGrid.ResumeLayout();
         previewGrid.ClearSelection();
@@ -877,7 +978,7 @@ public class ImportEmployeesView : UserControl
                 importCheckFields.Add(field);
                 string label = ImportFieldLabel(field);
                 string item = raw == label || raw == field ? label : $"{raw}  →  {label}";
-                clbImportCols.Items.Add(item, !skippedImportFields.Contains(field));
+                clbImportCols.Items.Add(PersianDigits.ToPersian(item), !skippedImportFields.Contains(field));
             }
         }
         finally { suppressImportColEvents = false; }
@@ -924,7 +1025,10 @@ public class ImportEmployeesView : UserControl
         "NationalCode" => S.NationalCode, "PassportNumber" or "Passport" => S.Passport,
         "BirthDate" => S.BirthDate, "Phone" => S.Phone, "Department" => S.Department,
         "Position" => S.Position, "CompanyCode" => S.CompanyCode, "BankAccount" => S.BankAccount,
-        "HireDate" => S.HireDate, "ExitDate" => S.ExitDate, "Address" => S.Address,
+        "HireDate" => S.HireDate, "ExitDate" => S.ExitDate, "Education" => S.Education,
+        "AcademicDegree" => S.AcademicDegree, "MilitaryServiceStatus" => S.MilitaryStatus,
+        "MilitaryExemptionType" => S.MilitaryExemptionType,
+        "MilitaryServiceEndDate" => S.MilitaryServiceEndDate, "Address" => S.Address,
         "EmployeeNumber" => S.EmpNumber, "IsActive" => S.Status, "Row" => S.RowNum,
         _ => field,
     };
@@ -977,59 +1081,9 @@ public class ImportEmployeesView : UserControl
     }
 
     /// <summary>
-    /// A blank import template: one header row naming the columns the importer reads, and one
-    /// sample row showing what a filled row looks like.
-    /// <para>
-    /// The headers are the app's own field labels from <see cref="S"/> — the same list the
-    /// preview grid, the column picker and the single-entry form are captioned with — rather than
-    /// a second, English copy of them written out here. A template whose headers are not the words
-    /// the importer recognises is how a whole column gets silently dropped, and the labels are the
-    /// one thing on the sheet the user must not have to translate by hand.
-    /// <see cref="NormalizeHeader"/> maps these labels back to their fields, and accepts the
-    /// English names too, so a file built either way still imports.
-    /// </para>
+    /// Writes the common employee-import template used by both download buttons. Its labels and
+    /// Persian braced tokens live in <see cref="S.ImportTemplateColumns"/>, not in this view.
     /// </summary>
-    private static void WriteImportTemplate(string path)
-    {
-        string[] headers = [S.FirstName, S.LastName, S.FatherName, S.NationalCode, S.Phone,
-                           S.Department, S.Position, S.CompanyCode, S.BankAccount, S.HireDate];
-
-        // A sample department is only a sample if it exists: take the first real one, so the row
-        // can be imported as-is and the employee shows up under a filter rather than under none.
-        string dept = "";
-        try { dept = EmployeeService.GetDepartments().FirstOrDefault()?.Name ?? ""; } catch { }
-
-        string[] sample =
-        [
-            S.SampleFirstName, S.SampleLastName, S.SampleFatherName,
-            S.SampleNationalCode, S.SamplePhone, dept, S.SamplePosition,
-            S.SampleCompanyCode, S.SampleBankAccount, DateTime.Today.ToString("yyyy-MM-dd"),
-        ];
-
-        using var workbook = new XLWorkbook();
-        var ws = workbook.Worksheets.Add(S.ImportSheetName);
-        ws.RightToLeft = true;   // the sheet reads right to left, like every screen in the app
-
-        for (int i = 0; i < headers.Length; i++)
-        {
-            var cell = ws.Cell(1, i + 1);
-            cell.Value = headers[i];
-            cell.Style.Font.Bold = true;
-            cell.Style.Font.FontColor = XLColor.White;
-            cell.Style.Font.FontSize = 11;
-            cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
-            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-        }
-
-        for (int i = 0; i < sample.Length && i < headers.Length; i++)
-        {
-            ws.Cell(2, i + 1).Value = sample[i];
-            ws.Cell(2, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-        }
-
-        ws.Row(1).Height = 30;
-        ws.Columns().AdjustToContents();
-        foreach (var col in ws.Columns()) if (col.Width < 15) col.Width = 15;
-        workbook.SaveAs(path);
-    }
+    private static void WriteImportTemplate(string path) =>
+        TemplateExportService.GenerateExcelImportTemplate(path, S.ImportSheetName);
 }

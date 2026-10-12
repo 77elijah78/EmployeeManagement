@@ -52,7 +52,11 @@ Open **SSMS** on the server and run the scripts **in order**:
 04_SeedAdmin.sql           → Creates the admin user
 05_SeedDepartments.sql     → Seeds default departments
 06_CreateAppLogin.sql      → Creates a SQL login for the app (CHANGE THE PASSWORD!)
+07_EmployeeEnhancements.sql → Upgrades existing employee data: optional hire date, education, military fields and recycle bin
 ```
+
+> If the database was created before the employee enhancements, run `07_EmployeeEnhancements.sql` once before launching the updated app. New installations already receive these columns from `02_CreateTables.sql`, and the migration remains safe to run.
+
 
 ## Step 5: Configure the App
 

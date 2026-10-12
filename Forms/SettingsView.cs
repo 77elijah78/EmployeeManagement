@@ -10,8 +10,8 @@ namespace EmployeeManagement.Forms;
 /// </summary>
 public class SettingsView : UserControl
 {
-    private TextBox txtTemplatePath = null!;
-    private TextBox txtConnString = null!;
+    private ModernInput txtTemplatePath = null!;
+    private ModernInput txtConnString = null!;
     private Label lblStatus = null!;
     private ListBox lstWordTemplates = null!, lstExcelTemplates = null!;
     private int cardW;
@@ -40,7 +40,7 @@ public class SettingsView : UserControl
 
     private void EnsureBuilt()
     {
-        int w = FormKit.ContentWidth(this);
+        int w = FormKit.FullContentWidth(this);
         if (w == builtFor) return;
         builtFor = w;
         Controls.Clear();
@@ -49,10 +49,9 @@ public class SettingsView : UserControl
 
     private void BuildUI()
     {
-        // Cards take the width the window actually offers, capped so text does not run the
-        // full width of a large display. A hard-coded width looked right on one monitor and
-        // was cut off on a smaller one, because WinForms does not reflow a control that has
-        // been placed past the client area.
+        // Cards take the full width the window actually offers. A hard-coded width looked
+        // right on one monitor and was cut off on a smaller one, because WinForms does not
+        // reflow a control that has been placed past the client area.
         cardW = builtFor;
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         int cw = cardW - FormKit.CardPad * 2;
@@ -79,7 +78,7 @@ public class SettingsView : UserControl
 
         t.Title(S.TemplateManagement);
 
-        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700), 700, FormKit.CardPad);
+        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700, rtl: false, usePersianDigits: false), 700, FormKit.CardPad);
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 100, FormKit.ControlH);
         btnBrowse.Click += BtnBrowseFolder_Click;
@@ -147,7 +146,7 @@ public class SettingsView : UserControl
         d.Line(AppSettings.UseMockData ? "Currently using DEMO MODE (in-memory data)" : "Connected to SQL Server",
             ThemeManager.Body, AppSettings.UseMockData ? ThemeManager.Warning : ThemeManager.Success);
 
-        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780), 780, FormKit.CardPad);
+        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780, rtl: false, usePersianDigits: false), 780, FormKit.CardPad);
         txtConnString.Text = DatabaseHelper.ConnectionString;
         txtConnString.Enabled = !AppSettings.UseMockData;
 
@@ -227,7 +226,8 @@ public class SettingsView : UserControl
             var path = Path.Combine(AppSettings.TemplateFolderPath, "EmployeeTemplate.xlsx");
             string[] headers = ["EmployeeNumber", "FirstName", "LastName", "FatherName",
                 "NationalCode", "Department", "Position", "Phone", "Email",
-                "BankAccount", "CompanyCode", "HireDate", "Status"];
+                "BankAccount", "CompanyCode", "HireDate", "Education", "AcademicDegree",
+                "MilitaryServiceStatus", "MilitaryExemptionType", "MilitaryServiceEndDate", "Status"];
             TemplateExportService.GenerateExcelTemplate(path, headers);
             RefreshTemplateLists();
             lblStatus.ForeColor = ThemeManager.Success;

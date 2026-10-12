@@ -61,7 +61,7 @@ public static class ImportValidationService
         var systemNCs = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            foreach (var e in EmployeeService.GetAll())
+            foreach (var e in EmployeeService.GetAll().Concat(EmployeeService.GetDeleted()))
             {
                 var nc = NormalizeNationalCode(e.NationalCode);
                 if (nc.Length > 0) systemNCs.Add(nc);
@@ -132,7 +132,7 @@ public static class ImportValidationService
             if (emp.BirthDate > DateTime.Today)
                 row.Errors.Add(S.LabelValue(S.BirthDate, S.BirthInPast));
 
-            if (emp.ExitDate.HasValue && emp.ExitDate.Value < emp.HireDate)
+            if (emp.ExitDate.HasValue && emp.HireDate.HasValue && emp.ExitDate.Value < emp.HireDate.Value)
                 row.Errors.Add(S.LabelValue(S.ExitDate, S.ExitAfterHire));
 
             results.Add(row);

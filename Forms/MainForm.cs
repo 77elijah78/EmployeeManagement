@@ -13,14 +13,14 @@ public class MainForm : Form
     private RoundedButton btnFullscreen = null!, chipExitFullscreen = null!;
     private readonly List<NavButton> navButtons = [];
     private DashboardView? v0; private EmployeesView? v1; private DepartmentsView? v2;
-    private OrdersHistoryView? v4; private TimeTrackingView? v5; private ImportEmployeesView? v6; private SettingsView? v7; private BackupView? v8; private ExcelMergeView? v9;
+    private OrdersHistoryView? v4; private TimeTrackingView? v5; private ImportEmployeesView? v6; private SettingsView? v7; private BackupView? v8; private ExcelMergeView? v9; private DeletedEmployeesView? v10;
 
     /// <summary>
     /// Views whose whole point is a table, so the table can take the whole screen: employees,
     /// departments, order history, attendance and the Excel merge grid. Dashboard and the
     /// forms stay chrome-visible because they are laid out as fixed cards.
     /// </summary>
-    private static readonly HashSet<int> FullscreenViews = [1, 2, 4, 5, 6, 7];
+    private static readonly HashSet<int> FullscreenViews = [1, 2, 4, 5, 6, 7, 10];
 
     private bool isFullscreen;
     private Rectangle restoreBounds;
@@ -53,7 +53,11 @@ public class MainForm : Form
         Controls.Add(contentArea);
 
         sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackMedium };
-        sideBar.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, 0, 0, sideBar.Height); };
+        sideBar.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            e.Graphics.DrawLine(p, FormKit.BorderWidth / 2, 0, FormKit.BorderWidth / 2, sideBar.Height);
+        };
         Controls.Add(sideBar);
 
         var logo = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 70, BackColor = Color.Transparent };
@@ -69,11 +73,13 @@ public class MainForm : Form
             // the sidebar and the Windows title bar together; no second NX badge can go stale.
             if (Icon is { } brandIcon)
                 g.DrawIcon(brandIcon, badge);
-            using var nf = new Font("Segoe UI", 12, FontStyle.Bold);
-            var nameSize = TextRenderer.MeasureText(AppSettings.CompanyName, nf, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, AppSettings.CompanyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
-            var titleSize = TextRenderer.MeasureText(AppSettings.CompanyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, AppSettings.CompanyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            using var nf = ThemeManager.CreateFont(12, FontStyle.Bold);
+            string companyName = PersianDigits.ToPersian(AppSettings.CompanyName);
+            string companyTagline = PersianDigits.ToPersian(AppSettings.CompanyTagline);
+            var nameSize = TextRenderer.MeasureText(companyName, nf, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
+            var titleSize = TextRenderer.MeasureText(companyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
+            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
         };
         sideBar.Controls.Add(logo);
 
@@ -81,6 +87,7 @@ public class MainForm : Form
             (S.NavDashboard, S.NavDashboard), (S.NavEmployees, S.NavEmployees), (S.NavDepartments, S.NavDepartments),
             (S.NavCreateOrder, S.NavCreateOrder), (S.NavOrderHistory, S.NavOrderHistory), (S.NavTimeTracking, S.NavTimeTracking),
             (S.NavImport, S.NavImport), (S.NavExcelMerge, S.NavExcelMerge), (S.NavBackup, S.NavBackup), (S.NavSettings, S.NavSettings),
+            (S.NavDeletedEmployees, S.NavDeletedEmployees),
         };
         var navPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = navItems.Length * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackMedium };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
@@ -98,15 +105,26 @@ public class MainForm : Form
         }
 
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
-        bottom.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 16, 0, bottom.Width - 16, 0);
-            var sfB = new StringFormat { Alignment = StringAlignment.Far };
-            e.Graphics.DrawString($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}", ThemeManager.Tiny, new SolidBrush(ThemeManager.TextMuted), bottom.Width - 16, 56, sfB); };
+        bottom.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            e.Graphics.DrawLine(p, 16, FormKit.BorderWidth / 2, bottom.Width - 16, FormKit.BorderWidth / 2);
+            using var sfB = new StringFormat { Alignment = StringAlignment.Far };
+            using var brush = new SolidBrush(ThemeManager.TextMuted);
+            e.Graphics.DrawString(PersianDigits.ToPersian($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}"),
+                ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
+        };
         var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
         logout.Click += (s, e) => { AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
         headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };
-        headerBar.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, headerBar.Height - 1, headerBar.Width, headerBar.Height - 1); };
+        headerBar.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            float y = Math.Max(0F, headerBar.Height - FormKit.BorderWidth / 2F);
+            e.Graphics.DrawLine(p, 0, y, headerBar.Width, y);
+        };
         Controls.Add(headerBar);
 
         lblPageTitle = new ModernTextLabel { Text = S.NavDashboard, Location = new Point(20, 0), Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent };
@@ -235,36 +253,252 @@ public class MainForm : Form
             0 => v0 ??= new DashboardView(), 1 => v1 ??= new EmployeesView(this), 2 => v2 ??= new DepartmentsView(),
             3 => new CreateOrderView(empId), 4 => v4 ??= new OrdersHistoryView(), 5 => v5 ??= new TimeTrackingView(),
             6 => v6 ??= new ImportEmployeesView(this), 7 => v9 ??= new ExcelMergeView(), 8 => v8 ??= new BackupView(), 9 => v7 ??= new SettingsView(),
+            10 => v10 ??= new DeletedEmployeesView(this),
             _ => v0 ??= new DashboardView(),
         };
         view.Dock = DockStyle.Fill; contentArea.Controls.Add(view);
     }
 
     public void NavigateToCreateOrder(int empId) => NavigateTo(3, empId);
-    public void RefreshEmployees() { v1 = null; v0 = null; }
+    public void RefreshEmployees() { v1 = null; v0 = null; v10 = null; }
 }
 
 public class NavButton : Control
 {
-    public int Index { get; } public string PageTitle { get; }
-    private bool _isActive, _isHovered; private readonly Color _bg;
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)] public bool IsActive { get => _isActive; set { _isActive = value; Invalidate(); } }
-    public NavButton(string text, int idx, string title, Color bg)
-    { Text = text; Index = idx; PageTitle = title; _bg = bg; BackColor = bg; DoubleBuffered = true; Cursor = Cursors.Hand;
-      SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); }
-    protected override void OnMouseEnter(EventArgs e) { _isHovered = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _isHovered = false; Invalidate(); base.OnMouseLeave(e); }
+    public int Index { get; }
+    public string PageTitle { get; }
+
+    private readonly Color _background;
+    private bool _isActive;
+    private bool _isHovered;
+    private bool _isPressed;
+    private bool _keyboardPressed;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (_isActive == value) return;
+            _isActive = value;
+            Invalidate();
+        }
+    }
+
+    public NavButton(string text, int idx, string title, Color background)
+    {
+        Text = text;
+        Index = idx;
+        PageTitle = title;
+        _background = background;
+        BackColor = background;
+        DoubleBuffered = true;
+        Cursor = Cursors.Hand;
+        AccessibleRole = AccessibleRole.PushButton;
+        TabStop = true;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+    }
+
+    private bool PressedVisual => _keyboardPressed || (_isPressed && _isHovered);
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        // The complete surface is painted below so selected rounded corners cannot retain the
+        // previous navigation item's pixels.
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
-        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var cb = new SolidBrush(_bg)) g.FillRectangle(cb, 0, 0, Width, Height);
-        int r = Height / 2; var pill = new Rectangle(0, 0, Width - 1, Height - 1); using var pp = ThemeManager.RoundRect(pill, r);
-        if (_isActive) { using var fb = new SolidBrush(ThemeManager.Accent); g.FillPath(fb, pp); }
-        else if (_isHovered) { using var hb = new SolidBrush(Color.FromArgb(20, 0, 0, 0)); g.FillPath(hb, pp); }
-        var tc = _isActive ? Color.White : (_isHovered ? ThemeManager.TextPrimary : ThemeManager.TextSecondary);
-        Color outline = _isActive ? ThemeManager.AccentDeep : (_isHovered ? ThemeManager.InputBorder : ThemeManager.BorderLight);
-        using (var border = new Pen(outline, 1)) g.DrawPath(border, pp);
-        TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body, tc,
-            new Rectangle(0, 0, Width - 20, Height), TextFormatFlags.Right);
+        var g = e.Graphics;
+        var oldSmoothing = g.SmoothingMode;
+        var oldPixelOffset = g.PixelOffsetMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        try
+        {
+            using (var background = new SolidBrush(_background))
+                g.FillRectangle(background, ClientRectangle);
+
+            float width = Math.Max(1F, ClientSize.Width);
+            float height = Math.Max(1F, ClientSize.Height);
+            float radius = Math.Min(FormKit.Radius + 2F, Math.Min(width, height) / 2F);
+            bool pressed = PressedVisual;
+            Color fill = _isActive
+                ? pressed ? ThemeManager.ButtonSecondaryPressed : ThemeManager.ButtonSelected
+                : pressed ? ThemeManager.ButtonSecondaryPressed
+                : _isHovered ? ThemeManager.ButtonSecondaryHover
+                : Color.Transparent;
+
+            if (fill.A != 0)
+            {
+                using var fillPath = ThemeManager.RoundRect(new RectangleF(0, 0, width, height), radius);
+                using var brush = new SolidBrush(fill);
+                g.FillPath(brush, fillPath);
+            }
+
+            Color? border = !Enabled
+                ? ThemeManager.Border
+                : _isActive || Focused ? ThemeManager.InputFocusBorder
+                : pressed ? ThemeManager.ButtonSecondaryPressedBorder
+                : _isHovered ? ThemeManager.ButtonSecondaryHoverBorder
+                : null;
+            if (border is { } outlineColor)
+            {
+                using var outlinePath = ThemeManager.RoundRect(FormKit.FrameBounds(ClientRectangle),
+                    Math.Max(0F, radius - FormKit.BorderWidth / 2F));
+                using var pen = new Pen(outlineColor, FormKit.BorderWidth);
+                g.DrawPath(pen, outlinePath);
+            }
+
+            // A compact right-hand rule identifies the selected destination without relying on
+            // a heavy, full-blue pill. It also keeps the active edge visually deliberate in RTL.
+            if (_isActive)
+            {
+                float x = Math.Max(FormKit.BorderInset + 1F, width - FormKit.BorderInset - 2F);
+                float insetY = Math.Min(radius + 2F, Math.Max(4F, height / 3F));
+                using var activeRule = new Pen(ThemeManager.Accent, 3F)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                };
+                g.DrawLine(activeRule, x, insetY, x, Math.Max(insetY, height - insetY));
+            }
+
+            Color textColor = !Enabled ? ThemeManager.TextMuted
+                : _isActive ? ThemeManager.AccentDeep
+                : _isHovered ? ThemeManager.TextPrimary
+                : ThemeManager.TextSecondary;
+            TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body,
+                textColor, new Rectangle(0, 0, Math.Max(1, Width - 20), Height), TextFormatFlags.Right);
+        }
+        finally
+        {
+            g.SmoothingMode = oldSmoothing;
+            g.PixelOffsetMode = oldPixelOffset;
+        }
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        _isHovered = true;
+        Invalidate();
+        base.OnMouseEnter(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _isHovered = false;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (_isPressed)
+        {
+            bool overButton = ClientRectangle.Contains(e.Location);
+            if (_isHovered != overButton)
+            {
+                _isHovered = overButton;
+                Invalidate();
+            }
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (Enabled && e.Button == MouseButtons.Left)
+        {
+            _isPressed = true;
+            _isHovered = true;
+            Capture = true;
+            Focus();
+            Invalidate();
+        }
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        bool releaseCapture = e.Button == MouseButtons.Left && _isPressed;
+        if (releaseCapture)
+        {
+            _isPressed = false;
+            _isHovered = ClientRectangle.Contains(e.Location);
+        }
+
+        // Preserve Control's normal Click dispatch before capture is released.
+        base.OnMouseUp(e);
+        if (releaseCapture) Capture = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        if (!Capture && _isPressed)
+        {
+            _isPressed = false;
+            Invalidate();
+        }
+        base.OnMouseCaptureChanged(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        _keyboardPressed = false;
+        base.OnLostFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        if (!Enabled)
+        {
+            _isHovered = false;
+            _isPressed = false;
+            _keyboardPressed = false;
+        }
+        base.OnEnabledChanged(e);
+        Invalidate();
+    }
+
+    protected override bool IsInputKey(Keys keyData)
+    {
+        Keys key = keyData & Keys.KeyCode;
+        return key is Keys.Space or Keys.Enter || base.IsInputKey(keyData);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (Enabled && e.KeyCode is Keys.Space or Keys.Enter)
+        {
+            _keyboardPressed = true;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Invalidate();
+        }
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        bool activate = Enabled && _keyboardPressed && e.KeyCode is Keys.Space or Keys.Enter;
+        _keyboardPressed = false;
+        base.OnKeyUp(e);
+        if (activate)
+        {
+            e.Handled = true;
+            OnClick(EventArgs.Empty);
+        }
+        Invalidate();
     }
 }

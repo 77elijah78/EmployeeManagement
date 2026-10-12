@@ -27,6 +27,22 @@ public static class FormKit
     /// <summary>Height of every single-line input and selector.</summary>
     public const int InputH = 36;
 
+    /// <summary>
+    /// Thickness of every app-drawn outline. A 1.5px stroke is the visual weight used by the
+    /// outlined fields: present enough to define the edge without making the box feel heavy.
+    /// </summary>
+    public const float BorderWidth = 1.5F;
+
+    /// <summary>
+    /// Whole-pixel space reserved inside an outlined control for the 1.5px stroke. Layout APIs
+    /// such as <see cref="Padding"/> accept integers, so this is deliberately the rounded-up
+    /// counterpart of <see cref="BorderWidth"/> rather than a second visual border thickness.
+    /// </summary>
+    public const int BorderInset = 2;
+
+    /// <summary>Horizontal inset used only inside text inputs and selectors.</summary>
+    public const int InputPadX = 10;
+
     /// <summary>Gap between a caption and the input under it.</summary>
     public const int LabelGap = 6;
 
@@ -69,7 +85,7 @@ public static class FormKit
     /// form beside it share one rhythm.</summary>
     public const int RowH = 36;
 
-    /// <summary>Shared left/right inset for text in inputs, grids, and list rows.</summary>
+    /// <summary>Shared left/right inset for grid cells and data-list rows.</summary>
     public const int CellPadX = 16;
 
     /// <summary>Top/bottom inset of a grid cell's text.</summary>
@@ -82,8 +98,14 @@ public static class FormKit
     public const int ListH = 120;
 
     // ── Shape ────────────────────────────────────────────────────────────────
-    /// <summary>Corner radius of buttons and inputs.</summary>
+    /// <summary>Corner radius of buttons.</summary>
     public const int Radius = 6;
+
+    /// <summary>
+    /// Smaller radius used by outlined text fields. It matches the restrained, Material-like
+    /// corners in the reference while keeping the input recognisably separate from buttons.
+    /// </summary>
+    public const int InputRadius = 4;
 
     /// <summary>Corner radius of cards. A step larger than a control, so a card reads as the
     /// surface a control sits on rather than as another control.</summary>
@@ -91,6 +113,52 @@ public static class FormKit
 
     /// <summary>Width of a square icon-only button.</summary>
     public const int IconBtnW = 44;
+
+    /// <summary>
+    /// Bounds that keep a <see cref="BorderWidth"/>-pixel pen entirely inside a control. GDI
+    /// centres a pen on its geometry, so a 1.5px pen belongs on a half-width inset rather than
+    /// on an integer edge where it would be clipped or look heavier on one side.
+    /// </summary>
+    public static RectangleF FrameBounds(Rectangle bounds)
+    {
+        float inset = BorderWidth / 2F;
+        return new RectangleF(
+            bounds.X + inset,
+            bounds.Y + inset,
+            Math.Max(0.1F, bounds.Width - BorderWidth),
+            Math.Max(0.1F, bounds.Height - BorderWidth));
+    }
+
+    /// <summary>Draws the standard 1.5px frame entirely inside <paramref name="bounds"/>.</summary>
+    public static void DrawFrame(Graphics graphics, Color color, Rectangle bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        using var pen = new Pen(color, BorderWidth);
+        graphics.DrawRectangle(pen, FrameBounds(bounds));
+    }
+
+    /// <summary>
+    /// Draws the small-radius outline shared by fields the user can type into. Kept separate
+    /// from <see cref="DrawFrame"/> so cards, dividers and other structural surfaces do not
+    /// accidentally inherit an input's rounded shape.
+    /// </summary>
+    public static void DrawInputFrame(Graphics graphics, Color color, Rectangle bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        var oldSmoothing = graphics.SmoothingMode;
+        graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        try
+        {
+            using var path = ThemeManager.RoundRect(FrameBounds(bounds), InputRadius);
+            using var pen = new Pen(color, BorderWidth);
+            graphics.DrawPath(pen, path);
+        }
+        finally
+        {
+            graphics.SmoothingMode = oldSmoothing;
+        }
+    }
 
     // ── Derived heights ──────────────────────────────────────────────────────
     /// <summary>Height of one caption line.</summary>
@@ -213,23 +281,78 @@ public static class FormKit
         return lbl;
     }
 
+    /// <summary>Small inline breathing room either side of an outlined field caption.</summary>
+    private const int FloatingCaptionPadX = 4;
+
+    /// <summary>Whether a control owns an outlined field frame that can carry a floating caption.</summary>
+    internal static bool IsOutlinedField(Control control)
+        => control is ModernInput or ModernComboBox;
+
     /// <summary>
-    /// A caption that spans an input's width and sits the standard gap above it, so the caption's
-    /// text ends flush with the input's right edge.
-    /// <para>
-    /// A caption that hugs its own text starts drawing at whatever X it was placed at, so in a
-    /// right-to-left block a caption placed over its input ends up at the input's left edge
-    /// rather than its right, and reads as a label for whatever sits on that side instead.
-    /// Giving it the input's width and letting it right-align inside that box is what makes the
-    /// pair read as one unit.
-    /// </para>
+    /// Gives a regular caption the lightweight outlined-field treatment. It stays transparent
+    /// rather than painting a white rectangle over the surrounding form, and moves just above
+    /// the outline so the caption remains clean and readable without a background patch.
+    /// </summary>
+    internal static void MakeFloatingCaption(ModernTextLabel label, Control input)
+    {
+        if (!IsOutlinedField(input)) return;
+
+        Color normalColor = label.ForeColor;
+        void Refresh()
+        {
+            label.BackColor = Color.Transparent;
+            bool focused = input is ModernInput modern ? modern.IsEditorFocused : input.Focused;
+            label.ForeColor = input.Enabled && focused ? ThemeManager.InputFocusBorder : normalColor;
+        }
+
+        label.Padding = new Padding(FloatingCaptionPadX, 0, FloatingCaptionPadX, 0);
+        label.Cursor = Cursors.IBeam;
+        label.Click += (s, e) => input.Focus();
+        input.GotFocus += (s, e) => Refresh();
+        input.LostFocus += (s, e) => Refresh();
+        input.EnabledChanged += (s, e) => Refresh();
+
+        // The right-anchoring helpers move a field when its host resizes. Keep the caption tied
+        // to the field's own content inset rather than leaving it at the host's outer edge.
+        input.LocationChanged += (s, e) => PositionFloatingCaption(label, input);
+        input.SizeChanged += (s, e) => PositionFloatingCaption(label, input);
+        input.RightToLeftChanged += (s, e) => PositionFloatingCaption(label, input);
+        label.SizeChanged += (s, e) => PositionFloatingCaption(label, input);
+        Refresh();
+    }
+
+    /// <summary>Places a transparent caption just above its field, aligned to that field's own inset.</summary>
+    internal static void PositionFloatingCaption(ModernTextLabel label, Control input)
+    {
+        if (!IsOutlinedField(input)) return;
+
+        int contentInset = BorderInset + ModernInput.PadX;
+        int x = label.RightToLeft == RightToLeft.Yes
+            ? input.Right - contentInset + FloatingCaptionPadX - label.Width
+            : input.Left + contentInset - FloatingCaptionPadX;
+        label.Location = new Point(x, input.Top - label.Height - 2);
+        label.BringToFront();
+    }
+
+    /// <summary>
+    /// A caption for a standalone input. Outlined app controls receive a transparent caption
+    /// immediately above their frame; other controls keep the conventional caption above their
+    /// full width.
     /// </summary>
     public static ModernTextLabel CaptionFor(Control input, string caption, bool required = false, Color? color = null, Font? font = null)
     {
         var lbl = Caption(caption, required, color, font);
-        // Setting Size hands sizing over to the caller, so the width survives.
-        lbl.Size = new Size(input.Width, lbl.Height);
-        lbl.Location = new Point(input.Left, input.Top - lbl.Height - LabelGap);
+        if (IsOutlinedField(input))
+        {
+            MakeFloatingCaption(lbl, input);
+            PositionFloatingCaption(lbl, input);
+        }
+        else
+        {
+            // Setting Size hands sizing over to the caller, so the width survives.
+            lbl.Size = new Size(input.Width, lbl.Height);
+            lbl.Location = new Point(input.Left, input.Top - lbl.Height - LabelGap);
+        }
         return lbl;
     }
 
@@ -369,6 +492,38 @@ public static class FormKit
     }
 
     /// <summary>
+    /// The full usable width of a page, retaining a practical fallback while a control is still
+    /// at WinForms' temporary designer-size during construction. Use this for data previews and
+    /// page surfaces that should behave like the Employees grid rather than stopping at a narrow
+    /// design cap.
+    /// </summary>
+    public static int FullContentWidth(Control host, int margin = PagePad, int fallback = 1040)
+    {
+        int available = host.ClientSize.Width - margin * 2;
+        return available < MinContentW ? fallback : Math.Max(MinContentW, available);
+    }
+
+    /// <summary>
+    /// Keeps a page-level child flush with the standard right/left page insets as its host grows.
+    /// <see cref="Right"/> remembers only an edge offset; this companion also updates the
+    /// child's width, which is what lets a table or preview use newly available screen width.
+    /// </summary>
+    public static void FitFullWidth(Control host, Control child, int margin = PagePad, int fallback = 1040)
+    {
+        void Apply()
+        {
+            if (child.IsDisposed || child.Parent != host) return;
+            int width = FullContentWidth(host, margin, fallback);
+            child.Width = width;
+            child.Left = Math.Max(0, host.ClientSize.Width - margin - width);
+        }
+
+        host.Resize += (sender, args) => Apply();
+        host.HandleCreated += (sender, args) => Apply();
+        Apply();
+    }
+
+    /// <summary>
     /// Re-measures every registered content block of <paramref name="host"/> against a new
     /// client width. Screens that own cards call this from their resize handler instead of
     /// assuming a fixed content width.
@@ -457,9 +612,9 @@ public sealed class Stack
     }
 
     /// <summary>
-    /// A captioned field: the caption sits flush above the input and both end at
-    /// <paramref name="margin"/>. This is the only way an input gets a caption, which is why
-    /// no caption can land on an input again.
+    /// A captioned field: outlined inputs carry their caption across their own top edge, while
+    /// other controls keep it directly above the input. Both end at <paramref name="margin"/>,
+    /// so a label can never drift away from the control it describes.
     /// <para>
     /// Use it for a field that is alone on its row. To put several fields side by side, use
     /// <see cref="BeginFieldRow"/> — <see cref="Field"/> always drops to the next row, so
@@ -471,10 +626,13 @@ public sealed class Stack
         int m = margin ?? Margin;
         width = Clamp(width, m);
         var lbl = FormKit.Caption(caption, required);
+        bool floating = FormKit.IsOutlinedField(input);
+        if (floating) FormKit.MakeFloatingCaption(lbl, input);
         FormKit.Right(_host, lbl, m, Y);
         int top = Y + lbl.Height + FormKit.LabelGap;
         input.Height = inputHeight;
         FormKit.Right(_host, input, m, top, width);
+        if (floating) FormKit.PositionFloatingCaption(lbl, input);
         Y = top + inputHeight + FormKit.RowGap;
         return input;
     }
@@ -501,10 +659,13 @@ public sealed class Stack
     {
         width = Clamp(width, columnMargin);
         var lbl = FormKit.Caption(caption, required);
+        bool floating = FormKit.IsOutlinedField(input);
+        if (floating) FormKit.MakeFloatingCaption(lbl, input);
         FormKit.Right(_host, lbl, columnMargin, _fieldRowTop);
         int top = _fieldRowTop + lbl.Height + FormKit.LabelGap;
         input.Height = inputHeight;
         FormKit.Right(_host, input, columnMargin, top, width);
+        if (floating) FormKit.PositionFloatingCaption(lbl, input);
         return input;
     }
 

@@ -15,11 +15,13 @@
 |--------|-------------|
 | **Sign In** | Secure BCrypt-hashed corporate login |
 | **Dashboard** | KPI cards, department overview, operational summary |
-| **Employees** | Card-based directory with search, department/status filters, right-click menu |
+| **Employees** | Directory with search by identity, department, education and academic degree; optional education/military records |
+| **Deleted Employees** | Soft-delete recycle bin: restore records or explicitly clear employee/order/attendance data permanently |
 | **Create Order** | Assign Task / Project / Leave / Training / Equipment / Travel orders |
 | **Order History** | Time-range tabs (Today, Week, Month, Year, Custom) with status filtering |
-| **Time Tracking** | Category breakdown chart + log hours (Regular, Overtime, Remote, Meeting, Training, Break) |
+| **Time Tracking** | Manual/imported attendance, scoped reports, and custom Word/Excel template export |
 | **Import / Add** | Single employee form + bulk Excel (.xlsx) import with preview & validation |
+| **Template Export** | Graphical Excel/Word preview, selected data-start row, and minimum/maximum Excel rows per sheet for employee, attendance and order outputs |
 | **Right-Click** | Right-click any employee card → Create Order for that employee |
 
 ---
@@ -39,7 +41,9 @@
 
 The app ships in **Demo Mode** with 10 sample employees, 10 orders, and 26 time log entries — no database required.
 
-The interface uses Segoe UI for readable body text. If an IranYekan `.ttf` or `.otf` is supplied in `Assets`, it is used for headings and copied for folder publishes as well as embedded for single-file publishing; otherwise headings fall back to Segoe UI.
+The whole interface is set in **B Yekan+**, loaded at startup from `Assets/BYekan+.ttf` and `Assets/BYekan+ Bold.ttf` (regular + bold faces of the same family, so bold is the real face and not a synthesised one). Both files are copied beside the executable for folder publishes and embedded for single-file publishing. If they are missing, the app falls back to an installed Yekan, then to `IranYekan.ttf`/`.otf` in `Assets` if you supply one, and only then to Segoe UI — which has no Persian of its own and renders Arabic-script text through a substitution face.
+
+To change the typeface, drop a different `.ttf`/`.otf` into `Assets` and add it to the `AppFontFileNames` list in `Helpers/ThemeManager.cs`; every face in the theme is built from that one family. Font sizes live together in `ThemeManager.Initialize`.
 
 ### Switch to SQL Server
 
@@ -59,7 +63,7 @@ Then configure `Data/DatabaseHelper.cs` with your connection string:
 "Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True;"
 ```
 
-On first launch the database and all tables are created automatically. Default login: **admin** / **Admin@123**.
+Run the scripts in `Database/` in order for SQL Server mode. If upgrading an existing database, run `Database/07_EmployeeEnhancements.sql` once to add optional hire dates, education/military fields and the deleted-employees recycle bin. Default login: **admin** / **Admin@123**.
 
 ---
 
@@ -102,7 +106,12 @@ and lets you drop the ones you do not want.
 | `Phone` | Optional | Phone number |
 | `Department` | Optional | Defaults to Engineering |
 | `Position` | Optional | Job title |
-| `HireDate` | Optional | `yyyy-MM-dd`, or Shamsi `۱۴۰۳/۰۷/۱۹` — a Shamsi-looking year is converted |
+| `HireDate` | Optional | `yyyy-MM-dd`, or Shamsi `۱۴۰۳/۰۷/۱۹` — a Shamsi-looking year is converted; an absent value remains blank |
+| `Education` | Optional | Training/course information |
+| `AcademicDegree` | Optional | Academic degree |
+| `MilitaryServiceStatus` | Optional | Military-service status |
+| `MilitaryExemptionType` | Optional | Exemption type |
+| `MilitaryServiceEndDate` | Optional | Service completion date |
 | `Salary` | Optional | Annual salary (numeric) |
 | `IsActive` | Optional | TRUE/FALSE/1/0/yes/no |
 
@@ -111,6 +120,24 @@ and lets you drop the ones you do not want.
 Click **Download Template** on either tab to generate a pre-formatted `.xlsx` file with sample data:
 an RTL sheet, the ten columns the importer reads, and one sample row using the first department in
 the system, so the file can be imported as it is to check the round trip.
+
+---
+
+## Configurable Word and Excel Output Templates
+
+Use **خروجی با قالب** from the employee export dialog, attendance report, Create Order, or an
+order in history. The template dialog accepts a user-provided `.xlsx` or `.docx` file, gives a
+visual preview, and remembers one layout for each report area.
+
+For **Excel**, select the sheet, set the first data row, and set the minimum and maximum number
+of data rows for each output sheet. Put braces such as `{FullName}`, `{Department}`, or
+`{Education}` in the selected data row, or place the matching field labels in the row above it.
+The formatted source row is copied for every exported record; once the configured maximum is
+reached, the original sheet design is copied into a new sheet.
+
+For **Word**, put the same brace tokens anywhere in the document or tables. Each report record
+is exported as a separate page based on the selected document, preserving the supplied layout,
+fonts, tables, and images. The template dialog lists the tokens available to the selected report.
 
 ---
 

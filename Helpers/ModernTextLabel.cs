@@ -158,20 +158,21 @@ public class ModernTextLabel : Label
             Padding.Left, Padding.Top,
             Math.Max(1, ClientSize.Width - Padding.Horizontal),
             Math.Max(1, ClientSize.Height - Padding.Vertical));
+        string displayText = PersianDigits.ToPersian(Text);
 
         if (Wraps)
         {
-            int offset = TextLayout.OpticalOffset(Text, Font);
-            int blockH = TextLayout.MeasureWrapped(Text, Font, rect.Width).Height;
+            int offset = TextLayout.OpticalOffset(displayText, Font);
+            int blockH = TextLayout.MeasureWrapped(displayText, Font, rect.Width).Height;
             if (blockH < rect.Height) rect = new Rectangle(rect.X, rect.Y + (rect.Height - blockH) / 2, rect.Width, blockH);
             rect.Offset(0, -offset);
             var wrapFlags = Plain | HorizontalFlags() | TextFormatFlags.WordBreak;
             if (AutoEllipsis) wrapFlags |= TextFormatFlags.EndEllipsis;
-            TextRenderer.DrawText(g, Text, Font, rect, Enabled ? ForeColor : SystemColors.GrayText, wrapFlags);
+            TextRenderer.DrawText(g, displayText, Font, rect, Enabled ? ForeColor : SystemColors.GrayText, wrapFlags);
         }
         else
         {
-            TextLayout.DrawCentered(g, Text, Font, Enabled ? ForeColor : SystemColors.GrayText, rect, HorizontalFlags(), AutoEllipsis);
+            TextLayout.DrawCentered(g, displayText, Font, Enabled ? ForeColor : SystemColors.GrayText, rect, HorizontalFlags(), AutoEllipsis);
         }
     }
 }

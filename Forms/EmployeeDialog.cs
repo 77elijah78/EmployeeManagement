@@ -7,11 +7,12 @@ namespace EmployeeManagement.Forms;
 public class EmployeeDialog : Form
 {
     private readonly Employee? existing;
-    private TextBox txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
-                    txtPassport = null!, txtAddress = null!, txtPhone = null!,
-                    txtPosition = null!, txtBankAccount = null!, txtCompanyCode = null!;
-    private TextBox dtpHire = null!, dtpBirth = null!, dtpExit = null!; // Shamsi date boxes
-    private ComboBox cmbDept = null!;
+    private ModernInput txtFirst = null!, txtLast = null!, txtFather = null!, txtNatCode = null!,
+                    txtPassport = null!, txtAddress = null!, txtPhone = null!, txtPosition = null!,
+                    txtBankAccount = null!, txtCompanyCode = null!, txtEducation = null!,
+                    txtAcademicDegree = null!, txtMilitaryExemption = null!;
+    private ModernInput dtpHire = null!, dtpBirth = null!, dtpExit = null!, dtpMilitaryEnd = null!;
+    private ComboBox cmbDept = null!, cmbMilitaryStatus = null!;
     private CheckBox chkActive = null!, chkHasExit = null!;
     private Label lblError = null!;
 
@@ -88,14 +89,14 @@ public class EmployeeDialog : Form
 
         f.BeginFieldRow();
         txtCompanyCode = f.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
-        dtpHire = f.RowField(S.HireDate, UIFactory.ShamsiDateBox(0, 0, fieldW), fieldW, cols[1]);
+        dtpHire = f.RowField(S.HireDate, UIFactory.OptionalShamsiDateBox(0, 0, fieldW), fieldW, cols[1]);
         f.EndFieldRow();
 
         chkActive = Check(S.Active, true);
         chkHasExit = Check(S.WithColon(S.ExitDate), false);
         chkHasExit.CheckedChanged += (s, e) => dtpExit.Enabled = chkHasExit.Checked;
 
-        dtpExit = UIFactory.ShamsiDateBox(0, 0, 160);
+        dtpExit = UIFactory.OptionalShamsiDateBox(0, 0, 160);
         dtpExit.Enabled = false;
 
         var exitRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.InputH);
@@ -105,6 +106,23 @@ public class EmployeeDialog : Form
         exitRow.Space(FormKit.ItemGap);
         exitRow.Add(dtpExit, 160);
         f.Gap(FormKit.InputH + FormKit.RowGap);
+
+        // ── EDUCATION ──
+        f.Section(S.SectionEducation, cw);
+        f.BeginFieldRow();
+        txtEducation = f.RowField(S.Education, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
+        txtAcademicDegree = f.RowField(S.AcademicDegree, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[1]);
+        f.EndFieldRow();
+
+        // ── MILITARY SERVICE (optional) ──
+        f.Section(S.SectionMilitary, cw);
+        f.BeginFieldRow();
+        cmbMilitaryStatus = f.RowField(S.MilitaryStatus, UIFactory.ModernCombo(0, 0, fieldW), fieldW, cols[0]);
+        cmbMilitaryStatus.Items.AddRange(["", S.MilitaryCompleted, S.MilitaryExempt, S.MilitaryServing, S.MilitaryNotApplicable]);
+        cmbMilitaryStatus.SelectedIndex = 0;
+        txtMilitaryExemption = f.RowField(S.MilitaryExemptionType, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[1]);
+        f.EndFieldRow();
+        dtpMilitaryEnd = f.Field(S.MilitaryServiceEndDate, UIFactory.OptionalShamsiDateBox(0, 0, fieldW), fieldW);
 
         lblError = new ModernTextLabel
         {
@@ -147,9 +165,28 @@ public class EmployeeDialog : Form
         txtPhone.Text = existing.Phone; txtAddress.Text = existing.Address;
         txtBankAccount.Text = existing.BankAccount; txtCompanyCode.Text = existing.CompanyCode;
         txtPosition.Text = existing.Position;
-        dtpHire.Text = ShamsiDate.ToShamsi(existing.HireDate); dtpHire.Tag = existing.HireDate;
+        if (existing.HireDate.HasValue)
+        {
+            dtpHire.Text = ShamsiDate.ToShamsi(existing.HireDate.Value);
+            dtpHire.Tag = existing.HireDate.Value;
+        }
+        txtEducation.Text = existing.Education;
+        txtAcademicDegree.Text = existing.AcademicDegree;
+        txtMilitaryExemption.Text = existing.MilitaryExemptionType;
+        if (existing.MilitaryServiceEndDate.HasValue)
+        {
+            dtpMilitaryEnd.Text = ShamsiDate.ToShamsi(existing.MilitaryServiceEndDate.Value);
+            dtpMilitaryEnd.Tag = existing.MilitaryServiceEndDate.Value;
+        }
+        for (int i = 0; i < cmbMilitaryStatus.Items.Count; i++)
+            if (cmbMilitaryStatus.Items[i]?.ToString() == existing.MilitaryServiceStatus) { cmbMilitaryStatus.SelectedIndex = i; break; }
         chkActive.Checked = existing.IsActive;
-        if (existing.ExitDate.HasValue) { chkHasExit.Checked = true; dtpExit.Text = ShamsiDate.ToShamsi(existing.ExitDate.Value); dtpExit.Tag = existing.ExitDate.Value; }
+        if (existing.ExitDate.HasValue)
+        {
+            chkHasExit.Checked = true;
+            dtpExit.Text = ShamsiDate.ToShamsi(existing.ExitDate.Value);
+            dtpExit.Tag = existing.ExitDate.Value;
+        }
         for (int i = 0; i < cmbDept.Items.Count; i++)
             if (cmbDept.Items[i]?.ToString() == existing.Department) { cmbDept.SelectedIndex = i; break; }
     }
@@ -172,7 +209,11 @@ public class EmployeeDialog : Form
         }
         var ba = txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", "");
         if (!string.IsNullOrEmpty(ba) && ba.Length != 24) { lblError.Text = S.BankAccount24; txtBankAccount.Focus(); return; }
-        if (chkHasExit.Checked && UIFactory.GetShamsiDate(dtpExit) < UIFactory.GetShamsiDate(dtpHire)) { lblError.Text = S.ExitAfterHire; return; }
+
+        DateTime? hireDate = UIFactory.GetOptionalShamsiDate(dtpHire);
+        DateTime? exitDate = chkHasExit.Checked ? UIFactory.GetOptionalShamsiDate(dtpExit) : null;
+        if (chkHasExit.Checked && !exitDate.HasValue) { lblError.Text = S.EnterDate; dtpExit.Focus(); return; }
+        if (exitDate.HasValue && hireDate.HasValue && exitDate.Value < hireDate.Value) { lblError.Text = S.ExitAfterHire; return; }
 
         var emp = existing ?? new Employee();
         emp.FirstName = txtFirst.Text.Trim(); emp.LastName = txtLast.Text.Trim();
@@ -181,8 +222,13 @@ public class EmployeeDialog : Form
         emp.Address = txtAddress.Text.Trim(); emp.Phone = txtPhone.Text.Trim(); emp.Email = "";
         emp.Department = cmbDept.Text; emp.Position = txtPosition.Text.Trim();
         emp.BankAccount = txtBankAccount.Text.Trim(); emp.CompanyCode = txtCompanyCode.Text.Trim();
-        emp.HireDate = UIFactory.GetShamsiDate(dtpHire); emp.IsActive = chkActive.Checked;
-        emp.ExitDate = chkHasExit.Checked ? UIFactory.GetShamsiDate(dtpExit) : null;
+        emp.HireDate = hireDate; emp.IsActive = chkActive.Checked;
+        emp.ExitDate = exitDate;
+        emp.Education = txtEducation.Text.Trim();
+        emp.AcademicDegree = txtAcademicDegree.Text.Trim();
+        emp.MilitaryServiceStatus = cmbMilitaryStatus.Text;
+        emp.MilitaryExemptionType = txtMilitaryExemption.Text.Trim();
+        emp.MilitaryServiceEndDate = UIFactory.GetOptionalShamsiDate(dtpMilitaryEnd);
         string[] cols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         if (existing == null) emp.AvatarColor = cols[Random.Shared.Next(cols.Length)];
 
