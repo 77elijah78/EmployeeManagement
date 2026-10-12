@@ -39,6 +39,8 @@
 
 The app ships in **Demo Mode** with 10 sample employees, 10 orders, and 26 time log entries — no database required.
 
+The Persian UI font is embedded in the application as well as copied beside it for folder publishes, so it remains available when publishing as a single executable.
+
 ### Switch to SQL Server
 
 Open `Services/AppSettings.cs` and set:

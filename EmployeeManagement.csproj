@@ -12,9 +12,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Keep a sidecar copy for folder publish, and embed it so single-file publish also has the font. -->
     <None Update="Assets\PersianFont.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
+    <EmbeddedResource Include="Assets\PersianFont.ttf" LogicalName="EmployeeManagement.Assets.PersianFont.ttf" />
   </ItemGroup>
 
   <ItemGroup>

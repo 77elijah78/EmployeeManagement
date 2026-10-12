@@ -1,4 +1,5 @@
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 
 namespace EmployeeManagement.Helpers;
 
@@ -62,7 +63,10 @@ public static class ThemeManager
     public static readonly Color CatCyan    = Color.FromArgb(31, 122, 140);
 
     // ── Custom Font ───────────────────────────────────────────
+    private const string EmbeddedFontResource = "EmployeeManagement.Assets.PersianFont.ttf";
     private static PrivateFontCollection? _fontCollection;
+    // Keep the memory passed to GDI+ alive for as long as its private font collection is alive.
+    private static IntPtr _fontMemory;
     private static string _fontFamily = "Segoe UI"; // fallback
 
     // ── Fonts ─────────────────────────────────────────────────
@@ -76,34 +80,52 @@ public static class ThemeManager
     public static Font IconFont      = null!;
 
     /// <summary>
-    /// Call this at app startup. Loads custom Persian font if the file exists.
-    ///
-    /// HOW TO USE:
-    ///   1. Download a Persian font (.ttf) — e.g., Vazirmatn, IRANSans, Yekan, Samim
-    ///   2. Put the .ttf file in: Assets/PersianFont.ttf (next to the .exe)
-    ///   3. That's it — the app loads it automatically
-    ///
-    /// The font file path can also be set via:
-    ///   ThemeManager.Initialize("C:\path\to\MyFont.ttf");
+    /// Call this at app startup. Loads the font from a custom path, the normal Assets folder,
+    /// or the embedded project resource (which is available in single-file publish).
     /// </summary>
     public static void Initialize(string? customFontPath = null)
     {
-        // Try to load custom font
-        var fontPath = customFontPath
-            ?? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "PersianFont.ttf");
-
-        if (File.Exists(fontPath))
+        // Release the old collection before its backing memory in case Initialize is called again.
+        _fontCollection?.Dispose();
+        _fontCollection = new PrivateFontCollection();
+        if (_fontMemory != IntPtr.Zero)
         {
-            try
+            Marshal.FreeHGlobal(_fontMemory);
+            _fontMemory = IntPtr.Zero;
+        }
+        _fontFamily = "Segoe UI";
+
+        try
+        {
+            string deployedFont = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "PersianFont.ttf");
+            string?[] fontPaths = [customFontPath, deployedFont];
+            bool loaded = false;
+
+            foreach (var fontPath in fontPaths)
             {
-                _fontCollection = new PrivateFontCollection();
-                _fontCollection.AddFontFile(fontPath);
+                if (string.IsNullOrWhiteSpace(fontPath) || !File.Exists(fontPath)) continue;
+                try
+                {
+                    _fontCollection.AddFontFile(fontPath);
+                    if (_fontCollection.Families.Length > 0)
+                    {
+                        loaded = true;
+                        break;
+                    }
+                }
+                catch
+                {
+                    // An invalid external path should not prevent using the bundled project font.
+                }
+            }
+
+            if (!loaded) loaded = TryLoadEmbeddedFont();
+            if (loaded && _fontCollection.Families.Length > 0)
                 _fontFamily = _fontCollection.Families[0].Name;
-            }
-            catch
-            {
-                _fontFamily = "Segoe UI"; // fallback if font fails
-            }
+        }
+        catch
+        {
+            _fontFamily = "Segoe UI"; // fallback if the custom or bundled font fails
         }
 
         // Create all font sizes using the loaded family
@@ -116,6 +138,37 @@ public static class ThemeManager
         SmallBold     = new Font(f, 9.5F, FontStyle.Bold);
         Tiny          = new Font(f, 8.5F, FontStyle.Regular);
         IconFont      = new Font("Segoe UI Symbol", 14F, FontStyle.Regular);
+    }
+
+    /// <summary>Loads the embedded TTF without requiring a sidecar file beside the executable.</summary>
+    private static bool TryLoadEmbeddedFont()
+    {
+        using Stream? resource = typeof(ThemeManager).Assembly.GetManifestResourceStream(EmbeddedFontResource);
+        if (resource is null) return false;
+
+        using var streamCopy = new MemoryStream();
+        resource.CopyTo(streamCopy);
+        byte[] fontBytes = streamCopy.ToArray();
+        if (fontBytes.Length == 0) return false;
+
+        IntPtr memory = Marshal.AllocHGlobal(fontBytes.Length);
+        try
+        {
+            Marshal.Copy(fontBytes, 0, memory, fontBytes.Length);
+            _fontCollection!.AddMemoryFont(memory, fontBytes.Length);
+            _fontMemory = memory;
+            return _fontCollection.Families.Length > 0;
+        }
+        catch
+        {
+            // If GDI+ accepted the pointer but could not enumerate the family, release the
+            // collection before releasing its backing bytes so there is no dangling font buffer.
+            try { _fontCollection?.Dispose(); } catch { }
+            _fontCollection = new PrivateFontCollection();
+            _fontMemory = IntPtr.Zero;
+            Marshal.FreeHGlobal(memory);
+            return false;
+        }
     }
 
     /// <summary>Get the name of the currently loaded font family.</summary>
