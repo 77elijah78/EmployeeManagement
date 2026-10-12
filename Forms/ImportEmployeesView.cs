@@ -711,12 +711,36 @@ public class ImportEmployeesView : UserControl
             }
 
             int lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
+
+            // A newly downloaded template intentionally has a second row of display tokens such
+            // as {نام}. It is a guide for the user, not an invalid employee waiting to be shown
+            // in the preview. Once a real value replaces any token the row is parsed normally.
+            if (dataStartRow <= lastRow && IsUntouchedTemplatePlaceholderRow(ws.Row(dataStartRow), detected.Select(d => d.Col)))
+                dataStartRow++;
+
             string[] avatarCols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
 
             for (int r = dataStartRow; r <= lastRow; r++)
             {
                 var row = ws.Row(r);
-                string Get(string key) { if (!colMap.TryGetValue(key, out int c)) return ""; var cell = row.Cell(c); try { return cell.DataType == XLDataType.DateTime ? cell.GetDateTime().ToString("yyyy-MM-dd") : cell.GetString().Trim(); } catch { return cell.GetString().Trim(); } }
+                string Get(string key)
+                {
+                    if (!colMap.TryGetValue(key, out int column)) return "";
+
+                    var cell = row.Cell(column);
+                    string value;
+                    try
+                    {
+                        value = cell.DataType == XLDataType.DateTime
+                            ? cell.GetDateTime().ToString("yyyy-MM-dd")
+                            : cell.GetString().Trim();
+                    }
+                    catch { value = cell.GetString().Trim(); }
+
+                    // A user can replace only the required fields in the instructional row.
+                    // Remaining {Persian labels} are instructions, never employee data.
+                    return IsTemplatePlaceholder(value) ? "" : value;
+                }
 
                 var fn = Get("FirstName"); var ln = Get("LastName");
                 if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln)) continue;
@@ -731,7 +755,7 @@ public class ImportEmployeesView : UserControl
                 };
                 emp.BirthDate = ParseDateCell(Get("BirthDate")) ?? new DateTime(1990, 1, 1);
                 emp.HireDate = ParseDateCell(Get("HireDate")) ?? DateTime.Today;
-                var ia = Get("IsActive"); emp.IsActive = string.IsNullOrWhiteSpace(ia) || ia is "1" or "true" or "True" or "yes" or "Yes";
+                emp.IsActive = IsActiveImportValue(Get("IsActive"));
 
                 parsedEmployees.Add(emp);
             }
@@ -776,6 +800,41 @@ public class ImportEmployeesView : UserControl
                 _ => c,
             });
         return sb.ToString();
+    }
+
+    private static bool IsActiveImportValue(string value)
+    {
+        string normalized = NormalizeDigits(value ?? "").Trim();
+        return string.IsNullOrEmpty(normalized) ||
+               normalized.Equals("1", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals(S.Active, StringComparison.Ordinal) ||
+               normalized.Equals(S.Yes, StringComparison.Ordinal);
+    }
+
+    private static bool IsTemplatePlaceholder(string value)
+    {
+        value = value.Trim();
+        return value.Length > 2 && value.StartsWith("{") && value.EndsWith("}");
+    }
+
+    /// <summary>
+    /// Returns true when every non-empty detected cell is still a braced template token. This
+    /// specifically excludes the instructional row in a fresh downloaded file from the preview.
+    /// </summary>
+    private static bool IsUntouchedTemplatePlaceholderRow(IXLRow row, IEnumerable<int> columns)
+    {
+        bool hasValue = false;
+        foreach (int column in columns.Distinct())
+        {
+            string value = row.Cell(column).GetString().Trim();
+            if (value.Length == 0) continue;
+
+            hasValue = true;
+            if (!IsTemplatePlaceholder(value)) return false;
+        }
+        return hasValue;
     }
 
     /// <summary>
@@ -980,59 +1039,9 @@ public class ImportEmployeesView : UserControl
     }
 
     /// <summary>
-    /// A blank import template: one header row naming the columns the importer reads, and one
-    /// sample row showing what a filled row looks like.
-    /// <para>
-    /// The headers are the app's own field labels from <see cref="S"/> — the same list the
-    /// preview grid, the column picker and the single-entry form are captioned with — rather than
-    /// a second, English copy of them written out here. A template whose headers are not the words
-    /// the importer recognises is how a whole column gets silently dropped, and the labels are the
-    /// one thing on the sheet the user must not have to translate by hand.
-    /// <see cref="NormalizeHeader"/> maps these labels back to their fields, and accepts the
-    /// English names too, so a file built either way still imports.
-    /// </para>
+    /// Writes the common employee-import template used by both download buttons. Its labels and
+    /// Persian braced tokens live in <see cref="S.ImportTemplateColumns"/>, not in this view.
     /// </summary>
-    private static void WriteImportTemplate(string path)
-    {
-        string[] headers = [S.FirstName, S.LastName, S.FatherName, S.NationalCode, S.Phone,
-                           S.Department, S.Position, S.CompanyCode, S.BankAccount, S.HireDate];
-
-        // A sample department is only a sample if it exists: take the first real one, so the row
-        // can be imported as-is and the employee shows up under a filter rather than under none.
-        string dept = "";
-        try { dept = EmployeeService.GetDepartments().FirstOrDefault()?.Name ?? ""; } catch { }
-
-        string[] sample =
-        [
-            S.SampleFirstName, S.SampleLastName, S.SampleFatherName,
-            S.SampleNationalCode, S.SamplePhone, dept, S.SamplePosition,
-            S.SampleCompanyCode, S.SampleBankAccount, DateTime.Today.ToString("yyyy-MM-dd"),
-        ];
-
-        using var workbook = new XLWorkbook();
-        var ws = workbook.Worksheets.Add(S.ImportSheetName);
-        ws.RightToLeft = true;   // the sheet reads right to left, like every screen in the app
-
-        for (int i = 0; i < headers.Length; i++)
-        {
-            var cell = ws.Cell(1, i + 1);
-            cell.Value = headers[i];
-            cell.Style.Font.Bold = true;
-            cell.Style.Font.FontColor = XLColor.White;
-            cell.Style.Font.FontSize = 11;
-            cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
-            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-        }
-
-        for (int i = 0; i < sample.Length && i < headers.Length; i++)
-        {
-            ws.Cell(2, i + 1).Value = sample[i];
-            ws.Cell(2, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-        }
-
-        ws.Row(1).Height = 30;
-        ws.Columns().AdjustToContents();
-        foreach (var col in ws.Columns()) if (col.Width < 15) col.Width = 15;
-        workbook.SaveAs(path);
-    }
+    private static void WriteImportTemplate(string path) =>
+        TemplateExportService.GenerateExcelImportTemplate(path, S.ImportSheetName);
 }

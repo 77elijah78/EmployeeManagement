@@ -263,17 +263,51 @@ public static class S
     public const string ParseError          = "خطا در خواندن فایل";
     public const string SaveTemplateError   = "ذخیره قالب انجام نشد";
 
-    // ── The sample row the downloaded template is filled with ──
-    // One place for the names a template ships with, so changing them is a one-line edit here
-    // rather than hunting the literals inside the writer.
-    public const string SampleFirstName     = "زهرا";
-    public const string SampleLastName      = "محمدی";
-    public const string SampleFatherName    = "حسن";
-    public const string SampleNationalCode  = "0012345678";
-    public const string SamplePhone         = "09123456789";
-    public const string SamplePosition      = "کارشناس اداری";
-    public const string SampleCompanyCode   = "N1001";
-    public const string SampleBankAccount   = "000000000000000000000000";
+    // ── Employee-import template placeholders ──
+    // Keep every token here rather than in an Excel writer. The text inside braces is derived
+    // from the exact Persian caption that the import preview uses, so one edit here keeps the
+    // downloaded template and the preview in lockstep.
+    public const string ImportTemplatePlaceholderRow          = "{" + RowNum + "}";
+    public const string ImportTemplatePlaceholderFirstName    = "{" + FirstName + "}";
+    public const string ImportTemplatePlaceholderLastName     = "{" + LastName + "}";
+    public const string ImportTemplatePlaceholderFatherName   = "{" + FatherName + "}";
+    public const string ImportTemplatePlaceholderNationalCode = "{" + NationalCode + "}";
+    public const string ImportTemplatePlaceholderPassport     = "{" + Passport + "}";
+    public const string ImportTemplatePlaceholderBirthDate    = "{" + BirthDate + "}";
+    public const string ImportTemplatePlaceholderPhone        = "{" + Phone + "}";
+    public const string ImportTemplatePlaceholderDepartment   = "{" + Department + "}";
+    public const string ImportTemplatePlaceholderPosition     = "{" + Position + "}";
+    public const string ImportTemplatePlaceholderCompanyCode  = "{" + CompanyCode + "}";
+    public const string ImportTemplatePlaceholderBankAccount  = "{" + BankAccount + "}";
+    public const string ImportTemplatePlaceholderHireDate     = "{" + HireDate + "}";
+    public const string ImportTemplatePlaceholderExitDate     = "{" + ExitDate + "}";
+    public const string ImportTemplatePlaceholderAddress      = "{" + Address + "}";
+    public const string ImportTemplatePlaceholderStatus       = "{" + Status + "}";
+
+    /// <summary>
+    /// Canonical columns for every employee-import template. Change the Persian labels or the
+    /// placeholder tokens above in this file; both the downloadable template and the placeholder
+    /// reader consume this one definition.
+    /// </summary>
+    public static readonly (string Field, string Label, string Placeholder)[] ImportTemplateColumns =
+    [
+        ("Row", RowNum, ImportTemplatePlaceholderRow),
+        ("FirstName", FirstName, ImportTemplatePlaceholderFirstName),
+        ("LastName", LastName, ImportTemplatePlaceholderLastName),
+        ("FatherName", FatherName, ImportTemplatePlaceholderFatherName),
+        ("NationalCode", NationalCode, ImportTemplatePlaceholderNationalCode),
+        ("PassportNumber", Passport, ImportTemplatePlaceholderPassport),
+        ("BirthDate", BirthDate, ImportTemplatePlaceholderBirthDate),
+        ("Phone", Phone, ImportTemplatePlaceholderPhone),
+        ("Department", Department, ImportTemplatePlaceholderDepartment),
+        ("Position", Position, ImportTemplatePlaceholderPosition),
+        ("CompanyCode", CompanyCode, ImportTemplatePlaceholderCompanyCode),
+        ("BankAccount", BankAccount, ImportTemplatePlaceholderBankAccount),
+        ("HireDate", HireDate, ImportTemplatePlaceholderHireDate),
+        ("ExitDate", ExitDate, ImportTemplatePlaceholderExitDate),
+        ("Address", Address, ImportTemplatePlaceholderAddress),
+        ("IsActive", Status, ImportTemplatePlaceholderStatus),
+    ];
 
     // ═══════════════════════════════════════════════════════════
     //  SETTINGS

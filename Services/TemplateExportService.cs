@@ -593,24 +593,21 @@ public static class TemplateExportService
     // ════════════════════════════════════════════════════════════
     //  EXCEL PLACEHOLDER-BASED IMPORT
     //
-    //  The template has {FirstName}, {LastName}, {NationalCode} etc.
-    //  placed in specific cells. The app scans ALL cells, finds
-    //  placeholders, reads the VALUE from the same cell position
-    //  in the data file, and builds an Employee from it.
+    //  The generated template has Persian display tokens such as {نام},
+    //  {نام خانوادگی} and {کد ملی} in specific cells. The app scans ALL cells,
+    //  finds the placeholders, reads the VALUE from the same position in the
+    //  data file, and builds an Employee from it. Existing English tokens remain
+    //  supported for older templates.
     //
     //  HOW TO USE:
-    //  1. Create an .xlsx template
-    //  2. Put {FirstName} in cell B3, {LastName} in cell C3, etc.
-    //  3. You can put labels in A3 like "Name:" — just don't use {}
+    //  1. Create or download an .xlsx template
+    //  2. Put the tokens from S.ImportTemplateColumns in the cells you want to fill
+    //  3. You can put labels in a nearby cell — just do not enclose them in { }
     //  4. Save as template
-    //  5. Make a COPY of the template, replace {placeholders} with
-    //     actual employee data (e.g., B3 = "Ali", C3 = "Hasanov")
-    //  6. Import the filled copy — the app reads from the same
-    //     cell positions where {placeholders} were in the template
+    //  5. Make a COPY of the template and replace its display tokens with data
+    //  6. Import the filled copy — the app reads the same cell positions
     //
     //  For MULTIPLE employees: repeat the pattern on subsequent rows.
-    //  e.g., Template has {FirstName} at B3 → data file has:
-    //    B3 = "Ali", B4 = "Leyla", B5 = "Kamran" (one per row)
     // ════════════════════════════════════════════════════════════
 
     /// <summary>
@@ -634,7 +631,10 @@ public static class TemplateExportService
                 var val = ws.Cell(r, c).GetString().Trim();
                 if (val.StartsWith("{") && val.EndsWith("}") && val.Length > 2)
                 {
-                    var key = val[1..^1]; // remove { and }
+                    // Display tokens in the Persian import template are intentionally human-readable
+                    // (for example, {نام}). Convert those back to stable model field keys here,
+                    // while continuing to accept existing English templates such as {FirstName}.
+                    var key = NormalizeImportPlaceholderField(val);
                     map[key] = (r, c);
                 }
             }
@@ -651,7 +651,7 @@ public static class TemplateExportService
         // 1. Scan template for placeholder positions
         var placeholders = ScanTemplatePlaceholders(templatePath);
         if (placeholders.Count == 0)
-            throw new Exception("No {placeholders} found in template. Place {FirstName}, {LastName}, etc. in cells.");
+            throw new Exception($"No {{placeholders}} found in template. Place {S.ImportTemplatePlaceholderFirstName}, {S.ImportTemplatePlaceholderLastName}, etc. in cells.");
 
         // 2. Find the row where placeholders are (they should all be on the same row, or we use the first one)
         int templateRow = placeholders.Values.Min(v => v.row);
@@ -699,7 +699,27 @@ public static class TemplateExportService
         return employees;
     }
 
-    /// <summary>Set a field on Employee by name.</summary>
+    /// <summary>
+    /// Converts a display token used in the Persian template back to the model field that stores
+    /// it. English tokens from older templates remain valid as their text is returned unchanged.
+    /// </summary>
+    private static string NormalizeImportPlaceholderField(string placeholder)
+    {
+        string token = placeholder.Trim();
+        if (token.StartsWith("{") && token.EndsWith("}") && token.Length > 2)
+            token = token[1..^1].Trim();
+
+        foreach (var (field, label, displayToken) in S.ImportTemplateColumns)
+        {
+            if (string.Equals(placeholder.Trim(), displayToken, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(token, label, StringComparison.OrdinalIgnoreCase))
+                return field;
+        }
+
+        return token;
+    }
+
+    /// <summary>Set a field on Employee by canonical English model-field name.</summary>
     private static void SetEmployeeField(Employee emp, string field, string value)
     {
         switch (field)
@@ -719,38 +739,47 @@ public static class TemplateExportService
             case "CompanyCode": emp.CompanyCode = value; break;
             case "HireDate": if (DateTime.TryParse(value, out var hd)) emp.HireDate = hd; break;
             case "ExitDate": if (DateTime.TryParse(value, out var ed)) emp.ExitDate = ed; break;
+            case "IsActive" or "Status": emp.IsActive = ParseActiveValue(value); break;
         }
     }
 
-    /// <summary>Generate an Excel import template with {placeholders} in cells.</summary>
-    public static void GenerateExcelImportTemplate(string outputPath)
+    private static bool ParseActiveValue(string value)
+    {
+        string normalized = value.Trim();
+        if (string.IsNullOrEmpty(normalized)) return true;
+
+        return normalized.Equals("1", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Equals(S.Active, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Generate an RTL Excel employee-import template using the centralized Persian labels and
+    /// display placeholders in <see cref="S.ImportTemplateColumns"/>.
+    /// </summary>
+    public static void GenerateExcelImportTemplate(string outputPath, string? sheetName = null)
     {
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add("Import");
-        ws.RightToLeft = true; // RTL sheet
+        var ws = wb.Worksheets.Add(string.IsNullOrWhiteSpace(sheetName) ? S.ImportSheetName : sheetName);
+        ws.RightToLeft = true;
 
-        // Row 1: Persian labels — your exact order
-        string[] labels = [S.RowNum, S.FirstName, S.LastName, S.FatherName,
-                           S.Passport, S.BirthDate, S.NationalCode, S.Phone,
-                           S.BankAccount, S.Position, S.HireDate, S.Address, S.Status];
-        for (int i = 0; i < labels.Length; i++)
+        for (int i = 0; i < S.ImportTemplateColumns.Length; i++)
         {
-            ws.Cell(1, i + 1).Value = labels[i];
-            ws.Cell(1, i + 1).Style.Font.Bold = true;
-            ws.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromArgb(50, 50, 50);
-            ws.Cell(1, i + 1).Style.Font.FontColor = XLColor.White;
-            ws.Cell(1, i + 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-        }
+            var column = S.ImportTemplateColumns[i];
+            var header = ws.Cell(1, i + 1);
+            header.Value = column.Label;
+            header.Style.Font.Bold = true;
+            header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
+            header.Style.Font.FontColor = XLColor.White;
+            header.Style.Font.FontSize = 11;
+            header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
-        // Row 2: {Placeholders} — matching label order
-        string[] fields = ["{Row}", "{FirstName}", "{LastName}", "{FatherName}",
-                           "{PassportNumber}", "{BirthDate}", "{NationalCode}", "{Phone}",
-                           "{BankAccount}", "{Position}", "{HireDate}", "{Address}", "{IsActive}"];
-        for (int i = 0; i < fields.Length; i++)
-        {
-            ws.Cell(2, i + 1).Value = fields[i];
-            ws.Cell(2, i + 1).Style.Font.FontColor = XLColor.FromArgb(70, 130, 220);
-            ws.Cell(2, i + 1).Style.Font.Italic = true;
+            var placeholder = ws.Cell(2, i + 1);
+            placeholder.Value = column.Placeholder;
+            placeholder.Style.Font.FontColor = XLColor.FromArgb(70, 130, 220);
+            placeholder.Style.Font.Italic = true;
+            placeholder.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         }
 
         ws.Row(1).Height = 30;
