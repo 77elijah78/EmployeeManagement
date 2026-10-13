@@ -86,6 +86,40 @@ public static class BackupService
         return folder;
     }
 
+    private static readonly string BackupFolderFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "EmployeeManagement", "backup-folder.txt");
+
+    /// <summary>
+    /// The folder backups go to: the last folder the user picked (remembered between
+    /// runs), or the default folder next to the executable when none was ever picked.
+    /// </summary>
+    public static string GetBackupFolder()
+    {
+        try
+        {
+            if (File.Exists(BackupFolderFile))
+            {
+                string saved = File.ReadAllText(BackupFolderFile).Trim();
+                if (saved.Length > 0) return saved;
+            }
+        }
+        catch { /* fall through to the default */ }
+        return GetDefaultBackupFolder();
+    }
+
+    /// <summary>Remembers the backup folder so the next backup/exit prompt reuses it.</summary>
+    public static void RememberBackupFolder(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(BackupFolderFile)!);
+            File.WriteAllText(BackupFolderFile, folder.Trim());
+        }
+        catch { /* remembering the folder is best-effort */ }
+    }
+
     /// <summary>Generate backup filename with timestamp.</summary>
     public static string GenerateBackupFileName()
         => $"EmpMgmt_Backup_{DateTime.Now:yyyyMMdd_HHmmss}.bak";

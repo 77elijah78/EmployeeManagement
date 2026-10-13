@@ -80,10 +80,18 @@ public class MainForm : Form
         dialog.Controls.Add(txtName);
         dialog.Controls.Add(new Label { Text = S.BackupFileName, Location = new Point(16, 46), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
 
-        var txtFolder = UIFactory.ModernTextBox(16, 128, 448, rtl: false, usePersianDigits: false);
-        txtFolder.Text = BackupService.GetDefaultBackupFolder();
+        var txtFolder = UIFactory.ModernTextBox(16, 128, 348, rtl: false, usePersianDigits: false);
+        txtFolder.Text = BackupService.GetBackupFolder();
         dialog.Controls.Add(txtFolder);
         dialog.Controls.Add(new Label { Text = S.BackupFolder, Location = new Point(16, 110), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+
+        var btnBrowseFolder = UIFactory.GhostButton(S.Browse, 374, 128, 90, FormKit.InputH);
+        btnBrowseFolder.Click += (s2, e2) =>
+        {
+            using var fbd = new FolderBrowserDialog { InitialDirectory = txtFolder.Text };
+            if (fbd.ShowDialog(dialog) == DialogResult.OK) txtFolder.Text = fbd.SelectedPath;
+        };
+        dialog.Controls.Add(btnBrowseFolder);
 
         var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 175, 170, FormKit.ControlH);
         var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 175, 150, FormKit.ControlH);
@@ -106,10 +114,11 @@ public class MainForm : Form
         if (fileName.Length == 0) fileName = BackupService.GenerateBackupFileName();
         if (!fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) fileName += ".bak";
         string folder = txtFolder.Text.Trim();
-        if (folder.Length == 0) folder = BackupService.GetDefaultBackupFolder();
+        if (folder.Length == 0) folder = BackupService.GetBackupFolder();
         try
         {
             BackupService.BackupSqlDatabase(Path.Combine(folder, fileName));
+            BackupService.RememberBackupFolder(folder);
             exitBackupHandled = true;
         }
         catch (Exception ex)

@@ -29,13 +29,13 @@ public class BackupView : UserControl
         // A filesystem path is technical text: keep its digits and LTR ordering intact while the
         // control itself still uses the standard right-aligned, padded input treatment.
         txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400, rtl: false, usePersianDigits: false), 400, FormKit.CardPad);
-        txtFolder.Text = BackupService.GetDefaultBackupFolder();
+        txtFolder.Text = BackupService.GetBackupFolder();
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 90, FormKit.ControlH);
         btnBrowse.Click += (s2, e) =>
         {
             using var fbd = new FolderBrowserDialog { InitialDirectory = txtFolder.Text };
-            if (fbd.ShowDialog() == DialogResult.OK) { txtFolder.Text = fbd.SelectedPath; RefreshList(); }
+            if (fbd.ShowDialog() == DialogResult.OK) { txtFolder.Text = fbd.SelectedPath; BackupService.RememberBackupFolder(fbd.SelectedPath); RefreshList(); }
         };
 
         var btnOpen = UIFactory.GhostButton(S.OpenFolder, 0, 0, 110, FormKit.ControlH);
@@ -119,6 +119,7 @@ public class BackupView : UserControl
 
         try
         {
+            BackupService.RememberBackupFolder(txtFolder.Text.Trim());
             var path = Path.Combine(txtFolder.Text, BackupService.GenerateBackupFileName());
             BackupService.BackupSqlDatabase(path);
             lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = S.LabelValue(S.BackupSuccess, Path.GetFileName(path));
