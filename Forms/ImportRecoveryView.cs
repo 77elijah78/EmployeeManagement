@@ -1,0 +1,367 @@
+using EmployeeManagement.Helpers;
+using EmployeeManagement.Models;
+using EmployeeManagement.Services;
+
+namespace EmployeeManagement.Forms;
+
+/// <summary>
+/// A separate, durable correction queue for invalid employee-import rows. The import preview is
+/// deliberately read-only; all edits happen here and are persisted after every completed cell
+/// edit, so closing the application cannot lose work in progress.
+/// </summary>
+public sealed class ImportRecoveryView : UserControl
+{
+    private readonly MainForm mainForm;
+    private DataGridView grid = null!;
+    private ModernTextLabel lblCount = null!, lblMessage = null!;
+    private RoundedButton btnImportValid = null!;
+    private List<ImportValidationService.ImportRow> rows = [];
+
+    public ImportRecoveryView(MainForm mainForm)
+    {
+        AuthorizationService.Demand(AppPermission.ImportData);
+        this.mainForm = mainForm;
+        DoubleBuffered = true;
+        BackColor = ThemeManager.BackDark;
+        BuildUI();
+        LoadQueue();
+    }
+
+    private void BuildUI()
+    {
+        // The Fill grid is added first because WinForms resolves docking from the last control
+        // backwards. It receives the room left by the explanatory/action strips.
+        var gridBox = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderInset),
+        };
+        gridBox.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
+        Controls.Add(gridBox);
+
+        grid = UIFactory.ModernGrid();
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        grid.ReadOnly = false;
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        grid.MultiSelect = false;
+        grid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { Name = "Sheet", HeaderText = S.Worksheet, Width = 120, ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Row", HeaderText = S.RowNum, Width = 60, ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Status", HeaderText = S.Status, Width = 95, ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Errors", HeaderText = S.ErrorColumn, Width = 290, ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "FirstName", HeaderText = S.FirstName, Width = 110 },
+            new DataGridViewTextBoxColumn { Name = "LastName", HeaderText = S.LastName, Width = 125 },
+            new DataGridViewTextBoxColumn { Name = "FatherName", HeaderText = S.FatherName, Width = 110 },
+            new DataGridViewTextBoxColumn { Name = "NationalCode", HeaderText = S.NationalCode, Width = 120 },
+            new DataGridViewTextBoxColumn { Name = "Phone", HeaderText = S.Phone, Width = 130 },
+            new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount, Width = 210 },
+            new DataGridViewTextBoxColumn { Name = "Department", HeaderText = S.Department, Width = 140 },
+            new DataGridViewTextBoxColumn { Name = "Position", HeaderText = S.Position, Width = 140 },
+            new DataGridViewTextBoxColumn { Name = "Passport", HeaderText = S.Passport, Width = 135 },
+            new DataGridViewTextBoxColumn { Name = "BirthDate", HeaderText = S.BirthDate, Width = 120 },
+            new DataGridViewTextBoxColumn { Name = "Education", HeaderText = S.Education, Width = 160 },
+            new DataGridViewTextBoxColumn { Name = "Degree", HeaderText = S.AcademicDegree, Width = 140 },
+            new DataGridViewTextBoxColumn { Name = "Military", HeaderText = S.MilitaryStatus, Width = 145 },
+            new DataGridViewTextBoxColumn { Name = "HireDate", HeaderText = S.HireDate, Width = 120 },
+            new DataGridViewTextBoxColumn { Name = "ExitDate", HeaderText = S.ExitDate, Width = 120 },
+            new DataGridViewTextBoxColumn { Name = "Address", HeaderText = S.Address, Width = 260 },
+        ]);
+        foreach (DataGridViewColumn column in grid.Columns)
+            column.SortMode = DataGridViewColumnSortMode.NotSortable;
+        grid.CellEndEdit += Grid_CellEndEdit;
+        grid.CellFormatting += Grid_CellFormatting;
+        grid.CellToolTipTextNeeded += (sender, args) =>
+        {
+            if (args.RowIndex < 0 || args.ColumnIndex < 0) return;
+            args.ToolTipText = grid.Rows[args.RowIndex].Cells[args.ColumnIndex].Value?.ToString() ?? string.Empty;
+        };
+        gridBox.Controls.Add(grid);
+
+        var actions = new Panel { Dock = DockStyle.Bottom, Height = FormKit.ControlH + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackDark };
+        Controls.Add(actions);
+        var row = new FormKit.Row(actions, FormKit.PagePad, FormKit.RowGapSm, FormKit.ControlH);
+
+        var btnRefresh = UIFactory.GhostButton(S.Refresh, 0, 0, 100, FormKit.ControlH);
+        btnRefresh.Click += (sender, args) => LoadQueue();
+        var btnSave = UIFactory.GhostButton(S.SaveCorrections, 0, 0, 150, FormKit.ControlH);
+        btnSave.Click += (sender, args) => PersistQueue(S.CorrectionsSaved);
+        btnImportValid = UIFactory.SuccessButton(S.ImportCorrectedRows, 0, 0, 205, FormKit.ControlH);
+        btnImportValid.Click += BtnImportValid_Click;
+        var btnDelete = UIFactory.DangerButton(S.DeleteSavedRow, 0, 0, 175, FormKit.ControlH);
+        btnDelete.Click += BtnDelete_Click;
+        row.Add(btnRefresh);
+        row.Add(btnSave);
+        row.Add(btnImportValid);
+        row.Add(btnDelete);
+
+        lblMessage = new ModernTextLabel
+        {
+            Font = ThemeManager.Small,
+            ForeColor = ThemeManager.TextSecondary,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+        };
+        actions.Controls.Add(lblMessage);
+        void LayoutMessage()
+        {
+            int messageWidth = Math.Max(140, actions.ClientSize.Width - row.Used - FormKit.PagePad * 3);
+            lblMessage.Size = new Size(messageWidth, FormKit.ControlH);
+            lblMessage.Location = new Point(FormKit.PagePad, FormKit.RowGapSm);
+        }
+        actions.Resize += (sender, args) => LayoutMessage();
+        actions.HandleCreated += (sender, args) => LayoutMessage();
+        LayoutMessage();
+
+        var top = new Panel { Dock = DockStyle.Top, Height = 116, BackColor = ThemeManager.BackDark };
+        Controls.Add(top);
+        var stack = new Stack(top, FormKit.PagePad, FormKit.PagePad);
+        stack.Title(S.CorrectionsPageTitle);
+        stack.Note(S.CorrectionsPageHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+        lblCount = FormKit.Note(string.Empty, ThemeManager.SmallBold, ThemeManager.TextMuted);
+        FormKit.Right(top, lblCount, FormKit.PagePad, stack.Y);
+    }
+
+    /// <summary>Reloads the durable queue when this cached page is opened again.</summary>
+    public void RefreshQueue() => LoadQueue();
+
+    private void LoadQueue()
+    {
+        try
+        {
+            rows = ImportValidationService.ValidateForImport(EmployeeImportStagingService.Load());
+            RenderRows();
+            lblMessage.ForeColor = rows.Count == 0 ? ThemeManager.TextMuted : ThemeManager.TextSecondary;
+            lblMessage.Text = rows.Count == 0 ? S.SavedRowsEmpty : S.CorrectionsPageHintShort;
+        }
+        catch (Exception exception)
+        {
+            rows = [];
+            RenderRows();
+            ShowMessage(exception.Message, ThemeManager.Danger);
+        }
+    }
+
+    private void RenderRows()
+    {
+        int valid = rows.Count(row => row.IsValid);
+        int invalid = rows.Count - valid;
+        lblCount.Text = rows.Count == 0
+            ? S.SavedRowsEmpty
+            : $"{S.ValidRows}: {PersianDigits.ToPersian(valid.ToString())}   ·   {S.InvalidRows}: {PersianDigits.ToPersian(invalid.ToString())}";
+        btnImportValid.Enabled = valid > 0;
+        btnImportValid.Text = $"{S.ImportCorrectedRows} ({PersianDigits.ToPersian(valid.ToString())})";
+
+        grid.SuspendLayout();
+        grid.Rows.Clear();
+        foreach (ImportValidationService.ImportRow row in rows)
+        {
+            Employee employee = row.Employee ?? new Employee();
+            int index = grid.Rows.Add(
+                row.WorksheetName ?? string.Empty,
+                row.RowNumber,
+                row.IsValid ? S.RowValid : row.IsDuplicate ? S.RowDuplicate : S.RowInvalid,
+                BuildErrorText(row),
+                employee.FirstName ?? string.Empty,
+                employee.LastName ?? string.Empty,
+                employee.FatherName ?? string.Empty,
+                ImportValidationService.NormalizeNationalCode(employee.NationalCode),
+                employee.Phone ?? string.Empty,
+                employee.BankAccount ?? string.Empty,
+                employee.Department ?? string.Empty,
+                employee.Position ?? string.Empty,
+                employee.PassportNumber ?? string.Empty,
+                ShamsiDate.ToShamsi(employee.BirthDate),
+                employee.Education ?? string.Empty,
+                employee.AcademicDegree ?? string.Empty,
+                employee.MilitaryServiceStatus ?? string.Empty,
+                ShamsiDate.ToShamsi(employee.HireDate, string.Empty),
+                ShamsiDate.ToShamsi(employee.ExitDate, string.Empty),
+                employee.Address ?? string.Empty);
+            grid.Rows[index].Tag = row;
+        }
+        grid.ResumeLayout();
+        grid.ClearSelection();
+    }
+
+    private static string BuildErrorText(ImportValidationService.ImportRow row)
+    {
+        if (!string.IsNullOrWhiteSpace(row.DuplicateReason))
+        {
+            if (row.DuplicateOfRow.HasValue)
+                return $"{row.DuplicateReason} — {S.Worksheet} {row.DuplicateOfWorksheet ?? row.WorksheetName}، {S.RowNum} {row.DuplicateOfRow}";
+            return row.DuplicateReason;
+        }
+        return row.ErrorSummary ?? string.Empty;
+    }
+
+    private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= rows.Count) return;
+        ImportValidationService.ImportRow row = rows[e.RowIndex];
+        e.CellStyle!.BackColor = row.IsValid ? ThemeManager.BackMedium
+            : row.IsDuplicate ? ThemeManager.BackWarn
+            : ThemeManager.BackError;
+        e.CellStyle.SelectionBackColor = row.IsValid ? ThemeManager.Accent : ThemeManager.Warning;
+        if (grid.Columns[e.ColumnIndex].Name == "Status")
+        {
+            e.CellStyle.ForeColor = row.IsValid ? ThemeManager.Success
+                : row.IsDuplicate ? ThemeManager.Warning
+                : ThemeManager.Danger;
+            e.CellStyle.Font = ThemeManager.SmallBold;
+        }
+    }
+
+    /// <summary>
+    /// Converts a blank cell to an empty string rather than dereferencing a null grid value. A
+    /// blank is intentionally retained and simply becomes a visible validation error until the
+    /// user fills it again; it is never an application error.
+    /// </summary>
+    private void Grid_CellEndEdit(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= rows.Count || e.ColumnIndex < 0) return;
+        string column = grid.Columns[e.ColumnIndex].Name;
+        if (column is "Sheet" or "Row" or "Status" or "Errors") return;
+
+        try
+        {
+            Employee employee = rows[e.RowIndex].Employee ??= new Employee();
+            string value = grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString()?.Trim() ?? string.Empty;
+            switch (column)
+            {
+                case "FirstName": employee.FirstName = value; break;
+                case "LastName": employee.LastName = value; break;
+                case "FatherName": employee.FatherName = value; break;
+                case "NationalCode": employee.NationalCode = value; break;
+                case "Phone": employee.Phone = value; break;
+                case "BankAccount": employee.BankAccount = value; break;
+                case "Department": employee.Department = value; break;
+                case "Position": employee.Position = value; break;
+                case "Passport": employee.PassportNumber = value; break;
+                case "BirthDate":
+                    if (!TryParseDate(value, out DateTime? birthDate)) { RejectInvalidDate(); return; }
+                    employee.BirthDate = birthDate ?? DateTime.MinValue;
+                    break;
+                case "Education": employee.Education = value; break;
+                case "Degree": employee.AcademicDegree = value; break;
+                case "Military": employee.MilitaryServiceStatus = value; break;
+                case "HireDate":
+                    if (!TryParseDate(value, out DateTime? hireDate)) { RejectInvalidDate(); return; }
+                    employee.HireDate = hireDate;
+                    break;
+                case "ExitDate":
+                    if (!TryParseDate(value, out DateTime? exitDate)) { RejectInvalidDate(); return; }
+                    employee.ExitDate = exitDate;
+                    break;
+                case "Address": employee.Address = value; break;
+                default: return;
+            }
+
+            PersistQueue(S.CorrectionsSaved);
+        }
+        catch (Exception exception)
+        {
+            // Editing should never take down the page. The existing disk queue remains intact if
+            // persistence itself fails, and the user sees the actual error in the status strip.
+            ShowMessage(exception.Message, ThemeManager.Danger);
+        }
+    }
+
+    private void RejectInvalidDate()
+    {
+        // Do not keep an unparsable string in a DateTime-backed model. Restore the last saved
+        // value, explain the problem, and leave the durable queue untouched.
+        RenderRows();
+        ShowMessage(S.EnterDate, ThemeManager.Danger);
+    }
+
+    private static bool TryParseDate(string raw, out DateTime? date)
+    {
+        raw = PersianDigits.ToLatin(raw).Trim();
+        if (raw.Length == 0)
+        {
+            date = null;
+            return true;
+        }
+
+        string[] parts = raw.Split('/', '-');
+        if (parts.Length == 3 && int.TryParse(parts[0], out int year) && year is >= 1300 and <= 1500)
+        {
+            date = ShamsiDate.FromShamsi($"{parts[0]}/{parts[1]}/{parts[2]}");
+            return date.HasValue;
+        }
+
+        if (DateTime.TryParse(raw, out DateTime parsed))
+        {
+            date = parsed;
+            return true;
+        }
+
+        date = null;
+        return false;
+    }
+
+    private void PersistQueue(string successMessage)
+    {
+        try
+        {
+            EmployeeImportStagingService.Save(rows.Select(row => row.ToCandidate()));
+            rows = ImportValidationService.ValidateForImport(rows.Select(row => row.ToCandidate()));
+            RenderRows();
+            ShowMessage(successMessage, ThemeManager.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowMessage(exception.Message, ThemeManager.Danger);
+        }
+    }
+
+    private void BtnImportValid_Click(object? sender, EventArgs e)
+    {
+        AuthorizationService.Demand(AppPermission.ImportData);
+        var succeeded = new List<string>();
+        int failed = 0;
+        foreach (ImportValidationService.ImportRow row in rows.Where(row => row.IsValid).ToList())
+        {
+            try
+            {
+                EmployeeService.Create(row.Employee);
+                if (!string.IsNullOrWhiteSpace(row.StageId)) succeeded.Add(row.StageId);
+            }
+            catch
+            {
+                // Keep a late database error in the durable queue. It may become valid again
+                // after a department or network problem is resolved.
+                failed++;
+            }
+        }
+
+        EmployeeImportStagingService.Remove(succeeded);
+        mainForm.RefreshEmployees();
+        LoadQueue();
+        int imported = succeeded.Count;
+        ShowMessage(S.LabelValue(S.ImportComplete,
+            failed == 0 ? PersianDigits.ToPersian(imported.ToString())
+                : $"{PersianDigits.ToPersian(imported.ToString())} — {PersianDigits.ToPersian(failed.ToString())} {S.InvalidRows}"),
+            failed == 0 ? ThemeManager.Success : ThemeManager.Warning);
+    }
+
+    private void BtnDelete_Click(object? sender, EventArgs e)
+    {
+        if (grid.SelectedRows.Count == 0 || grid.SelectedRows[0].Tag is not ImportValidationService.ImportRow row) return;
+        if (MessageBox.Show(S.DeleteSavedRowConfirm, S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+
+        if (!string.IsNullOrWhiteSpace(row.StageId))
+            EmployeeImportStagingService.Remove([row.StageId]);
+        LoadQueue();
+        ShowMessage(S.DeleteSavedRow, ThemeManager.Success);
+    }
+
+    private void ShowMessage(string text, Color color)
+    {
+        lblMessage.ForeColor = color;
+        lblMessage.Text = text;
+    }
+}

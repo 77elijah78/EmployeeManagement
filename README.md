@@ -31,37 +31,36 @@
 ### Prerequisites
 
 - **Visual Studio 2022 v17.12+** with .NET 10 SDK
-- **SQL Server** — *optional, app runs in Demo Mode without it*
+- **SQL Server** — required for released/production operation
 
 ### Run the application
 
 1. Open `EmployeeManagement.sln` in Visual Studio
-2. Press **F5**
-3. Login credentials are pre-filled — click **Sign In**
+2. Set `EMPLOYEE_MANAGEMENT_CONNECTION_STRING` for the SQL Server you will use
+3. Press **F5**
+4. Sign in with a database account (the seeded initial account is documented below)
 
-The app ships in **Demo Mode** with 10 sample employees, 10 orders, and 26 time log entries — no database required.
+The released app starts in **SQL Server mode**. Before the first production launch, run the scripts in `Database/` and configure the production connection string as described below. A local mock-data mode remains available only for deliberate development/testing.
 
 The whole interface is set in **B Yekan+**, loaded at startup from `Assets/BYekan+.ttf` and `Assets/BYekan+ Bold.ttf` (regular + bold faces of the same family, so bold is the real face and not a synthesised one). Both files are copied beside the executable for folder publishes and embedded for single-file publishing. If they are missing, the app falls back to an installed Yekan, then to `IranYekan.ttf`/`.otf` in `Assets` if you supply one, and only then to Segoe UI — which has no Persian of its own and renders Arabic-script text through a substitution face.
 
 To change the typeface, drop a different `.ttf`/`.otf` into `Assets` and add it to the `AppFontFileNames` list in `Helpers/ThemeManager.cs`; every face in the theme is built from that one family. Font sizes live together in `ThemeManager.Initialize`.
 
-### Switch to SQL Server
+### Production SQL Server connection
 
-Open `Services/AppSettings.cs` and set:
+`Services/AppSettings.cs` now defaults to:
 
 ```csharp
 public static bool UseMockData { get; set; } = false;
 ```
 
-Then configure `Data/DatabaseHelper.cs` with your connection string:
+Set the production server's `EMPLOYEE_MANAGEMENT_CONNECTION_STRING` environment variable instead of putting a server password in source control. For example:
 
-```csharp
-// SQL Server Express
-"Server=.\SQLEXPRESS;Integrated Security=True;TrustServerCertificate=True;"
-
-// LocalDB
-"Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True;"
+```text
+Server=SQL-PRODUCTION;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=replace-this-on-the-server;TrustServerCertificate=True;
 ```
+
+If the variable is absent, the app falls back to the local integrated-security connection in `Data/DatabaseHelper.cs`, which is useful for a developer workstation. To deliberately use sample in-memory data during development only, set `UseMockData` to `true` locally.
 
 Run the scripts in `Database/` in order for SQL Server mode. If upgrading an existing database, run `Database/07_EmployeeEnhancements.sql` for employee/recycle-bin fields and `Database/08_UserPermissions.sql` for root-admin permissions and department scopes. Default login: **admin** / **Admin@123**.
 
@@ -99,8 +98,9 @@ The sidebar logo and Windows application icon both use `Assets/app.ico`.
 1. Navigate to **Import / Add** → **Import from Excel** tab
 2. Click **Browse .xlsx File** and select your spreadsheet
 3. The app parses **every worksheet** that contains employee headers, validates each row, and shows a preview grid with its source sheet and row number
-4. Invalid or duplicate rows are retained in the editable preview and staged locally; correct them in place now or use **Load staged rows** later
-5. Click **Import All Valid Rows** to add only valid rows to the system; unresolved rows remain staged
+4. Invalid or duplicate rows are shown read-only and automatically saved in the durable **اصلاح ردیف‌های ذخیره‌شده** section
+5. Click **اصلاح ردیف‌های ذخیره‌شده** on the Excel-import page to open the separate correction section; edit them safely even after closing and reopening the app, and blank cells remain validation errors rather than crashing the program
+6. Click **Import All Valid Rows** to add only valid rows to the system; unresolved rows remain staged
 
 Header names are matched by label, not by position, so a file can carry its columns in any order.
 The template the app writes is headed with the app's own Persian labels — the English field names
@@ -113,9 +113,12 @@ and lets you drop the ones you do not want.
 |--------|----------|-------------|
 | `FirstName` | ✅ | Employee first name |
 | `LastName` | ✅ | Employee last name |
+| `FatherName` | ✅ | Father's name |
+| `NationalCode` | ✅ | Exactly 10 digits and unique in the system/workbook |
+| `Phone` | ✅ | Phone number |
+| `BankAccount` | ✅ | 24-digit bank account / IBAN value |
 | `Email` | Optional | Email address |
-| `Phone` | Optional | Phone number |
-| `Department` | Optional | Defaults to Engineering |
+| `Department` | Optional | Department name |
 | `Position` | Optional | Job title |
 | `HireDate` | Optional | `yyyy-MM-dd`, or Shamsi `۱۴۰۳/۰۷/۱۹` — a Shamsi-looking year is converted; an absent value remains blank |
 | `Education` | Optional | Training/course information |

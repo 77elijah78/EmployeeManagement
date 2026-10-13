@@ -24,10 +24,20 @@ namespace EmployeeManagement.Data;
 public static class DatabaseHelper
 {
     // ────────────────────────────────────────────────────────────
-    //  CHANGE THIS to your SQL Server address
+    //  Production connection: set EMPLOYEE_MANAGEMENT_CONNECTION_STRING on the server.
+    //  The local integrated-security fallback keeps developer machines convenient without
+    //  putting a production host name or password in source control.
     // ────────────────────────────────────────────────────────────
-    public static string ConnectionString { get; set; } =
+    private const string LocalDevelopmentConnection =
         "Server=localhost;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;";
+
+    public static string ConnectionString { get; set; } = ResolveConnectionString();
+
+    private static string ResolveConnectionString()
+    {
+        string? configured = Environment.GetEnvironmentVariable("EMPLOYEE_MANAGEMENT_CONNECTION_STRING");
+        return string.IsNullOrWhiteSpace(configured) ? LocalDevelopmentConnection : configured;
+    }
 
     /// <summary>Creates a new connection to the database.</summary>
     public static SqlConnection GetConnection() => new(ConnectionString);

@@ -10,6 +10,12 @@ namespace EmployeeManagement.Services;
 /// </summary>
 public sealed class EmployeeImportCandidate
 {
+    /// <summary>
+    /// Stable local identity for a staged row. It is deliberately independent from the visible
+    /// worksheet/row label so two different workbooks can both contain «Sheet1 / row 2» without
+    /// one recovery record replacing the other.
+    /// </summary>
+    public string StageId { get; set; } = string.Empty;
     public string WorksheetName { get; set; } = string.Empty;
     public int RowNumber { get; set; }
     public Employee Employee { get; set; } = new();
@@ -29,6 +35,8 @@ public static class ImportValidationService
 {
     public class ImportRow
     {
+        /// <summary>Stable local identity used by the persistent recovery queue.</summary>
+        public string StageId { get; set; } = string.Empty;
         /// <summary>Visible source worksheet. Empty is used only by older callers without a workbook source.</summary>
         public string WorksheetName { get; set; } = string.Empty;
         public int RowNumber { get; set; }
@@ -46,6 +54,7 @@ public static class ImportValidationService
 
         public EmployeeImportCandidate ToCandidate() => new()
         {
+            StageId = StageId,
             WorksheetName = WorksheetName,
             RowNumber = RowNumber,
             Employee = Employee,
@@ -113,6 +122,7 @@ public static class ImportValidationService
             Employee emp = candidate.Employee ?? new Employee();
             var row = new ImportRow
             {
+                StageId = candidate.StageId ?? string.Empty,
                 WorksheetName = candidate.WorksheetName ?? string.Empty,
                 RowNumber = candidate.RowNumber,
                 Employee = emp,
@@ -169,7 +179,12 @@ public static class ImportValidationService
                 row.Errors.Add(S.LabelValue(S.Phone, S.NC10Digits));
 
             // ── Dates ──
-            if (emp.BirthDate > DateTime.Today)
+            // BirthDate is a non-nullable model field because the SQL schema requires it. The
+            // correction grid represents a deliberately cleared value as DateTime.MinValue so it
+            // remains a normal validation error instead of reaching a database write/crash.
+            if (emp.BirthDate == DateTime.MinValue)
+                row.Errors.Add(S.LabelValue(S.BirthDate, S.EnterDate));
+            else if (emp.BirthDate > DateTime.Today)
                 row.Errors.Add(S.LabelValue(S.BirthDate, S.BirthInPast));
 
             if (emp.ExitDate.HasValue && emp.HireDate.HasValue && emp.ExitDate.Value < emp.HireDate.Value)

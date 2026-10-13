@@ -41,7 +41,7 @@ public class ImportEmployeesView : UserControl
     private Panel excelTop = null!, importBand = null!;
     private ModernTextLabel lblFilePath = null!, lblExcelMsg = null!, lblPreviewCount = null!;
     private DataGridView previewGrid = null!;
-    private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!, btnLoadStaged = null!;
+    private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!;
     private RoundedButton btnColsAll = null!, btnColsNone = null!;
     private List<EmployeeImportCandidate> parsedEmployees = [];
     private CheckedListBox clbImportCols = null!;
@@ -54,9 +54,6 @@ public class ImportEmployeesView : UserControl
 
     private List<ImportValidationService.ImportRow> validatedRows = [];
     private List<ImportValidationService.ImportRow> shownRows = [];
-    // Source identity of rows that must survive until they are actually written, even after an
-    // edit turns them from invalid into valid.
-    private readonly HashSet<string> recoveryRowKeys = new(StringComparer.Ordinal);
     private Panel gridHost = null!;
 
     public ImportEmployeesView(MainForm main)
@@ -407,10 +404,10 @@ public class ImportEmployeesView : UserControl
         // validation report is for. A column that does not fit scrolls, and its full text is in
         // the cell tooltip.
         previewGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        // Failed/duplicate rows are deliberately editable in place. This turns the preview into
-        // a recovery queue: fix a national code (or any required field) and import it without
-        // having to recreate a workbook.
-        previewGrid.ReadOnly = false;
+        // This is intentionally a read-only report. Problem rows are persisted automatically
+        // and corrected from the separate «ردیف‌های ذخیره‌شده» page, so importing a new workbook
+        // can never accidentally mutate its recovery queue in the middle of a parse.
+        previewGrid.ReadOnly = true;
         previewGrid.ShowCellToolTips = true;
         previewGrid.CellToolTipTextNeeded += (s, e) =>
         {
@@ -443,7 +440,6 @@ public class ImportEmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "Address",     HeaderText = S.Address,      Width = 240 },
         ]);
         previewGrid.CellFormatting += PreviewGrid_CellFormatting;
-        previewGrid.CellEndEdit += PreviewGrid_CellEndEdit;
         // Painted on the grid's own surface because a docked child covers the panel behind it.
         previewGrid.Paint += (s, e) =>
         {
@@ -476,14 +472,14 @@ public class ImportEmployeesView : UserControl
         btnBrowse.Click += BtnBrowseExcel_Click;
         var btnTemplate = UIFactory.GhostButton(S.DownloadTemplate, 0, 0, 180, FormKit.InputH);
         btnTemplate.Click += BtnDownloadTemplate_Click;
-        btnLoadStaged = UIFactory.GhostButton(S.LoadStagedRows, 0, 0, 210, FormKit.InputH);
-        btnLoadStaged.Click += (s2, e) => LoadStagedRows();
+        var btnCorrections = UIFactory.GhostButton(S.NavImportCorrections, 0, 0, 205, FormKit.InputH);
+        btnCorrections.Click += (s2, e) => mainForm.NavigateToImportCorrections();
 
         int yFile = s.Y;
         var fileRow = new FormKit.Row(top, FormKit.CardPad, yFile, FormKit.InputH);
         fileRow.Add(btnBrowse, 160);
         fileRow.Add(btnTemplate, 180);
-        fileRow.Add(btnLoadStaged, 210);
+        fileRow.Add(btnCorrections, 205);
 
         // The path gets exactly what the two buttons leave it, and stops there: the box is that
         // width from the start, so a longer file name ellipsises inside it instead of growing
@@ -636,57 +632,11 @@ public class ImportEmployeesView : UserControl
         }
     }
 
-    /// <summary>
-    /// Applies an in-place correction to its backing employee row, then validates the entire
-    /// current queue again because a national-code change can resolve (or create) a duplicate in
-    /// another worksheet as well.
-    /// </summary>
-    private void PreviewGrid_CellEndEdit(object? sender, DataGridViewCellEventArgs e)
-    {
-        if (e.RowIndex < 0 || e.RowIndex >= shownRows.Count || e.ColumnIndex < 0) return;
-        string column = previewGrid.Columns[e.ColumnIndex].Name;
-        if (column is "Sheet" or "Row" or "Status" or "Errors") return;
-
-        var employee = shownRows[e.RowIndex].Employee;
-        string value = previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString()?.Trim() ?? string.Empty;
-        switch (column)
-        {
-            case "FirstName": employee.FirstName = value; break;
-            case "LastName": employee.LastName = value; break;
-            case "FatherName": employee.FatherName = value; break;
-            case "NatCode": employee.NationalCode = value; break;
-            case "Passport": employee.PassportNumber = value; break;
-            case "BirthDate": employee.BirthDate = ParseDateCell(value) ?? employee.BirthDate; break;
-            case "Phone": employee.Phone = value; break;
-            case "BankAccount": employee.BankAccount = value; break;
-            case "Department": employee.Department = value; break;
-            case "Position": employee.Position = value; break;
-            case "Education": employee.Education = value; break;
-            case "Degree": employee.AcademicDegree = value; break;
-            case "Military": employee.MilitaryServiceStatus = value; break;
-            case "HireDate": employee.HireDate = ParseDateCell(value); break;
-            case "ExitDate": employee.ExitDate = ParseDateCell(value); break;
-            case "Address": employee.Address = value; break;
-            default: return;
-        }
-
-        recoveryRowKeys.Add(RecoveryKey(shownRows[e.RowIndex]));
-        RevalidateCurrentRows(saveStage: true);
-    }
-
+    /// <summary>Uses the durable row identity when available; older staged rows retain a safe fallback.</summary>
     private static string RecoveryKey(ImportValidationService.ImportRow row)
-        => $"{row.WorksheetName}\u001F{row.RowNumber}";
-
-    /// <summary>Revalidates all visible source rows and keeps the recovery subset on disk.</summary>
-    private void RevalidateCurrentRows(bool saveStage)
-    {
-        var candidates = validatedRows.Select(row => row.ToCandidate()).ToList();
-        parsedEmployees = candidates;
-        validatedRows = ImportValidationService.ValidateForImport(candidates);
-        if (saveStage)
-            EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
-        RenderPreview();
-    }
+        => !string.IsNullOrWhiteSpace(row.StageId)
+            ? row.StageId
+            : $"{row.WorksheetName}\u001F{row.RowNumber}";
 
     private void BtnBrowseExcel_Click(object? sender, EventArgs e)
     {
@@ -706,33 +656,6 @@ public class ImportEmployeesView : UserControl
         skippedImportFields.Clear();
         importColsKey = "";
         ParseExcelFile(ofd.FileName);
-    }
-
-    /// <summary>Loads unresolved rows left by an earlier employee import attempt.</summary>
-    private void LoadStagedRows()
-    {
-        var candidates = EmployeeImportStagingService.Load()
-            .Where(candidate => candidate.Employee is not null)
-            .ToList();
-        if (candidates.Count == 0)
-        {
-            lblExcelMsg.ForeColor = ThemeManager.TextMuted;
-            lblExcelMsg.Text = S.NoRowsInFile;
-            return;
-        }
-
-        currentImportPath = string.Empty;
-        parsedEmployees = candidates;
-        validatedRows = ImportValidationService.ValidateForImport(candidates);
-        recoveryRowKeys.Clear();
-        foreach (var row in validatedRows) recoveryRowKeys.Add(RecoveryKey(row));
-        showOnlyDuplicates = false;
-        lblFilePath.Text = S.StagedRows;
-        lblFilePath.ForeColor = ThemeManager.Warning;
-        ClearImportColumnPicker();
-        RenderPreview();
-        lblExcelMsg.ForeColor = ThemeManager.Warning;
-        lblExcelMsg.Text = $"{S.StagedRowsLoaded} — {S.StagedRowsHint}";
     }
 
     /// <summary>Rows the grid is currently showing — all of them, or only the duplicates.</summary>
@@ -776,7 +699,6 @@ public class ImportEmployeesView : UserControl
         parsedEmployees.Clear();
         validatedRows.Clear();
         shownRows.Clear();
-        recoveryRowKeys.Clear();
         previewGrid.Rows.Clear();
         lblPreviewCount.Text = "";
         lblExcelMsg.Text = "";
@@ -872,8 +794,8 @@ public class ImportEmployeesView : UserControl
                     string firstName = Get("FirstName");
                     string lastName = Get("LastName");
                     // A row with only a national code/phone/etc. is an invalid employee, not an
-                    // empty row. Keep it in the editable recovery queue; only rows with no
-                    // selected employee data at all are ignored (the Row/serial column alone is
+                    // empty row. Save it to the separate durable correction queue; only rows with
+                    // no selected employee data at all are ignored (the Row/serial column alone is
                     // deliberately not enough to make a template row into an error).
                     bool hasAnyEmployeeValue = colMap
                         .Where(pair => !string.Equals(pair.Key, "Row", StringComparison.OrdinalIgnoreCase))
@@ -910,6 +832,10 @@ public class ImportEmployeesView : UserControl
 
                     parsedEmployees.Add(new EmployeeImportCandidate
                     {
+                        // Stable across restarts/re-parses of the same source row. The separate
+                        // correction queue can therefore update this row without replacing errors
+                        // staged from a different workbook that happens to use the same sheet name.
+                        StageId = CreateStageId(filePath, worksheet.Name, rowNumber),
                         WorksheetName = worksheet.Name,
                         RowNumber = rowNumber,
                         Employee = employee,
@@ -919,20 +845,19 @@ public class ImportEmployeesView : UserControl
 
             validatedRows = ImportValidationService.ValidateForImport(parsedEmployees);
             // Persist recoverable failures as soon as the workbook is read, not only after the
-            // user presses Import. Closing the page/app at this point therefore cannot discard
-            // invalid national codes or duplicate rows that still need correction.
-            if (validatedRows.Any(row => !row.IsValid))
-            {
-                foreach (var row in validatedRows.Where(row => !row.IsValid))
-                    recoveryRowKeys.Add(RecoveryKey(row));
-                EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
-            }
+            // user presses Import. They are merged into the separate durable correction queue,
+            // so parsing a new workbook cannot erase unfinished rows from a previous one.
+            var problemRows = validatedRows.Where(row => !row.IsValid).ToList();
+            if (problemRows.Count > 0)
+                EmployeeImportStagingService.Merge(problemRows);
             RenderPreview();
-            if (usableSheets.Count > 1 && validatedRows.Count > 0)
+            if (problemRows.Count > 0)
             {
-                lblExcelMsg.ForeColor = ThemeManager.TextSecondary;
-                lblExcelMsg.Text = $"{usableSheets.Count} {S.Worksheet} — {lblExcelMsg.Text}";
+                lblExcelMsg.ForeColor = ThemeManager.Warning;
+                lblExcelMsg.Text = $"{lblExcelMsg.Text} — {S.ImportIssuesSaved} {PersianDigits.ToPersian(problemRows.Count.ToString())}";
             }
+            if (usableSheets.Count > 1 && validatedRows.Count > 0)
+                lblExcelMsg.Text = $"{usableSheets.Count} {S.Worksheet} — {lblExcelMsg.Text}";
         }
         catch (Exception ex)
         {
@@ -940,6 +865,10 @@ public class ImportEmployeesView : UserControl
             lblExcelMsg.Text = S.LabelValue(S.ParseError, ex.Message);
         }
     }
+
+    /// <summary>Stable source key for a row placed in the durable correction queue.</summary>
+    private static string CreateStageId(string filePath, string worksheetName, int rowNumber)
+        => $"{Path.GetFullPath(filePath)}\u001F{worksheetName}\u001F{rowNumber}";
 
     /// <summary>
     /// Finds an employee header row in one worksheet. The normal first row is preferred; the
@@ -1212,20 +1141,19 @@ public class ImportEmployeesView : UserControl
     {
         int imported = 0, skipped = 0, duplicates = 0;
         var remaining = new List<ImportValidationService.ImportRow>();
+        var successfullyImportedIds = new List<string>();
 
         foreach (var row in validatedRows)
         {
             if (row.IsDuplicate)
             {
                 duplicates++;
-                recoveryRowKeys.Add(RecoveryKey(row));
                 remaining.Add(row);
                 continue;
             }
             if (!row.IsValid)
             {
                 skipped++;
-                recoveryRowKeys.Add(RecoveryKey(row));
                 remaining.Add(row);
                 continue;
             }
@@ -1233,41 +1161,37 @@ public class ImportEmployeesView : UserControl
             try
             {
                 EmployeeService.Create(row.Employee);
-                recoveryRowKeys.Remove(RecoveryKey(row));
+                successfullyImportedIds.Add(RecoveryKey(row));
                 imported++;
             }
             catch
             {
-                // Do not lose a row because a late database constraint/network error occurred.
-                // It stays editable in the same page and is written to the recovery stage below.
+                // A late database constraint/network error is also a correction task. Keep it
+                // in the durable queue rather than exposing an editable import preview.
                 skipped++;
-                recoveryRowKeys.Add(RecoveryKey(row));
                 remaining.Add(row);
             }
         }
 
+        EmployeeImportStagingService.Remove(successfullyImportedIds);
         parsedEmployees = remaining.Select(row => row.ToCandidate()).ToList();
         if (remaining.Count > 0)
         {
             validatedRows = ImportValidationService.ValidateForImport(parsedEmployees);
-            // Include any late write failure as well as validation failures, so a temporary
-            // database problem cannot silently discard a row that was otherwise valid.
-            recoveryRowKeys.IntersectWith(validatedRows.Select(RecoveryKey));
-            foreach (var row in validatedRows) recoveryRowKeys.Add(RecoveryKey(row));
-            EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
+            // Keep only this workbook's remaining failures up to date; Merge deliberately leaves
+            // correction rows from every other workbook alone.
+            EmployeeImportStagingService.Merge(validatedRows);
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Warning;
             lblExcelMsg.Text = S.LabelValue(S.ImportComplete,
                 $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : ""))
-                + $" — {S.StagedRowsHint}";
+                + $" — {S.CorrectionsPageHint}";
         }
         else
         {
             parsedEmployees.Clear();
             validatedRows.Clear();
             shownRows.Clear();
-            recoveryRowKeys.Clear();
-            EmployeeImportStagingService.Clear();
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Success;
             lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported);

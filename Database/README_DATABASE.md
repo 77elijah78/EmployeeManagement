@@ -61,20 +61,16 @@ Open **SSMS** on the server and run the scripts **in order**:
 
 ## Step 5: Configure the App
 
-On each **client PC**, open `Data/DatabaseHelper.cs` and set:
+On each **client PC** (or in the deployment environment), set the production connection through
+an environment variable; do not put the server password in `DatabaseHelper.cs` or source control:
 
-```csharp
-private const string ServerConnectionString =
-    "Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourStrongPassword@2026;TrustServerCertificate=True;";
+```powershell
+setx EMPLOYEE_MANAGEMENT_CONNECTION_STRING "Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourStrongPassword@2026;TrustServerCertificate=True;"
 ```
 
-Replace `192.168.1.100` with your server's IP address.
-
-Then in `Services/AppSettings.cs`:
-
-```csharp
-public static bool UseMockData { get; set; } = false;
-```
+Replace `192.168.1.100` with your server's IP address, then restart the application so it receives
+the new environment. The application defaults to `UseMockData = false`; mock data should only be
+turned on explicitly for a local development test.
 
 ## Step 6: Test the Connection
 

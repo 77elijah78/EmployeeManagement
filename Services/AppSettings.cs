@@ -3,7 +3,9 @@ namespace EmployeeManagement.Services;
 public static class AppSettings
 {
     // ── Data mode ──
-    public static bool UseMockData { get; set; } = true;
+    // Released builds use SQL Server by default. Demo/mock data remains available only when an
+    // operator explicitly turns this switch on for local testing.
+    public static bool UseMockData { get; set; } = false;
 
     // ── Company branding ──
     public const string CompanyName     = "سیستم مدیریت اعضا";

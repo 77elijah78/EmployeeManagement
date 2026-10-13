@@ -14,14 +14,14 @@ public class MainForm : Form
     private RoundedButton btnFullscreen = null!, chipExitFullscreen = null!;
     private readonly List<NavButton> navButtons = [];
     private DashboardView? v0; private EmployeesView? v1; private DepartmentsView? v2;
-    private OrdersHistoryView? v4; private TimeTrackingView? v5; private ImportEmployeesView? v6; private SettingsView? v7; private BackupView? v8; private ExcelMergeView? v9; private DeletedEmployeesView? v10;
+    private OrdersHistoryView? v4; private TimeTrackingView? v5; private ImportEmployeesView? v6; private SettingsView? v7; private BackupView? v8; private ExcelMergeView? v9; private DeletedEmployeesView? v10; private ImportRecoveryView? v11;
 
     /// <summary>
     /// Views whose whole point is a table, so the table can take the whole screen: employees,
     /// departments, order history, attendance and the Excel merge grid. Dashboard and the
     /// forms stay chrome-visible because they are laid out as fixed cards.
     /// </summary>
-    private static readonly HashSet<int> FullscreenViews = [1, 2, 4, 5, 6, 7, 10];
+    private static readonly HashSet<int> FullscreenViews = [1, 2, 4, 5, 6, 7, 10, 11];
 
     private bool isFullscreen;
     private Rectangle restoreBounds;
@@ -255,11 +255,12 @@ public class MainForm : Form
         8 => AppPermission.ManageBackup,
         9 => AppPermission.ManageSettings,
         10 => AppPermission.DeleteEmployees,
+        11 => AppPermission.ImportData,
         _ => AppPermission.ViewDashboard,
     };
 
     private bool CanNavigateTo(int index)
-        => index >= 0 && index < navButtons.Count && AuthorizationService.Can(NavigationPermission(index));
+        => index is >= 0 and <= 11 && AuthorizationService.Can(NavigationPermission(index));
 
     /// <summary>Hides inaccessible destinations and compacts the sidebar instead of leaving dead gaps.</summary>
     private void ApplyNavigationPermissions()
@@ -289,21 +290,24 @@ public class MainForm : Form
         if (isFullscreen) ExitFullscreen();
         currentView = index;
         foreach (var nb in navButtons) nb.IsActive = nb.Index == index;
-        lblPageTitle.Text = navButtons[index].PageTitle;
+        lblPageTitle.Text = index < navButtons.Count ? navButtons[index].PageTitle : S.NavImportCorrections;
         PositionHeaderTitle();
         contentArea.Controls.Clear();
+        if (index == 11 && v11 is not null) v11.RefreshQueue();
         Control view = index switch
         {
             0 => v0 ??= new DashboardView(), 1 => v1 ??= new EmployeesView(this), 2 => v2 ??= new DepartmentsView(),
             3 => new CreateOrderView(empId), 4 => v4 ??= new OrdersHistoryView(), 5 => v5 ??= new TimeTrackingView(),
             6 => v6 ??= new ImportEmployeesView(this), 7 => v9 ??= new ExcelMergeView(), 8 => v8 ??= new BackupView(), 9 => v7 ??= new SettingsView(),
-            10 => v10 ??= new DeletedEmployeesView(this),
+            10 => v10 ??= new DeletedEmployeesView(this), 11 => v11 ??= new ImportRecoveryView(this),
             _ => v0 ??= new DashboardView(),
         };
         view.Dock = DockStyle.Fill; contentArea.Controls.Add(view);
     }
 
     public void NavigateToCreateOrder(int empId) => NavigateTo(3, empId);
+    /// <summary>Opens the durable correction queue from the Excel-import page.</summary>
+    public void NavigateToImportCorrections() => NavigateTo(11);
     public void RefreshEmployees() { v1 = null; v0 = null; v10 = null; }
 }
 
