@@ -325,12 +325,16 @@ public class CreateOrderView : UserControl
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
         if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
         int created = 0;
+        string? firstError = null;
         foreach (var emp in selected)
         {
             var order = MakeOrder(); order.EmployeeId = emp.Id; order.Status = "Pending"; order.CreatedByUserId = AuthService.CurrentUser?.Id ?? 1;
-            try { OrderService.Create(order); created++; } catch { }
+            // Never report full success when SQL Server rejected some orders: surface the
+            // first real error so a production-only failure is visible instead of silent.
+            try { OrderService.Create(order); created++; } catch (Exception ex) { firstError ??= ex.Message; }
         }
-        lblSuccess.Text = $"{S.OrderCreated} ({created} {S.EmployeeCount})"; ClearForm();
+        if (created > 0) { lblSuccess.Text = $"{S.OrderCreated} ({created} {S.EmployeeCount})"; ClearForm(); }
+        if (firstError != null) lblError.Text = S.LabelValue(S.Error, firstError);
     }
 
     private void BtnCreateExport_Click(object? sender, EventArgs e)
@@ -340,7 +344,9 @@ public class CreateOrderView : UserControl
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
         if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
-        foreach (var emp in selected) { var o = MakeOrder(); o.EmployeeId = emp.Id; o.Status = "Pending"; o.CreatedByUserId = AuthService.CurrentUser?.Id ?? 1; try { OrderService.Create(o); } catch { } }
+        string? firstOrderError = null;
+        foreach (var emp in selected) { var o = MakeOrder(); o.EmployeeId = emp.Id; o.Status = "Pending"; o.CreatedByUserId = AuthService.CurrentUser?.Id ?? 1; try { OrderService.Create(o); } catch (Exception ex) { firstOrderError ??= ex.Message; } }
+        if (firstOrderError != null) { lblError.Text = S.LabelValue(S.Error, firstOrderError); return; }
         var tpls = AppSettings.GetWordTemplates();
         if (tpls.Length == 0) { lblSuccess.Text = $"{S.OrderCreated}. {S.NoTemplates}"; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);

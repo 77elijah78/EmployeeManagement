@@ -3,7 +3,8 @@ name: Validate WinForms build
 on:
   push:
     branches:
-      - arena/2965fa99-employeemanagement
+      - "arena/**"
+      - master
   pull_request:
     branches:
       - master

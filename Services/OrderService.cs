@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using EmployeeManagement.Data;
 using EmployeeManagement.Models;
@@ -35,6 +36,15 @@ public static class OrderService
         ArgumentNullException.ThrowIfNull(order);
         AuthorizationService.Demand(AppPermission.CreateOrders);
         DemandOrderEmployeeScope(order.EmployeeId);
+        // NOT NULL columns must never receive a C# null (mock mode tolerates it, SQL Server
+        // does not), and text must fit the column widths from 02_CreateTables.sql.
+        order.OrderType = (order.OrderType ?? string.Empty).Trim();
+        if (order.OrderType.Length > 100) order.OrderType = order.OrderType[..100];
+        order.Title = (order.Title ?? string.Empty).Trim();
+        if (order.Title.Length > 300) order.Title = order.Title[..300];
+        order.Description ??= string.Empty;
+        order.Priority = string.IsNullOrWhiteSpace(order.Priority) ? "Normal" : order.Priority.Trim();
+        order.Status = string.IsNullOrWhiteSpace(order.Status) ? "Pending" : order.Status.Trim();
         return AppSettings.UseMockData ? MockCreate(order) : SqlCreate(order);
     }
 
@@ -143,10 +153,37 @@ public static class OrderService
 
     private static List<Order> SqlGetAll() { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} ORDER BY o.CreatedAt DESC").AsList(); }
     private static List<Order> SqlGetByEmp(int empId) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} WHERE o.EmployeeId=@E ORDER BY o.CreatedAt DESC", new { E = empId }).AsList(); }
-    private static List<Order> SqlGetByRange(DateTime f, DateTime t) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} WHERE o.CreatedAt>=@F AND o.CreatedAt<=@T ORDER BY o.CreatedAt DESC", new { F = f, T = t }).AsList(); }
+    // The history screen's "all time" filter passes DateTime.MinValue/MaxValue. Sent as the
+    // legacy SQL `datetime` type those overflow (1753–9999) and the whole list fails to load
+    // on SQL Server while mock mode works — so every date that reaches SQL is typed
+    // DateTime2 explicitly and clamped into its range.
+    private static DateTime ClampDateTime2(DateTime value)
+        => value < new DateTime(1753, 1, 1) ? new DateTime(1753, 1, 1) : value;
+
+    private static List<Order> SqlGetByRange(DateTime f, DateTime t)
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        var p = new DynamicParameters();
+        p.Add("@F", ClampDateTime2(f), DbType.DateTime2);
+        p.Add("@T", t, DbType.DateTime2);
+        return c.Query<Order>($"{SqlSelect} WHERE o.CreatedAt>=@F AND o.CreatedAt<=@T ORDER BY o.CreatedAt DESC", p).AsList();
+    }
     private static List<Order> SqlGetByStatus(string s) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} WHERE o.Status=@S ORDER BY o.CreatedAt DESC", new { S = s }).AsList(); }
 
-    private static int SqlCreate(Order o) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.ExecuteScalar<int>(@"INSERT INTO dbo.Orders(EmployeeId,OrderType,Title,Description,Priority,Status,DueDate,CreatedByUserId) VALUES(@EmployeeId,@OrderType,@Title,@Description,@Priority,@Status,@DueDate,@CreatedByUserId); SELECT CONVERT(int,SCOPE_IDENTITY());", o); }
+    private static int SqlCreate(Order o)
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        var p = new DynamicParameters();
+        p.Add("@EmployeeId", o.EmployeeId);
+        p.Add("@OrderType", o.OrderType);
+        p.Add("@Title", o.Title);
+        p.Add("@Description", o.Description);
+        p.Add("@Priority", o.Priority);
+        p.Add("@Status", o.Status);
+        p.Add("@DueDate", o.DueDate, DbType.DateTime2);
+        p.Add("@CreatedByUserId", o.CreatedByUserId);
+        return c.ExecuteScalar<int>(@"INSERT INTO dbo.Orders(EmployeeId,OrderType,Title,Description,Priority,Status,DueDate,CreatedByUserId) VALUES(@EmployeeId,@OrderType,@Title,@Description,@Priority,@Status,@DueDate,@CreatedByUserId); SELECT CONVERT(int,SCOPE_IDENTITY());", p);
+    }
     private static void SqlUpdateStatus(int id, string status) { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("UPDATE dbo.Orders SET Status=@S,CompletedAt=@C WHERE Id=@Id", new { Id = id, S = status, C = status == "Completed" ? DateTime.Now : (DateTime?)null }); }
     private static void SqlDelete(int id) { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("DELETE FROM dbo.Orders WHERE Id=@Id", new { Id = id }); }
 

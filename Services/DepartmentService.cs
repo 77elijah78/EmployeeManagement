@@ -73,22 +73,39 @@ public static class DepartmentService
         return c.Query<Department>("SELECT * FROM dbo.Departments").AsList();
     }
 
+    // Column widths from 02_CreateTables.sql; null/over-long values are rejected by
+    // SQL Server (mock mode accepts anything), so normalise before writing.
+    private static string Fit(string? value, int max)
+    {
+        string v = (value ?? string.Empty).Trim();
+        return v.Length > max ? v[..max] : v;
+    }
+
     private static int SqlCreate(string name, string color, string head, string deputy, string manager)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
         return c.ExecuteScalar<int>(
             "INSERT INTO dbo.Departments(Name,ColorHex,HeadName,DeputyName,ManagerName) VALUES(@N,@C,@H,@D,@M); SELECT CONVERT(int,SCOPE_IDENTITY());",
-            new { N = name, C = color, H = head, D = deputy, M = manager });
+            new { N = Fit(name, 200), C = Fit(color, 10), H = Fit(head, 200), D = Fit(deputy, 200), M = Fit(manager, 200) });
     }
 
     private static void SqlUpdate(int id, string name, string color, string head, string deputy, string manager)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
-        var oldName = c.ExecuteScalar<string>("SELECT Name FROM dbo.Departments WHERE Id=@Id", new { Id = id });
-        c.Execute("UPDATE dbo.Departments SET Name=@N,ColorHex=@C,HeadName=@H,DeputyName=@D,ManagerName=@M WHERE Id=@Id",
-            new { Id = id, N = name, C = color, H = head, D = deputy, M = manager });
-        if (oldName != null && oldName != name)
-            c.Execute("UPDATE dbo.Employees SET Department=@New WHERE Department=@Old", new { New = name, Old = oldName });
+        // Renaming a department also rewrites its employees' Department text; both writes
+        // must succeed or neither may happen, otherwise employees point at a name that
+        // no longer exists and disappear from department filters.
+        using var transaction = c.BeginTransaction();
+        try
+        {
+            var oldName = c.ExecuteScalar<string>("SELECT Name FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
+            c.Execute("UPDATE dbo.Departments SET Name=@N,ColorHex=@C,HeadName=@H,DeputyName=@D,ManagerName=@M WHERE Id=@Id",
+                new { Id = id, N = Fit(name, 200), C = Fit(color, 10), H = Fit(head, 200), D = Fit(deputy, 200), M = Fit(manager, 200) }, transaction);
+            if (oldName != null && oldName != name)
+                c.Execute("UPDATE dbo.Employees SET Department=@New WHERE Department=@Old", new { New = name, Old = oldName }, transaction);
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
     }
 
     private static void SqlDelete(int id)

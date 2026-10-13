@@ -303,15 +303,21 @@ public static class EmployeeService
     private static List<Employee> SqlSearch(string query)
     {
         using var connection = OpenSqlConnection();
+        // Mock search treats the text literally; SQL LIKE would treat %, _ and [ as wildcards
+        // and return different (wrong) results in production. Escape them with '\'.
+        string escaped = query.Replace("\\", "\\\\", StringComparison.Ordinal)
+                              .Replace("%", "\\%", StringComparison.Ordinal)
+                              .Replace("_", "\\_", StringComparison.Ordinal)
+                              .Replace("[", "\\[", StringComparison.Ordinal);
         return connection.Query<Employee>(
             @"SELECT * FROM dbo.Employees
               WHERE IsDeleted=0 AND
-                    (NationalCode LIKE @Query OR FirstName LIKE @Query OR LastName LIKE @Query
-                     OR Email LIKE @Query OR Department LIKE @Query OR CompanyCode LIKE @Query
-                     OR Education LIKE @Query OR AcademicDegree LIKE @Query
-                     OR CAST(EmployeeNumber AS NVARCHAR) LIKE @Query)
+                    (NationalCode LIKE @Query ESCAPE '\' OR FirstName LIKE @Query ESCAPE '\' OR LastName LIKE @Query ESCAPE '\'
+                     OR Email LIKE @Query ESCAPE '\' OR Department LIKE @Query ESCAPE '\' OR CompanyCode LIKE @Query ESCAPE '\'
+                     OR Education LIKE @Query ESCAPE '\' OR AcademicDegree LIKE @Query ESCAPE '\'
+                     OR CAST(EmployeeNumber AS NVARCHAR) LIKE @Query ESCAPE '\')
               ORDER BY FirstName,LastName",
-            new { Query = $"%{query}%" }).AsList();
+            new { Query = $"%{escaped}%" }).AsList();
     }
 
     private static Employee? SqlGetById(int id)
@@ -378,6 +384,12 @@ public static class EmployeeService
     private static int SqlCreate(Employee emp)
     {
         using var connection = OpenSqlConnection();
+        // Insert + employee-number assignment are one unit: if the second statement fails
+        // (connection drop, timeout), a half-created employee with EmployeeNumber=0 must not
+        // be left behind in production data.
+        using var transaction = connection.BeginTransaction();
+        try
+        {
         int id = connection.ExecuteScalar<int>(
             @"INSERT INTO dbo.Employees
                 (FirstName,LastName,FatherName,NationalCode,PassportNumber,BirthDate,Address,Phone,Email,
@@ -388,9 +400,12 @@ public static class EmployeeService
                 (@FirstName,@LastName,@FatherName,@NationalCode,@PassportNumber,@BirthDate,@Address,@Phone,@Email,
                  @Department,@Position,@BankAccount,@CompanyCode,@HireDate,@ExitDate,@Education,@AcademicDegree,
                  @MilitaryServiceStatus,@MilitaryExemptionType,@MilitaryServiceEndDate,0,@IsActive,0,NULL,@AvatarColor);
-              SELECT CONVERT(int,SCOPE_IDENTITY());", SqlParameters(emp, includeId: false));
-        connection.Execute("UPDATE dbo.Employees SET EmployeeNumber=1000+@Id WHERE Id=@Id", new { Id = id });
+              SELECT CONVERT(int,SCOPE_IDENTITY());", SqlParameters(emp, includeId: false), transaction);
+        connection.Execute("UPDATE dbo.Employees SET EmployeeNumber=1000+@Id WHERE Id=@Id", new { Id = id }, transaction);
+        transaction.Commit();
         return id;
+        }
+        catch { transaction.Rollback(); throw; }
     }
 
     private static void SqlUpdate(Employee emp)
