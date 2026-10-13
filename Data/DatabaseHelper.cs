@@ -36,13 +36,28 @@ public static class DatabaseHelper
         get => _connectionString;
         set
         {
-            if (string.IsNullOrWhiteSpace(value)) return;
             // Validate + normalise through the builder so a malformed string typed in
             // Settings can never replace a working one and brick every later data call.
+            // A malformed value is ignored here (the old string keeps working); callers
+            // that need to report the problem use TryApplyConnectionString instead.
+            if (TryApplyConnectionString(value, out _)) return;
+        }
+    }
+
+    /// <summary>Applies and persists a connection string. Returns false (keeping the
+    /// current one) when the text is not a valid connection string.</summary>
+    public static bool TryApplyConnectionString(string? value, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(value)) { error = "Connection string is empty."; return false; }
+        try
+        {
             var builder = new SqlConnectionStringBuilder(value.Trim());
             _connectionString = builder.ConnectionString;
             SavePersisted(builder);
+            return true;
         }
+        catch (Exception ex) { error = ex.Message; return false; }
     }
 
     private static string ResolveConnectionString()

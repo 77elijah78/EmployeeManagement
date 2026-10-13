@@ -162,7 +162,14 @@ public class SettingsView : UserControl
         var btnTestConn = UIFactory.AccentButton(S.TestConnection, 0, 0, 170, FormKit.ControlH);
         btnTestConn.Click += (s2, e) =>
         {
-            DatabaseHelper.ConnectionString = txtConnString.Text.Trim();
+            // A malformed string must show as a failed test, not crash the settings screen
+            // (and must not replace the working connection string).
+            if (!DatabaseHelper.TryApplyConnectionString(txtConnString.Text.Trim(), out var applyError))
+            {
+                lblStatus.ForeColor = ThemeManager.Danger;
+                lblStatus.Text = $"Failed: {applyError}";
+                return;
+            }
             var err = DatabaseHelper.TestConnection();
             lblStatus.ForeColor = err == null ? ThemeManager.Success : ThemeManager.Danger;
             lblStatus.Text = err == null ? S.ConnectionSuccess : $"Failed: {err}";
