@@ -34,3 +34,27 @@ jobs:
 
       - name: Compile Release build
         run: dotnet build EmployeeManagement.sln --configuration Release --no-restore
+
+  publish-single-file:
+    # Manual only (Actions → Validate WinForms build → Run workflow): proves the
+    # single-file publish profile produces a runnable EmployeeManagement.exe.
+    if: github.event_name == 'workflow_dispatch'
+    name: Publish single-file exe
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish (single file, self-contained, win-x64)
+        run: dotnet publish EmployeeManagement.csproj -c Release -p:PublishProfile=SingleFile
+
+      - name: Upload published exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: EmployeeManagement-singlefile
+          path: bin/Release/publish-singlefile/
