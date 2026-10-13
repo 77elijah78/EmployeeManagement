@@ -4,6 +4,9 @@ using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
 
+/// <summary>One full-day attendance state used by the monthly Excel matrix.</summary>
+public sealed record DailyAttendanceUpdate(int EmployeeId, DateTime RecordDate, string Category);
+
 /// <summary>
 /// Time recording service — 2 categories only: Remote & InCompany.
 /// Measured in DAYS (1 = full day, 0.5 = half day).
@@ -41,6 +44,30 @@ public static class TimeRecordService
     public static int Create(TimeRecord rec)
         => AppSettings.UseMockData ? MockCreate(rec) : SqlCreate(rec);
 
+    /// <summary>
+    /// Replaces the attendance state for each employee/day pair. A monthly Excel grid represents
+    /// one symbol per calendar day, so importing it must not create duplicate TimeLogs when the
+    /// same workbook is corrected and imported again.
+    /// </summary>
+    public static int ReplaceDailyAttendance(IEnumerable<DailyAttendanceUpdate> updates)
+    {
+        ArgumentNullException.ThrowIfNull(updates);
+        var normalized = updates
+            .Where(update => update.EmployeeId > 0
+                && (string.Equals(update.Category, "Remote", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(update.Category, "InCompany", StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(update => (update.EmployeeId, Date: update.RecordDate.Date))
+            .Select(group =>
+            {
+                DailyAttendanceUpdate last = group.Last();
+                return new DailyAttendanceUpdate(last.EmployeeId, last.RecordDate.Date,
+                    string.Equals(last.Category, "Remote", StringComparison.OrdinalIgnoreCase) ? "Remote" : "InCompany");
+            })
+            .ToList();
+        if (normalized.Count == 0) return 0;
+        return AppSettings.UseMockData ? MockReplaceDailyAttendance(normalized) : SqlReplaceDailyAttendance(normalized);
+    }
+
     public static void Delete(int id)
     { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
 
@@ -77,10 +104,34 @@ public static class TimeRecordService
         return rec.Id;
     }
 
+    private static int MockReplaceDailyAttendance(IEnumerable<DailyAttendanceUpdate> updates)
+    {
+        int replaced = 0;
+        foreach (DailyAttendanceUpdate update in updates)
+        {
+            MockDataStore.TimeRecords.RemoveAll(record => record.EmployeeId == update.EmployeeId
+                && record.RecordDate.Date == update.RecordDate.Date);
+            MockCreate(new TimeRecord
+            {
+                EmployeeId = update.EmployeeId,
+                Category = update.Category,
+                RecordDate = update.RecordDate.Date,
+                Days = 1,
+                Notes = string.Empty,
+            });
+            replaced++;
+        }
+        return replaced;
+    }
+
     private static void MockDelete(int id) => MockDataStore.TimeRecords.RemoveAll(r => r.Id == id);
 
     // ═══════ SQL ═══════
-    private const string Sel = @"SELECT t.*,(e.FirstName+' '+e.LastName) AS EmployeeName, e.Department AS EmployeeDepartment FROM dbo.TimeLogs t JOIN dbo.Employees e ON e.Id=t.EmployeeId";
+    // TimeLogs uses historical SQL names (LogDate and Hours); explicitly alias them to the
+    // TimeRecord model so monthly grouping always sees the actual date and day amount.
+    private const string Sel = @"SELECT t.Id,t.EmployeeId,t.Category,t.LogDate AS RecordDate,t.Hours AS Days,t.Notes,
+        (e.FirstName+' '+e.LastName) AS EmployeeName, e.Department AS EmployeeDepartment
+        FROM dbo.TimeLogs t JOIN dbo.Employees e ON e.Id=t.EmployeeId";
 
     private static List<TimeRecord> SqlByEmp(int empId)
     { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.EmployeeId=@E ORDER BY t.LogDate DESC", new { E = empId }).AsList(); }
@@ -115,6 +166,35 @@ public static class TimeRecordService
         return c.ExecuteScalar<int>(
             @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
               VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT SCOPE_IDENTITY();", rec);
+    }
+
+    private static int SqlReplaceDailyAttendance(IReadOnlyList<DailyAttendanceUpdate> updates)
+    {
+        using var connection = DatabaseHelper.GetConnection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        try
+        {
+            foreach (DailyAttendanceUpdate update in updates)
+            {
+                // TimeLogs historically allowed several rows for a day. The matrix is one daily
+                // state, so clear every prior entry for this employee/date before writing it.
+                connection.Execute(
+                    "DELETE FROM dbo.TimeLogs WHERE EmployeeId=@EmployeeId AND LogDate=@RecordDate",
+                    new { update.EmployeeId, RecordDate = update.RecordDate.Date }, transaction);
+                connection.Execute(
+                    @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
+                      VALUES(@EmployeeId,@Category,@RecordDate,1,N'')",
+                    new { update.EmployeeId, update.Category, RecordDate = update.RecordDate.Date }, transaction);
+            }
+            transaction.Commit();
+            return updates.Count;
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
+        }
     }
 
     private static void SqlDelete(int id)

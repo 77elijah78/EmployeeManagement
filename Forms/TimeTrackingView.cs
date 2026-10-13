@@ -5,14 +5,15 @@ using EmployeeManagement.Services;
 namespace EmployeeManagement.Forms;
 
 /// <summary>
-/// Time Tracking — attendance can be imported from Excel or entered manually for employees who
-/// already exist in the database. The table keeps the dated detail rows while also showing each
-/// employee's remote, in-company, and current-month totals.
+/// Time Tracking — attendance can be entered manually, exchanged through a monthly Excel matrix,
+/// or inspected as dated detail rows. The monthly view shows one employee per row with ح/د day
+/// cells, while the detailed view keeps totals and individual records.
 /// </summary>
 public class TimeTrackingView : UserControl
 {
-    private ComboBox cmbDept = null!, cmbPeriod = null!;
+    private ComboBox cmbDept = null!, cmbPeriod = null!, cmbView = null!, cmbMonth = null!;
     private DataGridView grid = null!;
+    private readonly List<ShamsiMonth> selectableMonths = ShamsiDate.GetSelectableMonths().ToList();
     private Label lblRemote = null!, lblInCompany = null!, lblTotal = null!;
 
     public TimeTrackingView()
@@ -34,7 +35,7 @@ public class TimeTrackingView : UserControl
         // ── Filters and actions ──
         // Keep actions on their own line so the attendance toolbar remains usable at the app's
         // minimum window width instead of letting its last buttons overlap the filters.
-        int filterBarHeight = FormKit.InputH * 2 + FormKit.ItemGap;
+        int filterBarHeight = FormKit.InputH * 3 + FormKit.ItemGap * 2;
         var filterBar = new Panel { Size = new Size(ContentW, filterBarHeight), BackColor = Color.Transparent };
         FormKit.Right(this, filterBar, FormKit.PagePad, s.Y, ContentW);
         FormKit.FitFullWidth(this, filterBar, FormKit.PagePad, 1040);
@@ -51,6 +52,18 @@ public class TimeTrackingView : UserControl
         cmbPeriod.SelectedIndex = 0;
         cmbPeriod.SelectedIndexChanged += (sender, args) => RefreshData();
 
+        cmbView = UIFactory.ModernCombo(0, 0, 155);
+        cmbView.Items.AddRange([S.AttendanceDetailView, S.AttendanceMonthlyView]);
+        cmbView.SelectedIndex = 0;
+        cmbView.SelectedIndexChanged += (sender, args) => RefreshData();
+
+        cmbMonth = UIFactory.ModernCombo(0, 0, 190);
+        foreach (ShamsiMonth month in selectableMonths) cmbMonth.Items.Add(month);
+        var (currentYear, currentMonth, _) = ShamsiDate.GetParts(DateTime.Today);
+        int selectedMonth = selectableMonths.FindIndex(month => month.Year == currentYear && month.Month == currentMonth);
+        cmbMonth.SelectedIndex = selectedMonth >= 0 ? selectedMonth : (selectableMonths.Count > 0 ? 0 : -1);
+        cmbMonth.SelectedIndexChanged += (sender, args) => RefreshData();
+
         var btnManual = UIFactory.AccentButton(S.ManualAttendance, 0, 0, 110, FormKit.InputH);
         btnManual.Click += BtnManual_Click;
         var btnImport = UIFactory.GhostButton(S.ImportExcel, 0, 0, 120, FormKit.InputH);
@@ -59,15 +72,23 @@ public class TimeTrackingView : UserControl
         btnTemplate.Click += BtnUseTemplate_Click;
         var btnExport = UIFactory.GhostButton(S.Export, 0, 0, 85, FormKit.InputH);
         btnExport.Click += BtnExport_Click;
+        var btnMonthlyExport = UIFactory.GhostButton(S.ExportMonthlyAttendance, 0, 0, 145, FormKit.InputH);
+        btnMonthlyExport.Click += BtnMonthlyExport_Click;
 
         filters.Inline(S.WithColon(S.Department), cmbDept, 180);
         filters.Space(FormKit.ItemGap + 6);
         filters.Inline(S.WithColon(S.Period), cmbPeriod, 150);
 
-        var actions = new FormKit.Row(filterBar, 0, FormKit.InputH + FormKit.ItemGap, FormKit.InputH);
+        var displayFilters = new FormKit.Row(filterBar, 0, FormKit.InputH + FormKit.ItemGap, FormKit.InputH);
+        displayFilters.Inline(S.WithColon(S.ToggleView), cmbView, 155);
+        displayFilters.Space(FormKit.ItemGap + 6);
+        displayFilters.Inline(S.WithColon(S.AttendanceMonth), cmbMonth, 190);
+
+        var actions = new FormKit.Row(filterBar, 0, (FormKit.InputH + FormKit.ItemGap) * 2, FormKit.InputH);
         actions.Add(btnManual);
         actions.Add(btnImport);
         actions.Add(btnTemplate);
+        actions.Add(btnMonthlyExport);
         actions.Add(btnExport);
 
         s.Gap(filterBarHeight + FormKit.RowGap);
@@ -107,18 +128,7 @@ public class TimeTrackingView : UserControl
         FitGridHeight(gridBox, gridTop);
 
         grid = UIFactory.ModernGrid();
-        grid.Columns.AddRange([
-            new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                          FillWeight = 5  },
-            new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                    FillWeight = 15 },
-            new DataGridViewTextBoxColumn { Name = "Department",    HeaderText = S.Department,                  FillWeight = 12 },
-            new DataGridViewTextBoxColumn { Name = "Type",          HeaderText = S.AttendanceType,              FillWeight = 9  },
-            new DataGridViewTextBoxColumn { Name = "Date",          HeaderText = S.AttendanceDate,              FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Days",          HeaderText = S.NumberOfDays,                FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "RemoteDays",    HeaderText = S.RemoteDays,                  FillWeight = 11 },
-            new DataGridViewTextBoxColumn { Name = "InCompanyDays", HeaderText = S.InCompanyDays,               FillWeight = 11 },
-            new DataGridViewTextBoxColumn { Name = "MonthDays",     HeaderText = S.CurrentMonthAttendance,      FillWeight = 13 },
-            new DataGridViewTextBoxColumn { Name = "Id",            HeaderText = "ID", Visible = false },
-        ]);
+        ConfigureDetailGrid();
         grid.CellFormatting += Grid_CellFormatting;
         gridBox.Controls.Add(grid);
 
@@ -154,6 +164,56 @@ public class TimeTrackingView : UserControl
         return value;
     }
 
+    private bool IsMonthlyView => cmbView.SelectedIndex == 1;
+
+    private ShamsiMonth SelectedAttendanceMonth
+    {
+        get
+        {
+            if (cmbMonth.SelectedItem is ShamsiMonth selected) return selected;
+            var (year, month, _) = ShamsiDate.GetParts(DateTime.Today);
+            return new ShamsiMonth(year, month);
+        }
+    }
+
+    private void ConfigureDetailGrid()
+    {
+        grid.Columns.Clear();
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                          FillWeight = 5  },
+            new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                    FillWeight = 15 },
+            new DataGridViewTextBoxColumn { Name = "Department",    HeaderText = S.Department,                  FillWeight = 12 },
+            new DataGridViewTextBoxColumn { Name = "Type",          HeaderText = S.AttendanceType,              FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Date",          HeaderText = S.AttendanceDate,              FillWeight = 10 },
+            new DataGridViewTextBoxColumn { Name = "Days",          HeaderText = S.NumberOfDays,                FillWeight = 8  },
+            new DataGridViewTextBoxColumn { Name = "RemoteDays",    HeaderText = S.RemoteDays,                  FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "InCompanyDays", HeaderText = S.InCompanyDays,               FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "MonthDays",     HeaderText = S.CurrentMonthAttendance,      FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "Id",            HeaderText = "ID", Visible = false },
+        ]);
+    }
+
+    private void ConfigureMonthlyGrid(ShamsiMonth month)
+    {
+        grid.Columns.Clear();
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "EmpNo", HeaderText = "#", Width = 64 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Employee", HeaderText = S.Employee, Width = 180 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "NationalCode", HeaderText = S.NationalCode, Width = 125 });
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Department", HeaderText = S.Department, Width = 135 });
+        for (int day = 1; day <= month.DaysInMonth; day++)
+        {
+            grid.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "Day" + day,
+                HeaderText = PersianDigits.ToPersian(day.ToString()),
+                Width = 42,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+            });
+        }
+    }
+
     private (DateTime? from, DateTime? to) GetPeriod()
     {
         switch (cmbPeriod.SelectedIndex)
@@ -182,6 +242,12 @@ public class TimeTrackingView : UserControl
 
     private void RefreshData()
     {
+        if (IsMonthlyView)
+        {
+            RefreshMonthlyData();
+            return;
+        }
+
         var (from, to) = GetPeriod();
         List<TimeRecord> records;
         List<TimeRecord> monthRecords;
@@ -200,19 +266,14 @@ public class TimeTrackingView : UserControl
             monthRecords = [];
         }
 
-        double remote = records.Where(record => record.Category == "Remote").Sum(record => record.Days);
-        double inCompany = records.Where(record => record.Category == "InCompany").Sum(record => record.Days);
-        lblRemote.Text = FormatDays(remote);
-        lblInCompany.Text = FormatDays(inCompany);
-        lblTotal.Text = FormatDays(remote + inCompany);
-
+        UpdateSummary(records);
         var periodTotals = records
             .GroupBy(record => record.EmployeeId)
             .ToDictionary(
                 group => group.Key,
                 group => new AttendanceTotals(
-                    group.Where(record => record.Category == "Remote").Sum(record => record.Days),
-                    group.Where(record => record.Category == "InCompany").Sum(record => record.Days)));
+                    group.Where(record => IsRemote(record.Category)).Sum(record => record.Days),
+                    group.Where(record => IsInCompany(record.Category)).Sum(record => record.Days)));
         var monthTotals = monthRecords
             .GroupBy(record => record.EmployeeId)
             .ToDictionary(group => group.Key, group => group.Sum(record => record.Days));
@@ -225,6 +286,7 @@ public class TimeTrackingView : UserControl
         }
         catch { }
 
+        ConfigureDetailGrid();
         grid.Rows.Clear();
         foreach (var record in records.Take(500))
         {
@@ -242,14 +304,99 @@ public class TimeTrackingView : UserControl
         }
     }
 
+    private void RefreshMonthlyData()
+    {
+        ShamsiMonth month = SelectedAttendanceMonth;
+        List<Employee> employees;
+        List<TimeRecord> records;
+        try
+        {
+            employees = EmployeeService.GetAll();
+            if (cmbDept.SelectedIndex > 0)
+                employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+            var employeeIds = employees.Select(employee => employee.Id).ToHashSet();
+            records = TimeRecordService.GetAll(month.FirstDay, month.LastDay)
+                .Where(record => employeeIds.Contains(record.EmployeeId))
+                .ToList();
+        }
+        catch
+        {
+            employees = [];
+            records = [];
+        }
+
+        UpdateSummary(records);
+        ConfigureMonthlyGrid(month);
+        grid.Rows.Clear();
+
+        var marks = records
+            .Where(record => IsRemote(record.Category) || IsInCompany(record.Category))
+            .GroupBy(record =>
+            {
+                var (_, _, day) = ShamsiDate.GetParts(record.RecordDate);
+                return (record.EmployeeId, day);
+            })
+            .ToDictionary(group => group.Key, AttendanceMark);
+
+        foreach (Employee employee in employees.OrderBy(employee => employee.Department)
+                                                   .ThenBy(employee => employee.LastName)
+                                                   .ThenBy(employee => employee.FirstName))
+        {
+            var values = new object[4 + month.DaysInMonth];
+            values[0] = PersianDigits.ToPersian(employee.EmployeeNumber.ToString());
+            values[1] = employee.FullName;
+            values[2] = PersianDigits.ToPersian(employee.NationalCode);
+            values[3] = employee.Department;
+            for (int day = 1; day <= month.DaysInMonth; day++)
+                values[3 + day] = marks.TryGetValue((employee.Id, day), out string? mark) ? mark : string.Empty;
+            grid.Rows.Add(values);
+        }
+    }
+
+    private void UpdateSummary(IEnumerable<TimeRecord> records)
+    {
+        double remote = records.Where(record => IsRemote(record.Category)).Sum(record => record.Days);
+        double inCompany = records.Where(record => IsInCompany(record.Category)).Sum(record => record.Days);
+        lblRemote.Text = FormatDays(remote);
+        lblInCompany.Text = FormatDays(inCompany);
+        lblTotal.Text = FormatDays(remote + inCompany);
+    }
+
+    private static string AttendanceMark(IEnumerable<TimeRecord> records)
+    {
+        double remote = records.Where(record => IsRemote(record.Category)).Sum(record => record.Days);
+        double inCompany = records.Where(record => IsInCompany(record.Category)).Sum(record => record.Days);
+        return inCompany >= remote && inCompany > 0 ? S.AttendanceInCompanyMark : S.AttendanceRemoteMark;
+    }
+
+    private static bool IsRemote(string? category)
+        => string.Equals(category, "Remote", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, S.Remote, StringComparison.Ordinal);
+
+    private static bool IsInCompany(string? category)
+        => string.Equals(category, "InCompany", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(category, S.InCompany, StringComparison.Ordinal);
+
     private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
     {
-        if (grid.Columns[e.ColumnIndex].Name != "Type") return;
+        if (e.ColumnIndex < 0) return;
+        string columnName = grid.Columns[e.ColumnIndex].Name;
+        if (columnName == "Type")
+        {
+            bool remote = string.Equals(e.Value?.ToString(), "Remote", StringComparison.Ordinal);
+            e.CellStyle!.ForeColor = remote ? ThemeManager.CatPurple : ThemeManager.CatCyan;
+            e.Value = remote ? S.Remote : S.InCompany;
+            e.FormattingApplied = true;
+            return;
+        }
 
-        bool remote = string.Equals(e.Value?.ToString(), "Remote", StringComparison.Ordinal);
-        e.CellStyle!.ForeColor = remote ? ThemeManager.CatPurple : ThemeManager.CatCyan;
-        e.Value = remote ? S.Remote : S.InCompany;
-        e.FormattingApplied = true;
+        if (IsMonthlyView && columnName.StartsWith("Day", StringComparison.Ordinal))
+        {
+            string mark = e.Value?.ToString() ?? string.Empty;
+            e.CellStyle!.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            if (mark == S.AttendanceRemoteMark) e.CellStyle.ForeColor = ThemeManager.CatPurple;
+            else if (mark == S.AttendanceInCompanyMark) e.CellStyle.ForeColor = ThemeManager.CatCyan;
+        }
     }
 
     private void BtnManual_Click(object? sender, EventArgs e)
@@ -271,22 +418,21 @@ public class TimeTrackingView : UserControl
 
     private void BtnImport_Click(object? sender, EventArgs e)
     {
-        using var ofd = new OpenFileDialog { Title = S.BrowseFile, Filter = "Excel (*.xlsx)|*.xlsx" };
-        if (ofd.ShowDialog() != DialogResult.OK) return;
+        using var dialog = new MonthlyAttendanceExcelDialog(exportMode: false);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
 
         try
         {
-            var records = ImportTimeRecordsFromExcel(ofd.FileName);
-            int imported = 0;
-            foreach (var record in records)
-            {
-                try { TimeRecordService.Create(record); imported++; }
-                catch { }
-            }
-            MessageBox.Show(PersianDigits.ToPersian($"Imported {imported} of {records.Count} records."), S.ImportComplete, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MonthlyAttendanceImportResult result = MonthlyAttendanceExcelService.ImportMonthlyAttendance(
+                dialog.SelectedLayout, dialog.SelectedMonth);
             RefreshData();
+            using var resultDialog = new MonthlyAttendanceImportResultDialog(result, dialog.SelectedMonth);
+            resultDialog.ShowDialog(FindForm());
         }
-        catch (Exception ex) { MessageBox.Show($"Import failed: {ex.Message}", S.Error); }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void BtnUseTemplate_Click(object? sender, EventArgs e)
@@ -333,6 +479,50 @@ public class TimeTrackingView : UserControl
             ReportTemplateService.ExportAttendance(designer.SelectedLayout, save.FileName, records);
             MessageBox.Show($"{S.Exported} {Path.GetFileName(save.FileName)}", S.Success,
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void BtnMonthlyExport_Click(object? sender, EventArgs e)
+    {
+        using var dialog = new MonthlyAttendanceExcelDialog(exportMode: true);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        List<Employee> employees;
+        List<TimeRecord> records;
+        try
+        {
+            employees = EmployeeService.GetAll();
+            if (cmbDept.SelectedIndex > 0)
+                employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+            records = TimeRecordService.GetAll(dialog.SelectedMonth.FirstDay, dialog.SelectedMonth.LastDay);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportMonthlyAttendance,
+            Filter = "Excel (*.xlsx)|*.xlsx",
+            AddExtension = true,
+            DefaultExt = "xlsx",
+            FileName = $"حضور-غیاب-{PersianDigits.ToPersian(dialog.SelectedMonth.Year.ToString())}-{PersianDigits.ToPersian(dialog.SelectedMonth.Month.ToString("D2"))}.xlsx",
+        };
+        if (save.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            MonthlyAttendanceExportResult result = MonthlyAttendanceExcelService.ExportMonthlyAttendance(
+                dialog.SelectedLayout, dialog.SelectedMonth, employees, records, save.FileName);
+            MessageBox.Show(
+                $"{S.MonthlyAttendanceExported}\n{PersianDigits.ToPersian(result.EmployeeRowsWritten.ToString())} {S.Employees}\n{PersianDigits.ToPersian(result.AttendanceMarksWritten.ToString())} {S.Day}",
+                S.Success, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception exception)
         {

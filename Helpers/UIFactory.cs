@@ -184,60 +184,53 @@ public class ModernComboBox : ComboBox
         int rows = Math.Min(Math.Max(Items.Count, 1), MaxVisibleRows);
         int wanted = rows * ItemHeight + ComboBorder;
         if (DropDownHeight != wanted) DropDownHeight = wanted;
+        // A popup narrower than its closed selector gives the owner-drawn text too little clip
+        // space and can make the last portion of a row appear hidden while a parent is scrolled.
+        if (DropDownWidth < Width) DropDownWidth = Width;
     }
 
-private void OnDrawItem(object? sender, DrawItemEventArgs e)
+    private void OnDrawItem(object? sender, DrawItemEventArgs e)
     {
         var g = e.Graphics;
 
-        // Which surface is being painted is decided by the state flag, not by the index.
-        // <para>
-        // WinForms reports the closed box with the *selected* index and
-        // <see cref="DrawItemState.ComboBoxEdit"/> set, so testing the index against -1 reads
-        // the closed box as a drop-down row. That row is placed at index times the item height,
-        // which is off the control for every selection except the first, so changing the
-        // selection painted the box's content outside it and the box went on showing the first
-        // item. The flag is the only thing that tells the two surfaces apart.
-        // </para>
-        if ((e.State & DrawItemState.ComboBoxEdit) != 0) { DrawClosedBox(g); return; }
+        // The closed surface is reported with the selected index and ComboBoxEdit. The state flag
+        // is the reliable way to distinguish it from a list row.
+        if ((e.State & DrawItemState.ComboBoxEdit) != 0)
+        {
+            DrawClosedBox(g);
+            return;
+        }
+        if (e.Index < 0 || e.Index >= Items.Count) return;
 
         bool rtl = RightToLeft == RightToLeft.Yes;
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        int index = e.Index;
 
-        // The row rectangle is computed from the item index, not taken from e.Bounds.
-        // <para>
-        // For a DropDownList the bounds WinForms reports and the surface it hands over do not
-        // reliably agree — the graphics belongs to one window and the rect to another — so rows
-        // drawn from e.Bounds landed on top of each other, which showed up as a list where only
-        // the first entry was legible and the rest were hidden behind it. Index times the row
-        // height is the one thing both agree on, and clipping to it means a row cannot paint
-        // outside itself even if the reported rect is off.
-        // </para>
-        var rect = new Rectangle(0, index * ItemHeight, Math.Max(Width, DropDownWidth), ItemHeight);
+        // Use the bounds WinForms supplies for this paint. They include the drop-down's current
+        // scroll offset; deriving Y from the absolute item index made every item beyond the first
+        // visible page paint below the popup after a user scrolled it.
+        Rectangle rect = e.Bounds;
+        if (rect.Width <= 0 || rect.Height <= 0)
+            rect = new Rectangle(0, e.Index * ItemHeight, Math.Max(Width, DropDownWidth), ItemHeight);
+        if (rect.Width < Width) rect.Width = Math.Max(Width, DropDownWidth);
 
-        var saved = g.Clip;
+        GraphicsState state = g.Save();
         g.SetClip(rect);
         try
         {
-            using (var b = new SolidBrush(selected ? ThemeManager.Accent : ThemeManager.BackInput))
-                g.FillRectangle(b, rect);
+            using (var brush = new SolidBrush(selected ? ThemeManager.Accent : ThemeManager.BackInput))
+                g.FillRectangle(brush, rect);
 
-            string text = index >= 0 && index < Items.Count ? Items[index]?.ToString() ?? "" : "";
-
-            Color fg = !Enabled ? ThemeManager.TextMuted
-                     : selected ? Color.White
-                     : ThemeManager.TextPrimary;
-
-            // Text inset from the row's own edges, so an item's text lines up with the closed
-            // box's text and with every other input on the page.
-            var textRect = new Rectangle(PadX, rect.Y, Math.Max(1, rect.Width - PadX * 2), rect.Height);
-            TextLayout.DrawCentered(g, text, Font, fg, textRect,
+            string text = Items[e.Index]?.ToString() ?? string.Empty;
+            Color foreground = !Enabled ? ThemeManager.TextMuted
+                : selected ? Color.White
+                : ThemeManager.TextPrimary;
+            var textRect = new Rectangle(rect.X + PadX, rect.Y, Math.Max(1, rect.Width - PadX * 2), rect.Height);
+            TextLayout.DrawCentered(g, text, Font, foreground, textRect,
                 rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
         }
         finally
         {
-            g.Clip = saved;
+            g.Restore(state);
         }
     }
 

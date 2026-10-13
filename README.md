@@ -19,7 +19,7 @@
 | **Deleted Employees** | Soft-delete recycle bin: restore records or explicitly clear employee/order/attendance data permanently |
 | **Create Order** | Assign Task / Project / Leave / Training / Equipment / Travel orders |
 | **Order History** | Time-range tabs (Today, Week, Month, Year, Custom) with status filtering |
-| **Time Tracking** | Manual/imported attendance, scoped reports, and custom Word/Excel template export |
+| **Time Tracking** | Manual attendance, a per-employee monthly ح/د matrix, monthly Excel import/export, scoped reports, and custom Word/Excel template export |
 | **Import / Add** | Single employee form + bulk Excel (.xlsx) import with preview & validation |
 | **Template Export** | Lightweight native Excel/Word workflow with copyable Persian tokens, Excel data start/end boundaries, and minimum/maximum rows per sheet for employee, attendance and order outputs |
 | **Right-Click** | Right-click any employee card → Create Order for that employee |
@@ -120,6 +120,29 @@ and lets you drop the ones you do not want.
 Click **Download Template** on either tab to generate a pre-formatted `.xlsx` file with sample data:
 an RTL sheet, the ten columns the importer reads, and one sample row using the first department in
 the system, so the file can be imported as it is to check the round trip.
+
+---
+
+## Monthly Attendance Matrix and Excel Workflow
+
+The **حضور و غیاب** page has a **نمای ماهانه** selector alongside a Persian-month selector. It
+shows one employee per row and one column for every valid day of the chosen month: **ح** means
+in-company attendance, **د** means remote work, and an empty cell means no attendance record.
+
+Use **خروجی ماهانه** to fill a user-supplied `.xlsx` template. Choose the sheet, the row containing
+headers, and the first employee row. The header row can use `نام`, `نام خانوادگی`, `نام و نام
+خانوادگی`, and/or `کد ملی`, plus day headings `۱` through `۳۱` (Latin digits, `روز ۱`, and full
+Shamsi dates are accepted too). Only those recognised identity and day columns are written; every
+other column remains as authored in the template. If a template already contains employee national
+codes or names in fixed rows, those row positions are preserved. Otherwise, the app fills employees
+from the configured first data row onward.
+
+Use **ورود از اکسل** for the same matrix format. Select the Persian month represented by the day
+columns. A valid row must contain a national-code column; explicit **ح** and **د** cells are saved
+as that employee's attendance for the selected day (an explicit mark replaces any earlier state for
+that employee/day). Blank day cells do not overwrite existing data, which makes it safe to import a
+correction sheet. A national code that is absent from the database
+is listed as a row-level error while valid rows continue importing.
 
 ---
 

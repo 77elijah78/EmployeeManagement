@@ -121,8 +121,49 @@ public static class ShamsiDate
         return (FirstDayOfMonth(year, month), reference);
     }
 
+    /// <summary>Returns the Persian-calendar year, month, and day for a Gregorian date.</summary>
+    public static (int Year, int Month, int Day) GetParts(DateTime date)
+    {
+        DateTime source = date.Date;
+        return (PC.GetYear(source), PC.GetMonth(source), PC.GetDayOfMonth(source));
+    }
+
+    /// <summary>Returns the number of days in a Persian-calendar month.</summary>
+    public static int GetDaysInMonth(int year, int month) => PC.GetDaysInMonth(year, month);
+
+    /// <summary>Converts a Persian-calendar date to a midnight Gregorian <see cref="DateTime"/>.</summary>
+    public static DateTime ToGregorianDate(int year, int month, int day)
+        => PC.ToDateTime(year, month, day, 0, 0, 0, 0).Date;
+
+    /// <summary>Gets the complete Gregorian range represented by a Persian calendar month.</summary>
+    public static (DateTime From, DateTime To) GetMonthRange(int year, int month)
+    {
+        int days = GetDaysInMonth(year, month);
+        return (ToGregorianDate(year, month, 1), ToGregorianDate(year, month, days));
+    }
+
+    /// <summary>
+    /// Offers a useful rolling list of Persian months for selectors. The current month is always
+    /// included, and the list is ordered newest first so recurring attendance entry starts where
+    /// managers normally need it.
+    /// </summary>
+    public static IReadOnlyList<ShamsiMonth> GetSelectableMonths(int previousMonths = 60, int futureMonths = 12)
+    {
+        var (year, month, _) = GetParts(DateTime.Today);
+        var months = new List<ShamsiMonth>();
+        for (int offset = -Math.Max(0, previousMonths); offset <= Math.Max(0, futureMonths); offset++)
+        {
+            int candidateYear = year;
+            int candidateMonth = month + offset;
+            while (candidateMonth < 1) { candidateMonth += 12; candidateYear--; }
+            while (candidateMonth > 12) { candidateMonth -= 12; candidateYear++; }
+            months.Add(new ShamsiMonth(candidateYear, candidateMonth));
+        }
+        return months.OrderByDescending(item => item.Year).ThenByDescending(item => item.Month).ToList();
+    }
+
     private static DateTime FirstDayOfMonth(int year, int month)
-        => PC.ToDateTime(year, month, 1, 0, 0, 0, 0);
+        => ToGregorianDate(year, month, 1);
 
     /// <summary>Get Shamsi day name (شنبه، یکشنبه، ...)</summary>
     public static string GetDayName(DateTime date)
@@ -163,4 +204,14 @@ public static class ShamsiDate
         }
         catch { return ""; }
     }
+}
+
+/// <summary>A strongly typed Persian month used by attendance views and Excel workflows.</summary>
+public readonly record struct ShamsiMonth(int Year, int Month)
+{
+    public int DaysInMonth => ShamsiDate.GetDaysInMonth(Year, Month);
+    public DateTime FirstDay => ShamsiDate.ToGregorianDate(Year, Month, 1);
+    public DateTime LastDay => ShamsiDate.ToGregorianDate(Year, Month, DaysInMonth);
+    public string Display => $"{ShamsiDate.GetMonthName(Month)} {PersianDigits.ToPersian(Year.ToString())}";
+    public override string ToString() => Display;
 }
