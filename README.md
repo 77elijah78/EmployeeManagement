@@ -134,16 +134,19 @@ workbook's cells, formulas, styles, or document content.
 For **Excel**, open the original file with **باز کردن و ویرایش فایل** and design all titles,
 headers, colours, and footers directly in Excel. Select the output sheet (the sheet list is read
 only when requested), set the first data **row** and **column**, then copy a plain Persian field
-name such as `نام و نام خانوادگی` or `دپارتمان` from the dialog and paste it into a repeating data
-cell. No brace, parenthesis, or other marker is added, so the same name can also be used as the
-header immediately above the data row. A field can be placed in as many separate data cells as
-needed. Set **آخرین ردیف ناحیه داده** when the workbook has a fixed footer: that row is the final
-available data row and the footer begins on the next row. The exporter then fills only that
-reserved region without inserting rows or moving the footer. Leave it blank when data rows should
-grow normally. Minimum and maximum rows per sheet still control output batching; a fixed region
-also caps the maximum safely. Every generated Excel workbook is right-to-left and right-aligned.
-Persian or older English field headers/tokens remain readable for existing templates, as do
-previously saved cell mappings.
+name such as `نام و نام خانوادگی` or `دپارتمان` from the dialog. If headers or placeholders are
+on a separate row, set **ردیف سرستون / جای‌نگهدار** to that earlier row and set **ردیف شروع داده**
+to the first row that should receive record values. The mapping row never receives per-record
+values, so it remains visible in the finished workbook. No brace, parenthesis, or other marker is added, so the same name can also
+be used as a header. Only columns whose selected mapping row contains a recognised field name or
+placeholder receive record values; all other columns retain the content authored in the template.
+A field can be placed in as many separate data cells as needed. Set **آخرین ردیف ناحیه داده** when
+the workbook has a fixed footer: that row is the final available data row and the footer begins on
+the next row. The exporter then fills only that reserved region without inserting rows or moving
+the footer. Leave it blank when data rows should grow normally. Minimum and maximum rows per sheet
+still control output batching; a fixed region also caps the maximum safely. Every generated Excel
+workbook is right-to-left and right-aligned. Persian or older English field headers/tokens remain
+readable for existing templates, as do previously saved cell mappings.
 
 For **Word**, use **باز کردن و ویرایش فایل** to open the selected document in its native editor,
 where page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised

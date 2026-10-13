@@ -22,6 +22,7 @@ public class ReportTemplateDialog : Form
     private ModernInput txtTemplatePath = null!;
     private ModernInput txtStartRow = null!;
     private ModernInput txtStartColumn = null!;
+    private ModernInput txtFieldDefinitionRow = null!;
     private ModernInput txtEndRow = null!;
     private ModernInput txtMinimumRows = null!;
     private ModernInput txtMaximumRows = null!;
@@ -37,6 +38,7 @@ public class ReportTemplateDialog : Form
     private ModernTextLabel lblSheet = null!;
     private ModernTextLabel lblStartRow = null!;
     private ModernTextLabel lblStartColumn = null!;
+    private ModernTextLabel lblFieldDefinitionRow = null!;
     private ModernTextLabel lblEndRow = null!;
     private ModernTextLabel lblMinimumRows = null!;
     private ModernTextLabel lblMaximumRows = null!;
@@ -76,7 +78,9 @@ public class ReportTemplateDialog : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(900, 700);
+        // Excel exposes one extra mapping-row setting; leave the compact field selector enough
+        // room below the setup area rather than making it overlap the dialog footer.
+        ClientSize = new Size(900, 760);
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
@@ -127,7 +131,7 @@ public class ReportTemplateDialog : Form
         setupPanel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 296,
+            Height = 360,
             BackColor = ThemeManager.BackDark,
         };
         Controls.Add(setupPanel);
@@ -192,6 +196,12 @@ public class ReportTemplateDialog : Form
         setupPanel.Controls.Add(lblStartColumn);
         txtStartColumn = ColumnInput();
         setupPanel.Controls.Add(txtStartColumn);
+
+        lblFieldDefinitionRow = FormKit.Caption(S.TemplateFieldRow);
+        setupPanel.Controls.Add(lblFieldDefinitionRow);
+        txtFieldDefinitionRow = NumericInput();
+        txtFieldDefinitionRow.PlaceholderText = "خالی = خودکار";
+        setupPanel.Controls.Add(txtFieldDefinitionRow);
 
         lblEndRow = FormKit.Caption(S.DataEndRow);
         setupPanel.Controls.Add(lblEndRow);
@@ -326,16 +336,19 @@ public class ReportTemplateDialog : Form
         const int firstCaptionTop = 137;
         LayoutSheetField(fieldWidth, firstCaptionTop, width, margin, gap);
         LayoutField(lblStartRow, txtStartRow, 1, fieldWidth, firstCaptionTop, width, margin, gap);
-        LayoutField(lblStartColumn, txtStartColumn, 2, fieldWidth, firstCaptionTop, width, margin, gap);
+        LayoutField(lblFieldDefinitionRow, txtFieldDefinitionRow, 2, fieldWidth, firstCaptionTop, width, margin, gap);
 
         const int secondCaptionTop = 205;
-        LayoutField(lblEndRow, txtEndRow, 0, fieldWidth, secondCaptionTop, width, margin, gap);
-        LayoutField(lblMinimumRows, txtMinimumRows, 1, fieldWidth, secondCaptionTop, width, margin, gap);
-        LayoutField(lblMaximumRows, txtMaximumRows, 2, fieldWidth, secondCaptionTop, width, margin, gap);
+        LayoutField(lblStartColumn, txtStartColumn, 0, fieldWidth, secondCaptionTop, width, margin, gap);
+        LayoutField(lblEndRow, txtEndRow, 1, fieldWidth, secondCaptionTop, width, margin, gap);
+        LayoutField(lblMinimumRows, txtMinimumRows, 2, fieldWidth, secondCaptionTop, width, margin, gap);
 
-        lblSheetHint.MaximumSize = new Size(contentWidth, 18);
-        lblSheetHint.Location = new Point(margin, 271);
-        lblSheetHint.Size = new Size(contentWidth, 18);
+        const int thirdCaptionTop = 273;
+        LayoutField(lblMaximumRows, txtMaximumRows, 0, fieldWidth, thirdCaptionTop, width, margin, gap);
+
+        lblSheetHint.MaximumSize = new Size(contentWidth, 26);
+        lblSheetHint.Location = new Point(margin, 332);
+        lblSheetHint.Size = new Size(contentWidth, 26);
     }
 
     private void LayoutSheetField(int fieldWidth, int captionTop, int panelWidth, int margin, int gap)
@@ -398,6 +411,9 @@ public class ReportTemplateDialog : Form
         txtTemplatePath.Text = layout.TemplatePath;
         txtStartRow.Text = PersianDigits.ToPersian(layout.DataStartRow.ToString());
         txtStartColumn.Text = ExcelColumnName(Math.Max(1, layout.DataStartColumn));
+        txtFieldDefinitionRow.Text = layout.FieldDefinitionRow > 0
+            ? PersianDigits.ToPersian(layout.FieldDefinitionRow.ToString())
+            : string.Empty;
         txtEndRow.Text = layout.DataEndRow > 0 ? PersianDigits.ToPersian(layout.DataEndRow.ToString()) : string.Empty;
         txtMinimumRows.Text = PersianDigits.ToPersian(layout.MinimumRowsPerSheet.ToString());
         txtMaximumRows.Text = PersianDigits.ToPersian(layout.MaximumRowsPerSheet.ToString());
@@ -430,12 +446,13 @@ public class ReportTemplateDialog : Form
         lblSheet.Visible = cmbSheet.Visible = btnLoadSheets.Visible = isExcel;
         lblStartRow.Visible = txtStartRow.Visible = isExcel;
         lblStartColumn.Visible = txtStartColumn.Visible = isExcel;
+        lblFieldDefinitionRow.Visible = txtFieldDefinitionRow.Visible = isExcel;
         lblEndRow.Visible = txtEndRow.Visible = isExcel;
         lblMinimumRows.Visible = txtMinimumRows.Visible = isExcel;
         lblMaximumRows.Visible = txtMaximumRows.Visible = isExcel;
         lblSheetHint.Visible = isExcel;
 
-        int wantedHeight = isExcel ? 296 : 156;
+        int wantedHeight = isExcel ? 360 : 156;
         if (setupPanel.Height != wantedHeight) setupPanel.Height = wantedHeight;
         LayoutSetupPanel();
     }
@@ -591,11 +608,22 @@ public class ReportTemplateDialog : Form
         int startColumn = ParseColumn(txtStartColumn.Text, 1);
         int minimum = ParsePositive(txtMinimumRows.Text, 1);
         int maximum = ParsePositive(txtMaximumRows.Text, 50);
+        int fieldDefinitionRow = 0;
         int endRow = 0;
 
+        if (isExcel && !TryParseOptionalPositive(txtFieldDefinitionRow.Text, out fieldDefinitionRow))
+        {
+            SetStatus(S.InvalidTemplateFieldRow);
+            return;
+        }
         if (isExcel && !TryParseOptionalPositive(txtEndRow.Text, out endRow))
         {
             SetStatus(S.InvalidTemplateDataEnd);
+            return;
+        }
+        if (isExcel && fieldDefinitionRow > 0 && fieldDefinitionRow >= startRow)
+        {
+            SetStatus(S.TemplateFieldRowBeforeData);
             return;
         }
         if (isExcel && endRow > 0 && endRow < startRow)
@@ -621,6 +649,7 @@ public class ReportTemplateDialog : Form
             SheetName = isExcel ? cmbSheet.Text : string.Empty,
             DataStartRow = startRow,
             DataStartColumn = startColumn,
+            FieldDefinitionRow = isExcel ? fieldDefinitionRow : 0,
             DataEndRow = isExcel ? endRow : 0,
             MinimumRowsPerSheet = minimum,
             MaximumRowsPerSheet = maximum,

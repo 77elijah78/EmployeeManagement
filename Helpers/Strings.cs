@@ -319,8 +319,9 @@ public static class S
     public const string TemplateSheet       = "شیت قالب";
     public const string DataStartRow        = "ردیف شروع داده";
     public const string DataStartColumn     = "ستون شروع داده";
+    public const string TemplateFieldRow    = "ردیف سرستون / جای‌نگهدار";
     public const string DataEndRow          = "آخرین ردیف ناحیه داده";
-    public const string DataEndRowHint      = "پاورقی از ردیف بعد شروع می‌شود و حداکثر خروجی به این ناحیه محدود است؛ خالی = ردیف افزایشی";
+    public const string DataEndRowHint      = "ردیف سرستون/جای‌نگهدار فقط برای تشخیص فیلد است و تغییر نمی‌کند؛ خالی = تشخیص خودکار. پاورقی از ردیف بعد شروع می‌شود.";
     public const string MinimumRowsPerSheet = "حداقل ردیف هر شیت";
     public const string MaximumRowsPerSheet = "حداکثر ردیف هر شیت";
     public const string TemplateFields      = "فیلدهای قابل استفاده";
@@ -331,11 +332,13 @@ public static class S
     public const string OpenTemplateEditor  = "باز کردن و ویرایش فایل";
     public const string LoadTemplateSheets  = "خواندن فهرست شیت‌ها";
     public const string TemplateWorkflowHint = "فایل را در Excel یا Word باز کنید، نام فارسی فیلد را از این صفحه کپی و مستقیماً در خود فایل جای‌گذاری کنید.";
-    public const string TemplateLayoutHint  = "در Excel ظاهر فایل را ویرایش کنید و نام فیلد را در ردیف شروع داده بنویسید؛ همان نام می‌تواند سرستون ردیف بالاتر هم باشد.";
+    public const string TemplateLayoutHint  = "در Excel ظاهر فایل را ویرایش کنید؛ برای نگه‌داشتن سرستون‌ها، ردیف سرستون/جای‌نگهدار را پیش از ردیف شروع داده تعیین کنید.";
     public const string WordTemplateLayoutHint = "فایل را در Word باز کنید و نام فارسی فیلد را در یک پاراگراف یا خانهٔ جدول قرار دهید؛ سپس فایل را ذخیره کنید.";
     public const string TemplateSheetHint   = "برای خواندن نام شیت‌ها فقط این دکمه را بزنید؛ محتوای کامل فایل در این صفحه بارگذاری نمی‌شود.";
     public const string TemplateOpenedInEditor = "فایل قالب در برنامه اصلی باز شد";
     public const string TemplateFieldCopied = "نام فیلد به‌صورت متن ساده در حافظه موقت کپی شد؛ آن را در فایل بازشده جای‌گذاری کنید";
+    public const string InvalidTemplateFieldRow = "ردیف سرستون باید عددی بزرگ‌تر از صفر باشد";
+    public const string TemplateFieldRowBeforeData = "ردیف سرستون باید پیش از ردیف شروع داده باشد";
     public const string InvalidTemplateDataEnd = "آخرین ردیف ناحیه داده باید برابر یا بعد از ردیف شروع داده باشد";
     public const string DataRegionTooSmall = "ناحیه داده برای حداقل ردیف انتخاب‌شده جا ندارد";
     public const string CompanyNameField    = "نام شرکت";

@@ -12,9 +12,9 @@ using Xceed.Words.NET;
 namespace EmployeeManagement.Services;
 
 /// <summary>
-/// Persisted layout choices for a report template. Excel uses the sheet, data start, and optional
-/// data-end boundary; Word keeps the selected template and ignores Excel-only values while
-/// repeating the document for each record.
+/// Persisted layout choices for a report template. Excel uses the sheet, data start, optional
+/// header/placeholder mapping row, and optional data-end boundary; Word keeps the selected
+/// template and ignores Excel-only values while repeating the document for each record.
 /// </summary>
 public sealed class ReportTemplateLayout
 {
@@ -23,6 +23,12 @@ public sealed class ReportTemplateLayout
     public int DataStartRow { get; set; } = 2;
     /// <summary>First column that belongs to the repeating data region (one-based).</summary>
     public int DataStartColumn { get; set; } = 1;
+    /// <summary>
+    /// Optional Excel row that contains the field headers or placeholders used to identify the
+    /// dynamic columns. Per-record data is always written from <see cref="DataStartRow"/>, never
+    /// into this selected mapping row. Zero preserves the automatic legacy behaviour.
+    /// </summary>
+    public int FieldDefinitionRow { get; set; }
     /// <summary>
     /// Last row reserved for the repeating Excel data region (one-based). Zero keeps the
     /// historical expandable-row behaviour; a positive value keeps the footer beginning at the
@@ -43,6 +49,7 @@ public sealed class ReportTemplateLayout
         SheetName = SheetName,
         DataStartRow = DataStartRow,
         DataStartColumn = DataStartColumn,
+        FieldDefinitionRow = FieldDefinitionRow,
         DataEndRow = DataEndRow,
         MinimumRowsPerSheet = MinimumRowsPerSheet,
         MaximumRowsPerSheet = MaximumRowsPerSheet,
@@ -115,11 +122,11 @@ public static class ReportTemplateLayoutStore
 }
 
 /// <summary>
-/// Export engine for user supplied Excel/Word report templates. A data row in Excel can use an
-/// exact Persian field name such as <c>نام و نام خانوادگی</c>; the row immediately above it can
-/// use the same names as headers. Older brace tokens remain readable for existing templates.
-/// Excel preserves the template sheet, repeats its formatted data row, and copies the sheet when
-/// the configured maximum is met.
+/// Export engine for user supplied Excel/Word report templates. Excel maps dynamic columns from
+/// exact Persian names such as <c>نام و نام خانوادگی</c> in its data row or an optional earlier
+/// header/placeholder row; older brace tokens remain readable for existing templates. Excel
+/// preserves the template sheet, repeats its formatted data row, and copies the sheet when the
+/// configured maximum is met.
 /// </summary>
 public static class ReportTemplateService
 {
@@ -349,17 +356,21 @@ public static class ReportTemplateService
     {
         int startRow = layout.DataStartRow;
         int startColumn = layout.DataStartColumn;
+        // A chosen field-definition row is only a mapping source. It can be a header row or a
+        // row of placeholders above the data region, so per-record writes begin later and do not
+        // overwrite those labels.
+        int fieldDefinitionRow = layout.FieldDefinitionRow > 0 ? layout.FieldDefinitionRow : startRow;
         int placementLastColumn = (layout.FieldPlacements ?? [])
             .Where(placement => placement.Row == startRow && PlacementAppliesToSheet(placement, sheet.Name, layout.SheetName))
             .Select(placement => placement.Column)
             .DefaultIfEmpty(0)
             .Max();
         int lastColumn = Math.Max(Math.Max(1, sheet.LastColumnUsed()?.ColumnNumber() ?? 1), placementLastColumn);
-        var bindings = FindDataBindings(sheet, layout, startRow, startColumn, lastColumn);
+        var bindings = FindDataBindings(sheet, layout, startRow, fieldDefinitionRow, startColumn, lastColumn);
         if (bindings.Count == 0)
         {
             throw new InvalidOperationException(
-                "فیلد داده در قالب پیدا نشد. نام فارسی یک فیلد مانند «نام و نام خانوادگی» را در ردیف شروع داده بنویسید، یا همان نام را در ردیف بالاتر به‌عنوان سرستون قرار دهید.");
+                "فیلدی در ردیف سرستون یا جای‌نگهدار قالب پیدا نشد. نام فارسی یک فیلد مانند «نام و نام خانوادگی» را در آن ردیف بنویسید.");
         }
 
         int rowsToRender = Math.Min(EffectiveMaximumRows(layout),
@@ -394,13 +405,13 @@ public static class ReportTemplateService
     }
 
     /// <summary>
-    /// Builds a cell-level map instead of a single field per column. This permits a field to be
-    /// used more than once, including multiple occurrences inside the same cell text. Exact plain
-    /// Persian field names and legacy brace tokens from the source file take precedence, so a
-    /// user can author the layout directly in Excel; legacy visual mappings are only a fallback.
+    /// Builds a cell-level map instead of a single field per column. The optional
+    /// <paramref name="fieldDefinitionRow"/> may be a header/placeholder row separate from the
+    /// first output row, which lets that row remain visible in the finished workbook. Only mapped
+    /// columns are written; every other cell in the data row stays as authored in the template.
     /// </summary>
     private static List<ExcelDataBinding> FindDataBindings(IXLWorksheet sheet, ReportTemplateLayout layout,
-        int startRow, int startColumn, int lastColumn)
+        int startRow, int fieldDefinitionRow, int startColumn, int lastColumn)
     {
         var bindings = new List<ExcelDataBinding>();
         var placements = (layout.FieldPlacements ?? [])
@@ -414,17 +425,20 @@ public static class ReportTemplateService
 
         for (int column = startColumn; column <= lastColumn; column++)
         {
-            string templateText = sheet.Cell(startRow, column).GetString();
-            if (ContainsDataToken(templateText))
+            // Read markers from the explicitly selected definition row, but always write values
+            // to the data row. Thus a header or a placeholder row above the data region is never
+            // overwritten merely because it identifies a dynamic column.
+            string definitionText = sheet.Cell(fieldDefinitionRow, column).GetString();
+            if (ContainsDataToken(definitionText))
             {
-                bindings.Add(new ExcelDataBinding(column, null, templateText));
+                bindings.Add(new ExcelDataBinding(column, null, definitionText));
                 continue;
             }
 
-            string exactField = NormalizeField(templateText);
+            string exactField = NormalizeField(definitionText);
             if (!string.IsNullOrEmpty(exactField))
             {
-                bindings.Add(new ExcelDataBinding(column, exactField, templateText));
+                bindings.Add(new ExcelDataBinding(column, exactField, sheet.Cell(startRow, column).GetString()));
                 continue;
             }
 
@@ -436,13 +450,13 @@ public static class ReportTemplateService
                 bool generalField = GeneralFields.Contains(configuredField, StringComparer.OrdinalIgnoreCase);
                 bindings.Add(new ExcelDataBinding(column,
                     generalField ? null : configuredField,
-                    generalField ? DisplayToken(configuredField) : templateText));
+                    generalField ? DisplayToken(configuredField) : sheet.Cell(startRow, column).GetString()));
             }
         }
-        if (bindings.Count > 0) return bindings;
+        if (bindings.Count > 0 || fieldDefinitionRow != startRow) return bindings;
 
-        // Backward-compatible header mapping: read Persian or older English field names from the
-        // header immediately above the data row, but only inside the configured start column.
+        // Backward-compatible automatic header mapping: old layouts without a selected source
+        // row still recognize Persian or English headers immediately above the data row.
         int headerRow = Math.Max(1, startRow - 1);
         for (int column = startColumn; column <= lastColumn; column++)
         {
@@ -734,6 +748,10 @@ public static class ReportTemplateService
             throw new InvalidOperationException("ردیف شروع داده باید بزرگ‌تر از صفر باشد.");
         if (layout.DataStartColumn < 1)
             throw new InvalidOperationException("ستون شروع داده باید بزرگ‌تر از صفر باشد.");
+        if (layout.FieldDefinitionRow < 0)
+            throw new InvalidOperationException(S.InvalidTemplateFieldRow);
+        if (layout.FieldDefinitionRow > 0 && layout.FieldDefinitionRow >= layout.DataStartRow)
+            throw new InvalidOperationException(S.TemplateFieldRowBeforeData);
         if (layout.DataEndRow < 0 || (layout.DataEndRow > 0 && layout.DataEndRow < layout.DataStartRow))
             throw new InvalidOperationException(S.InvalidTemplateDataEnd);
         if (layout.MinimumRowsPerSheet < 1)
