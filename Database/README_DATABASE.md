@@ -46,6 +46,8 @@ New-NetFirewallRule -DisplayName "SQL Server" -Direction Inbound -Protocol TCP -
 Open **SSMS** on the server and run the scripts **in order**:
 
 ```
+00_FullSetup.sql           → ★ FIRST-TIME INSTALL: this ONE file does everything below (01–06 + current schema). Run it alone.
+99_WipeAllData.sql         → ⚠ Deletes ALL data (keeps tables + admin). Backup first — no undo!
 01_CreateDatabase.sql      → Creates the database
 02_CreateTables.sql        → Creates all tables
 03_CreateIndexes.sql       → Creates search indexes

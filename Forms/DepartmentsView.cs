@@ -77,20 +77,26 @@ public class DepartmentsView : UserControl
         btnSave.Click += BtnSave_Click;
         var btnClear = UIFactory.GhostButton(S.Clear, 0, 0, 90, FormKit.ControlH);
         btnClear.Click += (s2, e) => ClearForm();
+        // Deleting used to exist only in the right-click menu — and, because the grid is in
+        // CellSelect mode, it silently did nothing (see DeleteSelected). A visible button
+        // plus full-row selection makes the action reachable and obvious.
+        var btnDelete = UIFactory.DangerButton(S.DeleteButton, 0, 0, 150, FormKit.ControlH);
+        btnDelete.Click += (s2, e) => DeleteSelected();
 
         bool canManageDepartments = AuthorizationService.Can(AppPermission.ManageDepartments);
         txtName.Enabled = cmbColor.Enabled = txtHead.Enabled = txtDeputy.Enabled = txtManager.Enabled = canManageDepartments;
-        btnSave.Enabled = btnClear.Enabled = canManageDepartments;
+        btnSave.Enabled = btnClear.Enabled = btnDelete.Enabled = canManageDepartments;
         var saveRow = new FormKit.Row(formCard, FormKit.CardPad, f.Y, FormKit.ControlH);
         saveRow.Add(btnSave);
         saveRow.Add(btnClear);
+        saveRow.Add(btnDelete);
 
         lblMsg = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
             MaximumSize = new Size(280, FormKit.CaptionH * 2 + 4),
         };
-        FormKit.Right(formCard, lblMsg, FormKit.CardPad + 120 + FormKit.ItemGap + 90 + FormKit.ItemGap,
+        FormKit.Right(formCard, lblMsg, FormKit.CardPad + 120 + FormKit.ItemGap + 90 + FormKit.ItemGap + 150 + FormKit.ItemGap,
             f.Y + (FormKit.ControlH - FormKit.CaptionH) / 2);
 
         formCard.Height = f.Y + FormKit.ControlH + FormKit.CardPad;
@@ -119,6 +125,7 @@ public class DepartmentsView : UserControl
         FitGridHeight();
 
         grid = UIFactory.ModernGrid();
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.Columns.AddRange([
             new DataGridViewTextBoxColumn { Name = "Name",    HeaderText = S.Department,  FillWeight = 20 },
             new DataGridViewTextBoxColumn { Name = "Head",    HeaderText = S.DeptHead,    FillWeight = 18 },
@@ -186,8 +193,8 @@ public class DepartmentsView : UserControl
 
     private void EditSelected()
     {
-        if (grid.SelectedRows.Count == 0) return;
-        var row = grid.SelectedRows[0];
+        var row = SelectedRow();
+        if (row is null) return;
         editingId = Convert.ToInt32(row.Cells["Id"].Value);
         txtName.Text = row.Cells["Name"].Value?.ToString() ?? "";
         txtHead.Text = row.Cells["Head"].Value?.ToString() ?? "";
@@ -197,14 +204,39 @@ public class DepartmentsView : UserControl
         for (int i = 0; i < ColorOptions.Length; i++) if (ColorOptions[i].hex == hex) { cmbColor.SelectedIndex = i; break; }
     }
 
+    /// <summary>The row the user means: a full selected row, or the row of the selected
+    /// cell. Reading only SelectedRows silently did nothing in CellSelect mode, which is
+    /// why departments/orders "could not be deleted" from the UI.</summary>
+    private DataGridViewRow? SelectedRow()
+    {
+        if (grid.SelectedRows.Count > 0) return grid.SelectedRows[0];
+        if (grid.SelectedCells.Count > 0)
+        {
+            int index = grid.SelectedCells[0].RowIndex;
+            if (index >= 0 && index < grid.Rows.Count) return grid.Rows[index];
+        }
+        return grid.CurrentRow;
+    }
+
     private void DeleteSelected()
     {
-        if (grid.SelectedRows.Count == 0) return;
-        var id = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
-        var name = grid.SelectedRows[0].Cells["Name"].Value?.ToString();
-        var cnt = Convert.ToInt32(grid.SelectedRows[0].Cells["Count"].Value);
-        if (cnt > 0) { MessageBox.Show(PersianDigits.ToPersian($"Cannot delete '{name}' — {cnt} employee(s) assigned."), S.CannotDelete); return; }
-        if (MessageBox.Show($"Delete '{name}'?", S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes)
-        { try { DepartmentService.Delete(id); LoadDepartments(); } catch (Exception ex) { MessageBox.Show(ex.Message); } }
+        var row = SelectedRow();
+        if (row is null) return;
+        var id = Convert.ToInt32(row.Cells["Id"].Value);
+        var name = row.Cells["Name"].Value?.ToString() ?? string.Empty;
+        var cnt = Convert.ToInt32(row.Cells["Count"].Value ?? 0);
+        // A department with employees can now be deleted too: the employees keep their
+        // records and simply become unassigned (handled transactionally in the service).
+        string prompt = cnt > 0
+            ? $"{S.DeleteDeptWithEmployees}\n\n{name} ({PersianDigits.ToPersian(cnt.ToString())} {S.EmployeeCount})"
+            : $"{S.DeleteDept}\n\n{name}";
+        if (MessageBox.Show(prompt, S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        try
+        {
+            DepartmentService.Delete(id);
+            if (editingId == id) ClearForm();
+            LoadDepartments();
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 }

@@ -29,11 +29,48 @@ public static class DepartmentService
         if (AppSettings.UseMockData) MockUpdate(id, name, colorHex, head, deputy, manager); else SqlUpdate(id, name, colorHex, head, deputy, manager);
     }
 
+    /// <summary>
+    /// Deletes a department even when employees are assigned to it. The employees are NOT
+    /// deleted (that is the recycle bin's job); they become unassigned (Department = ''),
+    /// in the same transaction, so no employee can keep pointing at a name that no longer
+    /// exists. The previous behaviour (refusing to delete a non-empty department) left
+    /// seed/test departments impossible to remove from the UI at all.
+    /// </summary>
     public static void Delete(int id)
     {
         AuthorizationService.Demand(AppPermission.ManageDepartments);
         DemandDepartmentScope(id);
         if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
+    }
+
+    /// <summary>
+    /// Used by the Excel import, where the worksheet name IS the department: creates the
+    /// department when it does not exist yet and returns true when it was created.
+    /// Existence is checked unfiltered so an import never fails with a duplicate-name
+    /// error just because the existing department sits outside the importer's scope.
+    /// </summary>
+    public static bool EnsureExistsForImport(string name)
+    {
+        name = (name ?? string.Empty).Trim();
+        if (name.Length == 0) return false;
+        bool exists = AppSettings.UseMockData
+            ? MockDataStore.Departments.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            : SqlGetAll().Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (exists) return false;
+        try
+        {
+            if (AppSettings.UseMockData)
+            {
+                MockDataStore.Departments.Add(new Department { Id = _nextId++, Name = name, ColorHex = "#3778DC" });
+            }
+            else
+            {
+                using var c = DatabaseHelper.GetConnection(); c.Open();
+                c.Execute("INSERT INTO dbo.Departments(Name,ColorHex) VALUES(@N,'#3778DC')", new { N = name });
+            }
+            return true;
+        }
+        catch { return false; } // a parallel import created it first / name already taken
     }
 
     private static void DemandDepartmentScope(int id)
@@ -64,7 +101,14 @@ public static class DepartmentService
         foreach (var emp in MockDataStore.Employees.Where(e => e.Department == oldName)) emp.Department = name;
     }
 
-    private static void MockDelete(int id) => MockDataStore.Departments.RemoveAll(d => d.Id == id);
+    private static void MockDelete(int id)
+    {
+        var department = MockDataStore.Departments.FirstOrDefault(d => d.Id == id);
+        MockDataStore.Departments.RemoveAll(d => d.Id == id);
+        if (department is null) return;
+        foreach (var employee in MockDataStore.Employees.Where(e => e.Department == department.Name))
+            employee.Department = string.Empty;
+    }
 
     // ═══ SQL ═══
     private static List<Department> SqlGetAll()
@@ -109,5 +153,17 @@ public static class DepartmentService
     }
 
     private static void SqlDelete(int id)
-    { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("DELETE FROM dbo.Departments WHERE Id=@Id", new { Id = id }); }
+    {
+        using var c = DatabaseHelper.GetConnection(); c.Open();
+        using var transaction = c.BeginTransaction();
+        try
+        {
+            var name = c.ExecuteScalar<string>("SELECT Name FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
+            if (name != null)
+                c.Execute("UPDATE dbo.Employees SET Department='' WHERE Department=@Name", new { Name = name }, transaction);
+            c.Execute("DELETE FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
+            transaction.Commit();
+        }
+        catch { transaction.Rollback(); throw; }
+    }
 }

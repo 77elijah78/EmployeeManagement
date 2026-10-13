@@ -811,7 +811,11 @@ public class ImportEmployeesView : UserControl
                         NationalCode = Get("NationalCode"),
                         PassportNumber = Get("PassportNumber"),
                         Phone = Get("Phone"),
-                        Department = Get("Department"),
+                        // The worksheet name IS the department (any "Department" column in
+                        // the sheet is ignored on purpose): every employee on this sheet
+                        // belongs to the department named after the sheet, and that
+                        // department is created at import time when it does not exist.
+                        Department = (worksheet.Name ?? string.Empty).Trim(),
                         Position = Get("Position"),
                         BankAccount = Get("BankAccount"),
                         CompanyCode = Get("CompanyCode"),
@@ -858,6 +862,8 @@ public class ImportEmployeesView : UserControl
             }
             if (usableSheets.Count > 1 && validatedRows.Count > 0)
                 lblExcelMsg.Text = $"{usableSheets.Count} {S.Worksheet} — {lblExcelMsg.Text}";
+            if (validatedRows.Count > 0)
+                lblExcelMsg.Text = $"{lblExcelMsg.Text} · {S.SheetIsDepartment}";
         }
         catch (Exception ex)
         {
@@ -1143,6 +1149,17 @@ public class ImportEmployeesView : UserControl
         string? firstDbError = null;
         var remaining = new List<ImportValidationService.ImportRow>();
         var successfullyImportedIds = new List<string>();
+
+        // Sheet name = department: create every department this workbook needs before the
+        // first employee is written, so no employee can land in a non-existent department.
+        foreach (string sheetDepartment in validatedRows
+                     .Where(row => row.IsValid && !row.IsDuplicate)
+                     .Select(row => row.Employee.Department.Trim())
+                     .Where(name => name.Length > 0)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            DepartmentService.EnsureExistsForImport(sheetDepartment);
+        }
 
         foreach (var row in validatedRows)
         {

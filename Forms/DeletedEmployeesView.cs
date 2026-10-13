@@ -28,6 +28,20 @@ public class DeletedEmployeesView : UserControl
 
     private void BuildUI()
     {
+        // Docking is resolved from the LAST added control backwards (the same rule MainForm
+        // documents for its own layout). The grid host must therefore be added BEFORE the
+        // toolbar: added after it, the Fill host docked first, took the whole client area,
+        // and the toolbar was painted over the top of the grid — which hid the header and
+        // the first one or two rows, so a recycle bin with only a couple of employees
+        // looked completely empty. Keep this order: Fill first, Top toolbar last.
+        var gridHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = ThemeManager.BackDark,
+            Padding = new Padding(FormKit.PagePad),
+        };
+        Controls.Add(gridHost);
+
         var toolbar = new DoubleBufferedPanel
         {
             Dock = DockStyle.Top,
@@ -70,15 +84,8 @@ public class DeletedEmployeesView : UserControl
         toolbar.Controls.Add(lblCount);
         FormKit.WatchRight(toolbar, FormKit.PagePad);
 
-        var gridHost = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = ThemeManager.BackDark,
-            Padding = new Padding(FormKit.PagePad),
-        };
-        Controls.Add(gridHost);
-
         grid = UIFactory.ModernGrid();
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.Columns.AddRange([
             new DataGridViewTextBoxColumn { Name = "EmpNo", HeaderText = "#", FillWeight = 7 },
             new DataGridViewTextBoxColumn { Name = "Name", HeaderText = S.Employee, FillWeight = 17 },

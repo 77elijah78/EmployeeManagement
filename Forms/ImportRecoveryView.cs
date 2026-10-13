@@ -324,6 +324,14 @@ public sealed class ImportRecoveryView : UserControl
         AuthorizationService.Demand(AppPermission.ImportData);
         var succeeded = new List<string>();
         int failed = 0;
+        // Corrected rows keep the department of their source sheet; make sure it exists.
+        foreach (string department in rows.Where(row => row.IsValid)
+                     .Select(row => row.Employee.Department.Trim())
+                     .Where(name => name.Length > 0)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            DepartmentService.EnsureExistsForImport(department);
+        }
         foreach (ImportValidationService.ImportRow row in rows.Where(row => row.IsValid).ToList())
         {
             try

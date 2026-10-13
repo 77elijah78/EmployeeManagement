@@ -35,7 +35,91 @@ public class MainForm : Form
     {
         Icon = AppBranding.LoadApplicationIcon();
         InitializeComponent();
+        FormClosing += MainForm_FormClosing;
         NavigateTo(0);
+    }
+
+    private bool exitBackupHandled;
+
+    /// <summary>
+    /// On exit, offer a database backup under a name the user chooses. This is the last
+    /// line of defence for the production database: if the server/database is damaged
+    /// later, this .bak is what brings the data back. Users without the backup
+    /// permission (and demo mode) close without a prompt.
+    /// </summary>
+    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (exitBackupHandled || AppSettings.UseMockData) return;
+        if (!AuthorizationService.Can(AppPermission.ManageBackup)) return;
+
+        using var dialog = new Form
+        {
+            Text = S.BackupBeforeExit,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            RightToLeft = RightToLeft.Yes,
+            ClientSize = new Size(480, 265),
+            BackColor = ThemeManager.BackDark,
+            ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body,
+        };
+
+        var hint = new Label
+        {
+            Text = S.BackupBeforeExitHint,
+            Location = new Point(16, 14),
+            Size = new Size(448, 42),
+            ForeColor = ThemeManager.TextSecondary,
+        };
+        dialog.Controls.Add(hint);
+
+        var txtName = UIFactory.ModernTextBox(16, 64, 448, rtl: false, usePersianDigits: false);
+        txtName.Text = BackupService.GenerateBackupFileName();
+        dialog.Controls.Add(txtName);
+        dialog.Controls.Add(new Label { Text = S.BackupFileName, Location = new Point(16, 46), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+
+        var txtFolder = UIFactory.ModernTextBox(16, 128, 448, rtl: false, usePersianDigits: false);
+        txtFolder.Text = BackupService.GetDefaultBackupFolder();
+        dialog.Controls.Add(txtFolder);
+        dialog.Controls.Add(new Label { Text = S.BackupFolder, Location = new Point(16, 110), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+
+        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 175, 170, FormKit.ControlH);
+        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 175, 150, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 175, 108, FormKit.ControlH);
+        dialog.Controls.Add(btnBackupExit);
+        dialog.Controls.Add(btnExit);
+        dialog.Controls.Add(btnCancel);
+
+        var choice = 0; // 0 = cancel closing, 1 = exit without backup, 2 = backup then exit
+        btnBackupExit.Click += (s2, e2) => { choice = 2; dialog.Close(); };
+        btnExit.Click += (s2, e2) => { choice = 1; dialog.Close(); };
+        btnCancel.Click += (s2, e2) => { choice = 0; dialog.Close(); };
+        dialog.ShowDialog(this);
+
+        if (choice == 0) { e.Cancel = true; return; }
+        if (choice == 1) { exitBackupHandled = true; return; }
+
+        // choice == 2: run the backup under the user-chosen name before letting go.
+        string fileName = txtName.Text.Trim();
+        if (fileName.Length == 0) fileName = BackupService.GenerateBackupFileName();
+        if (!fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) fileName += ".bak";
+        string folder = txtFolder.Text.Trim();
+        if (folder.Length == 0) folder = BackupService.GetDefaultBackupFolder();
+        try
+        {
+            BackupService.BackupSqlDatabase(Path.Combine(folder, fileName));
+            exitBackupHandled = true;
+        }
+        catch (Exception ex)
+        {
+            bool exitAnyway = MessageBox.Show(
+                $"{S.LabelValue(S.Error, ex.Message)}\n\n{S.BackupFailedExitAnyway}",
+                S.BackupBeforeExit, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+            if (exitAnyway) exitBackupHandled = true;
+            else e.Cancel = true;
+        }
     }
 
     private void InitializeComponent()
@@ -117,7 +201,9 @@ public class MainForm : Form
                 ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
         };
         var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
-        logout.Click += (s, e) => { AuthService.Logout(); Close(); };
+        // Sign-out closes without the exit-backup prompt: cancelling that prompt after
+        // Logout() would leave a signed-out main window open.
+        logout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
         headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };

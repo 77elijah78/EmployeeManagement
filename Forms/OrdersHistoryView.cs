@@ -64,8 +64,8 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
         // One band, one packer: the status filter is always present and the custom range
         // sits to its left, revealed by its tab. Two panels sharing a spot used to overlap
         // the moment "بازه دلخواه" was selected.
-        var filterBar = new Panel { Size = new Size(760, FormKit.InputH), BackColor = Color.Transparent };
-        FormKit.Right(this, filterBar, FormKit.PagePad, s.Y, 760);
+        var filterBar = new Panel { Size = new Size(940, FormKit.InputH), BackColor = Color.Transparent };
+        FormKit.Right(this, filterBar, FormKit.PagePad, s.Y, 940);
         var filters = new FormKit.Row(filterBar, 0, 0, FormKit.InputH);
 
         cmbStatus = UIFactory.ModernCombo(0, 0, 130);
@@ -87,6 +87,15 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
         filters.Add(btnApply);
         btnApply.Click += (s2, e) => LoadOrders();
 
+        // Visible delete: this action used to exist only in the right-click menu.
+        if (AuthorizationService.Can(AppPermission.CreateOrders))
+        {
+            filters.Space(FormKit.ItemGap);
+            var btnDeleteOrder = UIFactory.DangerButton(S.DeleteButton, 0, 0, 150, FormKit.InputH);
+            filters.Add(btnDeleteOrder);
+            btnDeleteOrder.Click += (s2, e) => DeleteSelected();
+        }
+
         s.Gap(FormKit.InputH + FormKit.RowGap);
 
 
@@ -101,6 +110,7 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
         FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.FullContentWidth(this, FormKit.PagePad, 1040));
 
         grid = UIFactory.ModernGrid();
+        grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.Columns.AddRange([
             new DataGridViewTextBoxColumn { Name = "EmpNo",    HeaderText = "#",                FillWeight = 6  },
             new DataGridViewTextBoxColumn { Name = "Employee", HeaderText = S.Employee,          FillWeight = 16 },
@@ -240,19 +250,35 @@ private void UpdateTabState()
             { S.Pending => ThemeManager.Warning, S.InProgress => ThemeManager.CatBlue, S.Completed => ThemeManager.Success, S.Cancelled => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
     }
 
+    /// <summary>The row the user means: a full selected row, or the row of the selected
+    /// cell. Reading only SelectedRows silently did nothing in CellSelect mode, which is
+    /// why orders "could not be deleted" from this screen.</summary>
+    private DataGridViewRow? SelectedRow()
+    {
+        if (grid.SelectedRows.Count > 0) return grid.SelectedRows[0];
+        if (grid.SelectedCells.Count > 0)
+        {
+            int index = grid.SelectedCells[0].RowIndex;
+            if (index >= 0 && index < grid.Rows.Count) return grid.Rows[index];
+        }
+        return grid.CurrentRow;
+    }
+
     private void UpdateSelectedStatus(string status)
     {
-        if (grid.SelectedRows.Count == 0) return;
-        try { OrderService.UpdateStatus(Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value), status); LoadOrders(); }
+        var row = SelectedRow();
+        if (row is null) return;
+        try { OrderService.UpdateStatus(Convert.ToInt32(row.Cells["Id"].Value), status); LoadOrders(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
     }
 
     private void DeleteSelected()
     {
-        if (grid.SelectedRows.Count == 0) return;
+        var row = SelectedRow();
+        if (row is null) return;
         if (MessageBox.Show(S.DeleteThisOrder, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes)
         {
-            try { OrderService.Delete(Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value)); LoadOrders(); }
+            try { OrderService.Delete(Convert.ToInt32(row.Cells["Id"].Value)); LoadOrders(); }
             catch (Exception ex) { MessageBox.Show(ex.Message, S.Error); }
         }
     }
@@ -260,8 +286,9 @@ private void UpdateTabState()
     private void ExportSelectedOrderWithTemplate()
     {
         AuthorizationService.Demand(AppPermission.ExportData);
-        if (grid.SelectedRows.Count == 0) return;
-        int orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
+        var row = SelectedRow();
+        if (row is null) return;
+        int orderId = Convert.ToInt32(row.Cells["Id"].Value);
         var order = loadedOrders.FirstOrDefault(item => item.Id == orderId);
         if (order == null) return;
         var employee = EmployeeService.GetById(order.EmployeeId);
@@ -299,8 +326,9 @@ private void UpdateTabState()
     private void GenerateSelectedOrderPdf()
     {
         AuthorizationService.Demand(AppPermission.ExportData);
-        if (grid.SelectedRows.Count == 0) return;
-        var orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
+        var row = SelectedRow();
+        if (row is null) return;
+        var orderId = Convert.ToInt32(row.Cells["Id"].Value);
         var order = loadedOrders.FirstOrDefault(o => o.Id == orderId);
         if (order == null) return;
 
