@@ -238,6 +238,7 @@ public static class ReportTemplateService
     /// <summary>General report export used by all report surfaces that provide a configured template.</summary>
     public static void Export(ReportTemplateLayout layout, string outputPath, IReadOnlyList<Dictionary<string, string>> rows)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         ValidateLayout(layout);
         string extension = Path.GetExtension(layout.TemplatePath).ToLowerInvariant();
         switch (extension)

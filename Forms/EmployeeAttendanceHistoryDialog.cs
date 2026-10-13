@@ -90,8 +90,12 @@ public sealed class EmployeeAttendanceHistoryDialog : Form
 
         btnExport = UIFactory.GhostButton(S.ExportAnnualAttendanceTemplate, 0, 0, 185, FormKit.InputH);
         btnExport.Click += BtnExport_Click;
-        row.Space(FormKit.ItemGap + 8);
-        row.Add(btnExport);
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            row.Space(FormKit.ItemGap + 8);
+            row.Add(btnExport);
+        }
+        else btnExport.Visible = false;
         y += filters.Height + FormKit.RowGapSm;
 
         lblSummary = new ModernTextLabel
@@ -229,6 +233,7 @@ public sealed class EmployeeAttendanceHistoryDialog : Form
 
     private void BtnExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         List<TimeRecord> records = GetSelectedRecords();
         if (records.Count == 0)
         {

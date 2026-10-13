@@ -397,6 +397,11 @@ public static class S
     public const string BrowseFile          = "انتخاب فایل";
     public const string NoFileSelected      = "فایلی انتخاب نشده";
     public const string ImportAllValid      = "ورود همه ردیف‌های معتبر";
+    public const string LoadStagedRows      = "بارگذاری ردیف‌های ذخیره‌شده";
+    public const string StagedRows          = "ردیف‌های ذخیره‌شده برای اصلاح";
+    public const string StagedRowsLoaded    = "ردیف‌های ذخیره‌شده برای اصلاح بارگذاری شد";
+    public const string StagedRowsHint      = "ردیف‌های نامعتبر یا تکراری در همین جدول قابل ویرایش‌اند؛ پس از اصلاح، دوباره «ورود همه ردیف‌های معتبر» را بزنید.";
+    public const string Worksheet           = "شیت";
     public const string DownloadTemplate    = "دانلود قالب";
     public const string AddToSystem         = "افزودن به سیستم";
     public const string ImportPageNote      = "افزودن کارمند به‌صورت تکی، یا ورود گروهی از فایل اکسل.";
@@ -488,6 +493,23 @@ public static class S
     public const string GenerateExcelTimeTpl= "ساخت قالب اکسل حضور";
     public const string Refresh             = "بروزرسانی";
     public const string FolderUpdated       = "پوشه قالب‌ها تغییر کرد";
+
+    // ── Root-only account administration ──
+    public const string UserManagement       = "مدیریت کاربران و دسترسی‌ها";
+    public const string UserManagementHint   = "فقط مدیر اصلی می‌تواند حساب محدود بسازد. نقش «مدیر» به‌تنهایی دسترسی کامل یا مدیریت کاربران نمی‌دهد.";
+    public const string NewUser              = "کاربر جدید";
+    public const string UserFullName         = "نام کامل کاربر";
+    public const string UserRole             = "نقش حساب";
+    public const string RestrictedAdmin      = "مدیر محدود";
+    public const string RegularUser          = "کاربر";
+    public const string UserPermissions      = "دسترسی‌های مجاز";
+    public const string DepartmentScope      = "دپارتمان‌های مجاز";
+    public const string CreateUser           = "ساخت کاربر";
+    public const string ExistingUsers        = "کاربران موجود";
+    public const string UserCreated          = "کاربر با دسترسی انتخاب‌شده ساخته شد";
+    public const string UserCreateFailed     = "ساخت کاربر انجام نشد؛ نام کاربری یکتا و اطلاعات الزامی را بررسی کنید";
+    public const string SelectAllPermissions = "همه دسترسی‌ها";
+    public const string SelectAllDepartments = "همه دپارتمان‌ها";
 
     // ═══════════════════════════════════════════════════════════
     //  BACKUP

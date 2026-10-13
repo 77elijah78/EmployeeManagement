@@ -53,9 +53,10 @@ Open **SSMS** on the server and run the scripts **in order**:
 05_SeedDepartments.sql     → Seeds default departments
 06_CreateAppLogin.sql      → Creates a SQL login for the app (CHANGE THE PASSWORD!)
 07_EmployeeEnhancements.sql → Upgrades existing employee data: optional hire date, education, military fields and recycle bin
+08_UserPermissions.sql     → Adds root administrator, granular permissions and department scopes
 ```
 
-> If the database was created before the employee enhancements, run `07_EmployeeEnhancements.sql` once before launching the updated app. New installations already receive these columns from `02_CreateTables.sql`, and the migration remains safe to run.
+> If the database was created before the employee enhancements, run `07_EmployeeEnhancements.sql` once before launching the updated app. Run `08_UserPermissions.sql` on every existing database before using Settings user management; it makes the seeded `admin` account the sole root administrator. New installations already receive these columns from `02_CreateTables.sql`, and both migrations remain safe to run.
 
 
 ## Step 5: Configure the App

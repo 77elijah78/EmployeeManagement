@@ -7,6 +7,12 @@ public class AppUser
     public string PasswordHash { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string Role { get; set; } = "User";
+    /// <summary>Only the original/root administrator may manage other accounts.</summary>
+    public bool IsRoot { get; set; }
+    /// <summary>Comma-separated <see cref="AppPermission"/> names; stored as text for SQL migration compatibility.</summary>
+    public string Permissions { get; set; } = "";
+    /// <summary>JSON/semicolon-separated department names an account may see and change.</summary>
+    public string DepartmentScopes { get; set; } = "[]";
     public DateTime CreatedAt { get; set; }
 }
 

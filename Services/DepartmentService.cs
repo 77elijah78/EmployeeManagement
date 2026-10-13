@@ -7,16 +7,42 @@ namespace EmployeeManagement.Services;
 public static class DepartmentService
 {
     public static List<Department> GetAll()
-        => AppSettings.UseMockData ? MockDataStore.Departments.ToList() : SqlGetAll();
+    {
+        AuthorizationService.Demand(AppPermission.ViewDepartments);
+        var departments = AppSettings.UseMockData ? MockDataStore.Departments.ToList() : SqlGetAll();
+        return departments.Where(department => AuthorizationService.CanAccessDepartment(department.Name)).ToList();
+    }
 
     public static int Create(string name, string colorHex, string head = "", string deputy = "", string manager = "")
-        => AppSettings.UseMockData ? MockCreate(name, colorHex, head, deputy, manager) : SqlCreate(name, colorHex, head, deputy, manager);
+    {
+        AuthorizationService.Demand(AppPermission.ManageDepartments);
+        if (!AuthorizationService.CanAccessDepartment(name))
+            throw new UnauthorizedAccessException("برای ساخت این دپارتمان باید در محدوده دپارتمان‌های مجاز باشید.");
+        return AppSettings.UseMockData ? MockCreate(name, colorHex, head, deputy, manager) : SqlCreate(name, colorHex, head, deputy, manager);
+    }
 
     public static void Update(int id, string name, string colorHex, string head = "", string deputy = "", string manager = "")
-    { if (AppSettings.UseMockData) MockUpdate(id, name, colorHex, head, deputy, manager); else SqlUpdate(id, name, colorHex, head, deputy, manager); }
+    {
+        AuthorizationService.Demand(AppPermission.ManageDepartments);
+        DemandDepartmentScope(id);
+        if (!AuthorizationService.CanAccessDepartment(name)) throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
+        if (AppSettings.UseMockData) MockUpdate(id, name, colorHex, head, deputy, manager); else SqlUpdate(id, name, colorHex, head, deputy, manager);
+    }
 
     public static void Delete(int id)
-    { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
+    {
+        AuthorizationService.Demand(AppPermission.ManageDepartments);
+        DemandDepartmentScope(id);
+        if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
+    }
+
+    private static void DemandDepartmentScope(int id)
+    {
+        Department? department = (AppSettings.UseMockData ? MockDataStore.Departments : SqlGetAll())
+            .FirstOrDefault(item => item.Id == id);
+        if (department is null || !AuthorizationService.CanAccessDepartment(department.Name))
+            throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
+    }
 
     // ═══ MOCK ═══
     private static int _nextId = 7;

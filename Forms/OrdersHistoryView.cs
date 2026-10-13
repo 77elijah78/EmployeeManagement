@@ -120,20 +120,29 @@ private ModernInput dtpFrom = null!, dtpTo = null!;
             Font = ThemeManager.Body, ShowImageMargin = false,
         };
         gridMenu.Renderer = new DarkMenuRenderer();
-        var miPdf = new ToolStripMenuItem(S.GeneratePDF);
-        miPdf.Click += (s, e) => GenerateSelectedOrderPdf();
-        var miTemplate = new ToolStripMenuItem(S.ExportWithTemplate);
-        miTemplate.Click += (s, e) => ExportSelectedOrderWithTemplate();
-        var miComplete = new ToolStripMenuItem(S.MarkCompleted);
-        miComplete.Click += (s, e) => UpdateSelectedStatus(S.Completed);
-        var miInProgress = new ToolStripMenuItem(S.MarkInProgress);
-        miInProgress.Click += (s, e) => UpdateSelectedStatus(S.InProgress);
-        var miCancel = new ToolStripMenuItem(S.CancelOrder);
-        miCancel.Click += (s, e) => UpdateSelectedStatus(S.Cancelled);
-        var miDelete = new ToolStripMenuItem(S.DeleteOrder);
-        miDelete.Click += (s, e) => DeleteSelected();
-        gridMenu.Items.AddRange([miPdf, miTemplate, new ToolStripSeparator(), miComplete, miInProgress, miCancel, new ToolStripSeparator(), miDelete]);
-        grid.ContextMenuStrip = gridMenu;
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            var miPdf = new ToolStripMenuItem(S.GeneratePDF);
+            miPdf.Click += (s, e) => GenerateSelectedOrderPdf();
+            var miTemplate = new ToolStripMenuItem(S.ExportWithTemplate);
+            miTemplate.Click += (s, e) => ExportSelectedOrderWithTemplate();
+            gridMenu.Items.Add(miPdf);
+            gridMenu.Items.Add(miTemplate);
+        }
+        if (AuthorizationService.Can(AppPermission.CreateOrders))
+        {
+            if (gridMenu.Items.Count > 0) gridMenu.Items.Add(new ToolStripSeparator());
+            var miComplete = new ToolStripMenuItem(S.MarkCompleted);
+            miComplete.Click += (s, e) => UpdateSelectedStatus(S.Completed);
+            var miInProgress = new ToolStripMenuItem(S.MarkInProgress);
+            miInProgress.Click += (s, e) => UpdateSelectedStatus(S.InProgress);
+            var miCancel = new ToolStripMenuItem(S.CancelOrder);
+            miCancel.Click += (s, e) => UpdateSelectedStatus(S.Cancelled);
+            var miDelete = new ToolStripMenuItem(S.DeleteOrder);
+            miDelete.Click += (s, e) => DeleteSelected();
+            gridMenu.Items.AddRange([miComplete, miInProgress, miCancel, new ToolStripSeparator(), miDelete]);
+        }
+        if (gridMenu.Items.Count > 0) grid.ContextMenuStrip = gridMenu;
 
         grid.CellFormatting += Grid_CellFormatting;
 
@@ -250,6 +259,7 @@ private void UpdateTabState()
 
     private void ExportSelectedOrderWithTemplate()
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         if (grid.SelectedRows.Count == 0) return;
         int orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
         var order = loadedOrders.FirstOrDefault(item => item.Id == orderId);
@@ -288,6 +298,7 @@ private void UpdateTabState()
 
     private void GenerateSelectedOrderPdf()
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         if (grid.SelectedRows.Count == 0) return;
         var orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
         var order = loadedOrders.FirstOrDefault(o => o.Id == orderId);

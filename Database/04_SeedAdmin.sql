@@ -11,8 +11,14 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM dbo.Users WHERE Username = 'admin')
 BEGIN
-    INSERT INTO dbo.Users (Username, PasswordHash, FullName, Role)
-    VALUES ('admin', '$2a$11$placeholder_replaced_on_first_login', 'System Administrator', 'Admin');
+    -- New installations receive the permission columns from 02_CreateTables.sql. Keep the
+    -- fallback branch so an old installation can still run this seed before 08_UserPermissions.
+    IF COL_LENGTH('dbo.Users', 'IsRoot') IS NOT NULL
+        INSERT INTO dbo.Users (Username, PasswordHash, FullName, Role, IsRoot, Permissions, DepartmentScopes)
+        VALUES ('admin', '$2a$11$placeholder_replaced_on_first_login', 'System Administrator', 'Root', 1, 'All', '[]');
+    ELSE
+        INSERT INTO dbo.Users (Username, PasswordHash, FullName, Role)
+        VALUES ('admin', '$2a$11$placeholder_replaced_on_first_login', 'System Administrator', 'Admin');
     PRINT 'Admin user created. Login: admin / Admin@123';
 END
 ELSE

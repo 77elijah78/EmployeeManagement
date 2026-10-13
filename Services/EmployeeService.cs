@@ -13,23 +13,46 @@ namespace EmployeeManagement.Services;
 public static class EmployeeService
 {
     public static List<Employee> GetAll()
-        => AppSettings.UseMockData ? MockGetAll() : SqlGetAll();
+    {
+        AuthorizationService.Demand(AppPermission.ViewEmployees);
+        return FilterByCurrentScope(AppSettings.UseMockData ? MockGetAll() : SqlGetAll());
+    }
 
     public static List<Employee> GetDeleted()
-        => AppSettings.UseMockData ? MockGetDeleted() : SqlGetDeleted();
+    {
+        AuthorizationService.Demand(AppPermission.DeleteEmployees);
+        return FilterByCurrentScope(AppSettings.UseMockData ? MockGetDeleted() : SqlGetDeleted());
+    }
+
+    /// <summary>
+    /// Integrity-only read used while validating imports. It deliberately includes every active
+    /// and recycled employee irrespective of the signed-in user's department scope, because a
+    /// national code must remain globally unique across the organisation.
+    /// </summary>
+    internal static List<Employee> GetAllForImportValidation()
+        => AppSettings.UseMockData ? MockDataStore.Employees.ToList() : SqlGetAllForImportValidation();
 
     public static List<Employee> GetByDepartment(string department)
-        => AppSettings.UseMockData ? MockGetByDept(department) : SqlGetByDept(department);
+    {
+        AuthorizationService.Demand(AppPermission.ViewEmployees);
+        if (!AuthorizationService.CanAccessDepartment(department)) return [];
+        return FilterByCurrentScope(AppSettings.UseMockData ? MockGetByDept(department) : SqlGetByDept(department));
+    }
 
     /// <summary>Searches active employees by identity, organisational data, or education.</summary>
     public static List<Employee> Search(string query)
     {
+        AuthorizationService.Demand(AppPermission.ViewEmployees);
         string normalized = PersianDigits.ToLatin(query);
-        return AppSettings.UseMockData ? MockSearch(normalized) : SqlSearch(normalized);
+        return FilterByCurrentScope(AppSettings.UseMockData ? MockSearch(normalized) : SqlSearch(normalized));
     }
 
     public static Employee? GetById(int id)
-        => AppSettings.UseMockData ? MockGetById(id) : SqlGetById(id);
+    {
+        AuthorizationService.Demand(AppPermission.ViewEmployees);
+        Employee? employee = AppSettings.UseMockData ? MockGetById(id) : SqlGetById(id);
+        return employee is not null && AuthorizationService.CanAccessDepartment(employee.Department) ? employee : null;
+    }
 
     /// <summary>
     /// The one lookup duplicate checks are allowed to use: national code, digits only, so
@@ -38,6 +61,7 @@ public static class EmployeeService
     /// </summary>
     public static Employee? FindByNationalCode(string? nationalCode)
     {
+        AuthorizationService.DemandAny(AppPermission.ManageEmployees | AppPermission.ImportData);
         var nc = ImportValidationService.NormalizeNationalCode(nationalCode);
         if (nc.Length == 0) return null;
         return AppSettings.UseMockData ? MockFindByNationalCode(nc) : SqlFindByNationalCode(nc);
@@ -45,12 +69,19 @@ public static class EmployeeService
 
     public static int Create(Employee emp)
     {
+        ArgumentNullException.ThrowIfNull(emp);
+        AuthorizationService.DemandAny(AppPermission.ManageEmployees | AppPermission.ImportData);
+        DemandDepartmentScope(emp.Department);
         NormalizeMachineReadableDigits(emp);
         return AppSettings.UseMockData ? MockCreate(emp) : SqlCreate(emp);
     }
 
     public static void Update(Employee emp)
     {
+        ArgumentNullException.ThrowIfNull(emp);
+        AuthorizationService.Demand(AppPermission.ManageEmployees);
+        DemandEmployeeScope(emp.Id);
+        DemandDepartmentScope(emp.Department);
         NormalizeMachineReadableDigits(emp);
         if (AppSettings.UseMockData) MockUpdate(emp); else SqlUpdate(emp);
     }
@@ -61,11 +92,15 @@ public static class EmployeeService
     /// </summary>
     public static void Delete(int id)
     {
+        AuthorizationService.Demand(AppPermission.DeleteEmployees);
+        DemandEmployeeScope(id);
         if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
     }
 
     public static void Restore(int id)
     {
+        AuthorizationService.Demand(AppPermission.DeleteEmployees);
+        DemandEmployeeScope(id);
         if (AppSettings.UseMockData) MockRestore(id); else SqlRestore(id);
     }
 
@@ -76,16 +111,50 @@ public static class EmployeeService
     /// </summary>
     public static void PermanentlyDelete(int id)
     {
+        AuthorizationService.Demand(AppPermission.DeleteEmployees);
+        DemandEmployeeScope(id);
         if (AppSettings.UseMockData) MockPermanentlyDelete(id); else SqlPermanentlyDelete(id);
     }
 
     public static void PermanentlyDeleteAll()
     {
-        if (AppSettings.UseMockData) MockPermanentlyDeleteAll(); else SqlPermanentlyDeleteAll();
+        AuthorizationService.Demand(AppPermission.DeleteEmployees);
+        if (AppSettings.UseMockData)
+        {
+            foreach (Employee employee in MockDataStore.Employees.Where(employee => employee.IsDeleted).ToList())
+                if (AuthorizationService.CanAccessDepartment(employee.Department)) MockPermanentlyDelete(employee.Id);
+        }
+        else
+        {
+            foreach (Employee employee in SqlGetDeleted())
+                if (AuthorizationService.CanAccessDepartment(employee.Department)) SqlPermanentlyDelete(employee.Id);
+        }
     }
 
     public static List<Department> GetDepartments()
-        => AppSettings.UseMockData ? MockGetDepartments() : SqlGetDepartments();
+    {
+        var departments = AppSettings.UseMockData ? MockGetDepartments() : SqlGetDepartments();
+        // The employee form needs department names whenever the account may view employees, even
+        // if it is not allowed to manage department definitions themselves.
+        return AuthorizationService.IsRoot() ? departments
+            : departments.Where(department => AuthorizationService.CanAccessDepartment(department.Name)).ToList();
+    }
+
+    private static List<Employee> FilterByCurrentScope(IEnumerable<Employee> employees)
+        => AuthorizationService.FilterEmployees(employees).ToList();
+
+    private static void DemandDepartmentScope(string? department)
+    {
+        if (!AuthorizationService.CanAccessDepartment(department))
+            throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
+    }
+
+    private static void DemandEmployeeScope(int id)
+    {
+        Employee? employee = GetAllForImportValidation().FirstOrDefault(item => item.Id == id);
+        if (employee is null || !AuthorizationService.CanAccessDepartment(employee.Department))
+            throw new UnauthorizedAccessException("به این کارمند دسترسی ندارید.");
+    }
 
     /// <summary>
     /// The UI displays Persian digits, while identifiers need one canonical representation for
@@ -214,6 +283,12 @@ public static class EmployeeService
         using var connection = OpenSqlConnection();
         return connection.Query<Employee>(
             "SELECT * FROM dbo.Employees WHERE IsDeleted=1 ORDER BY DeletedAt DESC,FirstName,LastName").AsList();
+    }
+
+    private static List<Employee> SqlGetAllForImportValidation()
+    {
+        using var connection = OpenSqlConnection();
+        return connection.Query<Employee>("SELECT * FROM dbo.Employees").AsList();
     }
 
     private static List<Employee> SqlGetByDept(string department)

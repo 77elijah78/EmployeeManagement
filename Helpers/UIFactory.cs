@@ -134,9 +134,11 @@ public class ModernComboBox : ComboBox
 {
     // Measured from the outer edge: rounded outline reserve + inner input padding, matching ModernInput.
     private const int PadX = ModernInput.PadX + FormKit.BorderInset;
-    // Owner-drawn Persian glyphs can carry a small right overhang. Keep a real paint gutter so
-    // the first/rightmost letter in an RTL option is never clipped by the popup's edge.
-    private const int PopupPadX = PadX + 5;
+    // Owner-drawn Persian glyphs can carry a right overhang. The native popup clips at its
+    // physical edge, so use a deliberately generous symmetric paint gutter instead of trusting
+    // the measured advance width of a glyph such as ح or م.
+    private const int PopupPadX = PadX + 12;
+    private const int PopupBorderReserve = 10;
     private const int ArrowReserve = 24;
 
     /// <summary>Rows shown in the drop-down before it starts scrolling.</summary>
@@ -169,8 +171,16 @@ public class ModernComboBox : ComboBox
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
         DrawItem += OnDrawItem;
-        DropDown += (s, e) => UpdateDropDownHeight();
-        UpdateDropDownHeight();
+        // Size metrics are calculated before the native list window is opened in OnDropDown.
+        // Updating only from the DropDown event is too late on some Windows builds: its popup
+        // has already fixed a narrow client rectangle and clips the right-most Persian letters.
+        UpdateDropDownMetrics();
+    }
+
+    protected override void OnDropDown(EventArgs e)
+    {
+        UpdateDropDownMetrics();
+        base.OnDropDown(e);
     }
 
     /// <summary>
@@ -183,21 +193,23 @@ public class ModernComboBox : ComboBox
     /// about to open, the items are known and the height can be right.
     /// </para>
     /// </summary>
-    private void UpdateDropDownHeight()
+    private void UpdateDropDownMetrics()
     {
         int rows = Math.Min(Math.Max(Items.Count, 1), MaxVisibleRows);
         int wanted = rows * ItemHeight + ComboBorder;
         if (DropDownHeight != wanted) DropDownHeight = wanted;
-        // A popup narrower than its closed selector gives the owner-drawn text too little clip
-        // space and can make the last portion of a row appear hidden while a parent is scrolled.
-        // Measure options too: month names such as «مهر ۱۴۰۵» must keep their first/rightmost
-        // glyph visible even in a compact closed selector.
+
+        // The DropDownWidth is the native list-window width, not only the owner-drawn item
+        // bounds. Account for its frame, an optional scroll bar and an extra glyph overhang in
+        // addition to TextRenderer's advance measurement. This is intentionally calculated
+        // before opening the popup (OnDropDown) rather than after its client area was created.
         int longestText = Items.Cast<object?>()
             .Select(item => TextLayout.MeasureOneLine(item?.ToString() ?? string.Empty, Font).Width)
             .DefaultIfEmpty(0)
             .Max();
         int scrollBarWidth = Items.Count > MaxVisibleRows ? SystemInformation.VerticalScrollBarWidth : 0;
-        int wantedWidth = Math.Max(Width + 8, longestText + PopupPadX * 2 + scrollBarWidth);
+        int wantedWidth = Math.Max(Width + PopupBorderReserve,
+            longestText + PopupPadX * 2 + scrollBarWidth + PopupBorderReserve * 2);
         if (DropDownWidth != wantedWidth) DropDownWidth = wantedWidth;
     }
 
@@ -221,9 +233,13 @@ public class ModernComboBox : ComboBox
         // scroll offset; deriving Y from the absolute item index made every item beyond the first
         // visible page paint below the popup after a user scrolled it.
         Rectangle rect = e.Bounds;
+        int popupPaintWidth = Math.Max(Width, DropDownWidth);
         if (rect.Width <= 0 || rect.Height <= 0)
-            rect = new Rectangle(0, e.Index * ItemHeight, Math.Max(Width, DropDownWidth), ItemHeight);
-        if (rect.Width < Width) rect.Width = Math.Max(Width, DropDownWidth);
+            rect = new Rectangle(0, e.Index * ItemHeight, popupPaintWidth, ItemHeight);
+        // Some RTL owner-draw notifications report the closed-box width even though the native
+        // popup has already been widened. Paint against the popup width in that case; otherwise
+        // its right-most glyphs are clipped exactly at the closed selector's old edge.
+        if (rect.Width < popupPaintWidth) rect.Width = popupPaintWidth;
 
         GraphicsState state = g.Save();
         g.SetClip(rect);
@@ -236,8 +252,11 @@ public class ModernComboBox : ComboBox
             Color foreground = !Enabled ? ThemeManager.TextMuted
                 : selected ? Color.White
                 : ThemeManager.TextPrimary;
-            var textRect = new Rectangle(rect.X + PopupPadX, rect.Y,
-                Math.Max(1, rect.Width - PopupPadX * 2), rect.Height);
+            // Leave another few physical pixels inside the measured popup gutter. GDI's Arabic
+            // shaping can paint a joining stroke just beyond the nominal advance width; without
+            // this the first (right-most RTL) glyph looks cut even though the string fits.
+            var textRect = new Rectangle(rect.X + PopupPadX + 3, rect.Y,
+                Math.Max(1, rect.Width - (PopupPadX + 3) * 2), rect.Height);
             TextLayout.DrawCentered(g, text, Font, foreground, textRect,
                 rtl ? TextFormatFlags.Right | TextFormatFlags.RightToLeft : TextFormatFlags.Left, ellipsis: true);
         }
@@ -264,8 +283,8 @@ public class ModernComboBox : ComboBox
 
         // In RTL the native arrow occupies the left edge. Reserve it explicitly instead of
         // allowing owner-drawn text to paint underneath it; the popup list itself has no arrow.
-        int leftInset = PadX + (rtl ? ArrowReserve : 0);
-        int rightInset = PadX + (!rtl ? ArrowReserve : 0);
+        int leftInset = PadX + (rtl ? ArrowReserve : 0) + (!rtl ? PopupBorderReserve / 2 : 0);
+        int rightInset = PadX + (!rtl ? ArrowReserve : 0) + (rtl ? PopupBorderReserve : 0);
         var textRect = new Rectangle(leftInset, rect.Y,
             Math.Max(1, rect.Width - leftInset - rightInset), rect.Height);
         TextLayout.DrawCentered(g, text, Font,
@@ -368,12 +387,20 @@ public class ModernComboBox : ComboBox
             EnableHeadersVisualStyles = false, ColumnHeadersHeight = FormKit.HeadH,
             ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
             RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+            AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
             RightToLeft = RightToLeft.Yes, // Grid RTL for columns right-to-left
         };
         g.DefaultCellStyle.BackColor = ThemeManager.BackMedium; g.DefaultCellStyle.ForeColor = ThemeManager.TextPrimary;
         g.DefaultCellStyle.SelectionBackColor = ThemeManager.Accent; g.DefaultCellStyle.SelectionForeColor = Color.White;
-        g.DefaultCellStyle.Padding = new Padding(FormKit.CellPadX, FormKit.CellPadY, FormKit.CellPadX, FormKit.CellPadY);
+        // Padding is subtracted from the text paint rectangle. Keep it explicitly on both the
+        // inherited style and the concrete rows style so an individual grid cannot inherit a
+        // shallow text rectangle when it creates rows before a column style is applied.
+        var textPadding = new Padding(FormKit.CellPadX, FormKit.CellPadY, FormKit.CellPadX, FormKit.CellPadY);
+        g.DefaultCellStyle.Padding = textPadding;
+        g.RowsDefaultCellStyle.Padding = textPadding;
+        g.AlternatingRowsDefaultCellStyle.Padding = textPadding;
         g.RowTemplate.Height = FormKit.RowH;
+        g.RowTemplate.MinimumHeight = FormKit.RowH;
         g.ColumnHeadersDefaultCellStyle.BackColor = ThemeManager.GridHeader; g.ColumnHeadersDefaultCellStyle.ForeColor = ThemeManager.TextSecondary;
         g.ColumnHeadersDefaultCellStyle.Font = ThemeManager.SmallBold;
         g.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;

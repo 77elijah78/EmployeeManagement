@@ -95,11 +95,14 @@ public class TimeTrackingView : UserControl
         displayFilters.Inline(S.WithColon(S.AttendanceMonth), cmbMonth, 190);
 
         var actions = new FormKit.Row(filterBar, 0, (FormKit.InputH + FormKit.ItemGap) * 2, FormKit.InputH);
-        actions.Add(btnManual);
-        actions.Add(btnImport);
-        actions.Add(btnTemplate);
-        actions.Add(btnMonthlyExport);
-        actions.Add(btnExport);
+        if (AuthorizationService.Can(AppPermission.ManageAttendance)) actions.Add(btnManual);
+        if (AuthorizationService.Can(AppPermission.ImportData)) actions.Add(btnImport);
+        if (AuthorizationService.Can(AppPermission.ManageTemplates) && AuthorizationService.Can(AppPermission.ExportData)) actions.Add(btnTemplate);
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            actions.Add(btnMonthlyExport);
+            actions.Add(btnExport);
+        }
 
         s.Gap(filterBarHeight + FormKit.RowGap);
 
@@ -514,6 +517,7 @@ public class TimeTrackingView : UserControl
 
     private void BtnManual_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
         List<Employee> employees;
         try { employees = EmployeeService.GetAll(); }
         catch (Exception ex)
@@ -531,6 +535,7 @@ public class TimeTrackingView : UserControl
 
     private void BtnImport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ImportData);
         using var dialog = new MonthlyAttendanceExcelDialog(exportMode: false);
         if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
 
@@ -550,6 +555,8 @@ public class TimeTrackingView : UserControl
 
     private void BtnUseTemplate_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageTemplates);
+        AuthorizationService.Demand(AppPermission.ExportData);
         var (from, to) = GetPeriod();
         List<TimeRecord> records;
         try
@@ -601,6 +608,7 @@ public class TimeTrackingView : UserControl
 
     private void BtnMonthlyExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var dialog = new MonthlyAttendanceExcelDialog(exportMode: true);
         if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
 
@@ -643,6 +651,7 @@ public class TimeTrackingView : UserControl
 
     private void BtnExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var dialog = new TimeExportDialog();
         dialog.ShowDialog(FindForm());
     }

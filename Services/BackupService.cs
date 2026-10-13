@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using EmployeeManagement.Data;
+using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
 
@@ -14,6 +15,7 @@ public static class BackupService
     /// </summary>
     public static void BackupSqlDatabase(string backupFilePath)
     {
+        AuthorizationService.Demand(AppPermission.ManageBackup);
         if (AppSettings.UseMockData)
             throw new Exception("Backup not available in demo mode. Connect to SQL Server first.");
 
@@ -37,6 +39,7 @@ public static class BackupService
     /// </summary>
     public static void RestoreSqlDatabase(string backupFilePath)
     {
+        AuthorizationService.Demand(AppPermission.ManageBackup);
         if (AppSettings.UseMockData)
             throw new Exception("Restore not available in demo mode.");
 
@@ -61,6 +64,7 @@ public static class BackupService
     /// <summary>Get list of backup files in a folder.</summary>
     public static string[] GetBackupFiles(string folderPath)
     {
+        AuthorizationService.Demand(AppPermission.ManageBackup);
         if (!Directory.Exists(folderPath)) return [];
         return Directory.GetFiles(folderPath, "*.bak")
             .OrderByDescending(f => new FileInfo(f).CreationTime)
@@ -82,6 +86,7 @@ public static class BackupService
     /// <summary>Auto-backup: keep last N backups, delete older ones.</summary>
     public static void CleanOldBackups(string folder, int keepLast = 10)
     {
+        AuthorizationService.Demand(AppPermission.ManageBackup);
         var files = GetBackupFiles(folder);
         if (files.Length <= keepLast) return;
         foreach (var f in files.Skip(keepLast))

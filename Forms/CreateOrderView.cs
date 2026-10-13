@@ -147,11 +147,15 @@ public class CreateOrderView : UserControl
         var btnCreate = MakeBtn(S.CreateOrder, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
         btnCreate.Click += BtnCreate_Click;
 
+        bool canExport = AuthorizationService.Can(AppPermission.ExportData);
         var btnRow = new FormKit.Row(card, FormKit.CardPad, f.Y, FormKit.ControlH);
         btnRow.Add(btnCreate);
-        btnRow.Add(btnExport);
-        btnRow.Add(btnMulti);
-        btnRow.Add(btnTemplate);
+        if (canExport)
+        {
+            btnRow.Add(btnExport);
+            btnRow.Add(btnMulti);
+            btnRow.Add(btnTemplate);
+        }
         btnRow.Add(btnClear);
         f.Gap(FormKit.ControlH);
 
@@ -161,8 +165,10 @@ public class CreateOrderView : UserControl
         var sb = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         sb.Title(S.OrderTemplates);
 
-        var tpls = AppSettings.GetWordTemplates();
-        if (tpls.Length == 0)
+        var tpls = canExport ? AppSettings.GetWordTemplates() : [];
+        if (!canExport)
+            sb.Note("خروجی حکم برای این حساب مجاز نیست.", lines: 2);
+        else if (tpls.Length == 0)
             sb.Note($"{S.NoTemplates}\n→ {S.NavSettings}", lines: 2);
         else
         {
@@ -281,6 +287,7 @@ public class CreateOrderView : UserControl
 
     private void QuickExportSingle(string tplPath, string tplName)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
         var order = MakeOrder();
@@ -328,6 +335,7 @@ public class CreateOrderView : UserControl
 
     private void BtnCreateExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
@@ -366,6 +374,7 @@ public class CreateOrderView : UserControl
 
     private void BtnConfiguredTemplateExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         lblError.Text = "";
         lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
@@ -404,6 +413,7 @@ public class CreateOrderView : UserControl
 
     private void BtnMultiExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }

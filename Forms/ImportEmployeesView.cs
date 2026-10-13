@@ -41,9 +41,9 @@ public class ImportEmployeesView : UserControl
     private Panel excelTop = null!, importBand = null!;
     private ModernTextLabel lblFilePath = null!, lblExcelMsg = null!, lblPreviewCount = null!;
     private DataGridView previewGrid = null!;
-    private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!;
+    private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!, btnLoadStaged = null!;
     private RoundedButton btnColsAll = null!, btnColsNone = null!;
-    private List<Employee> parsedEmployees = [];
+    private List<EmployeeImportCandidate> parsedEmployees = [];
     private CheckedListBox clbImportCols = null!;
     private string currentImportPath = "";
     private bool showOnlyDuplicates;
@@ -54,6 +54,9 @@ public class ImportEmployeesView : UserControl
 
     private List<ImportValidationService.ImportRow> validatedRows = [];
     private List<ImportValidationService.ImportRow> shownRows = [];
+    // Source identity of rows that must survive until they are actually written, even after an
+    // edit turns them from invalid into valid.
+    private readonly HashSet<string> recoveryRowKeys = new(StringComparer.Ordinal);
     private Panel gridHost = null!;
 
     public ImportEmployeesView(MainForm main)
@@ -404,6 +407,10 @@ public class ImportEmployeesView : UserControl
         // validation report is for. A column that does not fit scrolls, and its full text is in
         // the cell tooltip.
         previewGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        // Failed/duplicate rows are deliberately editable in place. This turns the preview into
+        // a recovery queue: fix a national code (or any required field) and import it without
+        // having to recreate a workbook.
+        previewGrid.ReadOnly = false;
         previewGrid.ShowCellToolTips = true;
         previewGrid.CellToolTipTextNeeded += (s, e) =>
         {
@@ -414,9 +421,10 @@ public class ImportEmployeesView : UserControl
         // The outcome first, nearest the reading edge: the row, whether it will be imported and
         // why not. Only then the fields themselves.
         previewGrid.Columns.AddRange([
-            new DataGridViewTextBoxColumn { Name = "Row",         HeaderText = S.RowNum,       Width = 60  },
-            new DataGridViewTextBoxColumn { Name = "Status",      HeaderText = S.Status,       Width = 80  },
-            new DataGridViewTextBoxColumn { Name = "Errors",      HeaderText = S.ErrorColumn,  Width = 300 },
+            new DataGridViewTextBoxColumn { Name = "Sheet",       HeaderText = S.Worksheet,    Width = 115, ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Row",         HeaderText = S.RowNum,       Width = 60,  ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Status",      HeaderText = S.Status,       Width = 80,  ReadOnly = true },
+            new DataGridViewTextBoxColumn { Name = "Errors",      HeaderText = S.ErrorColumn,  Width = 300, ReadOnly = true },
             new DataGridViewTextBoxColumn { Name = "FirstName",   HeaderText = S.FirstName,    Width = 90  },
             new DataGridViewTextBoxColumn { Name = "LastName",    HeaderText = S.LastName,     Width = 110 },
             new DataGridViewTextBoxColumn { Name = "FatherName",  HeaderText = S.FatherName,   Width = 90  },
@@ -425,14 +433,17 @@ public class ImportEmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "BirthDate",   HeaderText = S.BirthDate,    Width = 104 },
             new DataGridViewTextBoxColumn { Name = "Phone",       HeaderText = S.Phone,        Width = 118 },
             new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount,  Width = 196 },
+            new DataGridViewTextBoxColumn { Name = "Department",  HeaderText = S.Department,   Width = 130 },
             new DataGridViewTextBoxColumn { Name = "Position",    HeaderText = S.Position,     Width = 130 },
             new DataGridViewTextBoxColumn { Name = "Education",   HeaderText = S.Education,    Width = 160 },
             new DataGridViewTextBoxColumn { Name = "Degree",      HeaderText = S.AcademicDegree, Width = 140 },
             new DataGridViewTextBoxColumn { Name = "Military",    HeaderText = S.MilitaryStatus, Width = 130 },
             new DataGridViewTextBoxColumn { Name = "HireDate",    HeaderText = S.HireDate,     Width = 112 },
+            new DataGridViewTextBoxColumn { Name = "ExitDate",    HeaderText = S.ExitDate,     Width = 112 },
             new DataGridViewTextBoxColumn { Name = "Address",     HeaderText = S.Address,      Width = 240 },
         ]);
         previewGrid.CellFormatting += PreviewGrid_CellFormatting;
+        previewGrid.CellEndEdit += PreviewGrid_CellEndEdit;
         // Painted on the grid's own surface because a docked child covers the panel behind it.
         previewGrid.Paint += (s, e) =>
         {
@@ -465,11 +476,14 @@ public class ImportEmployeesView : UserControl
         btnBrowse.Click += BtnBrowseExcel_Click;
         var btnTemplate = UIFactory.GhostButton(S.DownloadTemplate, 0, 0, 180, FormKit.InputH);
         btnTemplate.Click += BtnDownloadTemplate_Click;
+        btnLoadStaged = UIFactory.GhostButton(S.LoadStagedRows, 0, 0, 210, FormKit.InputH);
+        btnLoadStaged.Click += (s2, e) => LoadStagedRows();
 
         int yFile = s.Y;
         var fileRow = new FormKit.Row(top, FormKit.CardPad, yFile, FormKit.InputH);
         fileRow.Add(btnBrowse, 160);
         fileRow.Add(btnTemplate, 180);
+        fileRow.Add(btnLoadStaged, 210);
 
         // The path gets exactly what the two buttons leave it, and stops there: the box is that
         // width from the start, so a longer file name ellipsises inside it instead of growing
@@ -622,6 +636,58 @@ public class ImportEmployeesView : UserControl
         }
     }
 
+    /// <summary>
+    /// Applies an in-place correction to its backing employee row, then validates the entire
+    /// current queue again because a national-code change can resolve (or create) a duplicate in
+    /// another worksheet as well.
+    /// </summary>
+    private void PreviewGrid_CellEndEdit(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= shownRows.Count || e.ColumnIndex < 0) return;
+        string column = previewGrid.Columns[e.ColumnIndex].Name;
+        if (column is "Sheet" or "Row" or "Status" or "Errors") return;
+
+        var employee = shownRows[e.RowIndex].Employee;
+        string value = previewGrid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString()?.Trim() ?? string.Empty;
+        switch (column)
+        {
+            case "FirstName": employee.FirstName = value; break;
+            case "LastName": employee.LastName = value; break;
+            case "FatherName": employee.FatherName = value; break;
+            case "NatCode": employee.NationalCode = value; break;
+            case "Passport": employee.PassportNumber = value; break;
+            case "BirthDate": employee.BirthDate = ParseDateCell(value) ?? employee.BirthDate; break;
+            case "Phone": employee.Phone = value; break;
+            case "BankAccount": employee.BankAccount = value; break;
+            case "Department": employee.Department = value; break;
+            case "Position": employee.Position = value; break;
+            case "Education": employee.Education = value; break;
+            case "Degree": employee.AcademicDegree = value; break;
+            case "Military": employee.MilitaryServiceStatus = value; break;
+            case "HireDate": employee.HireDate = ParseDateCell(value); break;
+            case "ExitDate": employee.ExitDate = ParseDateCell(value); break;
+            case "Address": employee.Address = value; break;
+            default: return;
+        }
+
+        recoveryRowKeys.Add(RecoveryKey(shownRows[e.RowIndex]));
+        RevalidateCurrentRows(saveStage: true);
+    }
+
+    private static string RecoveryKey(ImportValidationService.ImportRow row)
+        => $"{row.WorksheetName}\u001F{row.RowNumber}";
+
+    /// <summary>Revalidates all visible source rows and keeps the recovery subset on disk.</summary>
+    private void RevalidateCurrentRows(bool saveStage)
+    {
+        var candidates = validatedRows.Select(row => row.ToCandidate()).ToList();
+        parsedEmployees = candidates;
+        validatedRows = ImportValidationService.ValidateForImport(candidates);
+        if (saveStage)
+            EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
+        RenderPreview();
+    }
+
     private void BtnBrowseExcel_Click(object? sender, EventArgs e)
     {
         using var ofd = new OpenFileDialog
@@ -640,6 +706,33 @@ public class ImportEmployeesView : UserControl
         skippedImportFields.Clear();
         importColsKey = "";
         ParseExcelFile(ofd.FileName);
+    }
+
+    /// <summary>Loads unresolved rows left by an earlier employee import attempt.</summary>
+    private void LoadStagedRows()
+    {
+        var candidates = EmployeeImportStagingService.Load()
+            .Where(candidate => candidate.Employee is not null)
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            lblExcelMsg.ForeColor = ThemeManager.TextMuted;
+            lblExcelMsg.Text = S.NoRowsInFile;
+            return;
+        }
+
+        currentImportPath = string.Empty;
+        parsedEmployees = candidates;
+        validatedRows = ImportValidationService.ValidateForImport(candidates);
+        recoveryRowKeys.Clear();
+        foreach (var row in validatedRows) recoveryRowKeys.Add(RecoveryKey(row));
+        showOnlyDuplicates = false;
+        lblFilePath.Text = S.StagedRows;
+        lblFilePath.ForeColor = ThemeManager.Warning;
+        ClearImportColumnPicker();
+        RenderPreview();
+        lblExcelMsg.ForeColor = ThemeManager.Warning;
+        lblExcelMsg.Text = $"{S.StagedRowsLoaded} — {S.StagedRowsHint}";
     }
 
     /// <summary>Rows the grid is currently showing — all of them, or only the duplicates.</summary>
@@ -683,6 +776,7 @@ public class ImportEmployeesView : UserControl
         parsedEmployees.Clear();
         validatedRows.Clear();
         shownRows.Clear();
+        recoveryRowKeys.Clear();
         previewGrid.Rows.Clear();
         lblPreviewCount.Text = "";
         lblExcelMsg.Text = "";
@@ -696,30 +790,22 @@ public class ImportEmployeesView : UserControl
         try
         {
             using var workbook = new XLWorkbook(filePath);
-            var ws = workbook.Worksheets.First();
-            int lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
+            var usableSheets = new List<(IXLWorksheet Sheet, List<(string Raw, string Field, int Col)> Headers, int DataStartRow)>();
+            var allHeaders = new List<(string Raw, string Field, int Col)>();
 
-            // Detect headers: Row 1 first, Row 2 fallback for {placeholders}
-            var detected = new List<(string Raw, string Field, int Col)>();
-            int dataStartRow = 2;
-            for (int c = 1; c <= lastCol; c++)
+            // Every worksheet gets its own header map. Workbooks often contain an initial cover
+            // tab or split a long staff list across tabs, so one sheet's column number must never
+            // be reused for another one.
+            foreach (IXLWorksheet worksheet in workbook.Worksheets)
             {
-                var raw = ws.Cell(1, c).GetString().Trim();
-                if (!string.IsNullOrEmpty(raw))
-                    detected.Add((raw, NormalizeHeader(raw), c));
+                var headers = DetectImportHeaders(worksheet, out int dataStartRow);
+                if (!headers.Any(header => header.Field is "FirstName" or "LastName")) continue;
+
+                usableSheets.Add((worksheet, headers, dataStartRow));
+                allHeaders.AddRange(headers);
             }
-            if (!detected.Any(d => d.Field is "FirstName" or "LastName"))
-            {
-                detected.Clear();
-                for (int c = 1; c <= lastCol; c++)
-                {
-                    var raw = ws.Cell(2, c).GetString().Trim();
-                    if (!string.IsNullOrEmpty(raw))
-                        detected.Add((raw, NormalizeHeader(raw), c));
-                }
-                dataStartRow = 3;
-            }
-            if (!detected.Any(d => d.Field is "FirstName" or "LastName"))
+
+            if (usableSheets.Count == 0)
             {
                 ClearImportColumnPicker();
                 lblExcelMsg.ForeColor = ThemeManager.Danger;
@@ -727,83 +813,170 @@ public class ImportEmployeesView : UserControl
                 return;
             }
 
-            // Graphical column picker
-            RefreshImportColChecklist(detected);
+            // The field picker is intentionally workbook-wide. A field checked here is read
+            // from every worksheet that exposes it, even if a tab uses a different column order.
+            var pickerHeaders = allHeaders
+                .GroupBy(header => header.Field, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+            RefreshImportColChecklist(pickerHeaders);
 
-            // Build column map minus user-skipped columns
-            var colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (raw, field, col) in detected)
-                if (!skippedImportFields.Contains(field))
-                    colMap[field] = col;
-
-            if (!colMap.ContainsKey("FirstName") && !colMap.ContainsKey("LastName"))
+            bool anyNameFieldSelected = pickerHeaders.Any(header =>
+                header.Field is "FirstName" or "LastName"
+                && !skippedImportFields.Contains(header.Field));
+            if (!anyNameFieldSelected)
             {
-                lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = S.ImportNeedNameCols;
-                parsedEmployees.Clear(); validatedRows.Clear(); shownRows.Clear(); previewGrid.Rows.Clear();
-                lblPreviewCount.Text = ""; btnImportAll.Enabled = false;
+                lblExcelMsg.ForeColor = ThemeManager.Danger;
+                lblExcelMsg.Text = S.ImportNeedNameCols;
+                ClearImportPreview();
                 return;
             }
 
-            int lastRow = ws.LastRowUsed()?.RowNumber() ?? 1;
-
-            // A newly downloaded template intentionally has a second row of display tokens such
-            // as {نام}. It is a guide for the user, not an invalid employee waiting to be shown
-            // in the preview. Once a real value replaces any token the row is parsed normally.
-            if (dataStartRow <= lastRow && IsUntouchedTemplatePlaceholderRow(ws.Row(dataStartRow), detected.Select(d => d.Col)))
-                dataStartRow++;
-
             string[] avatarCols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
-
-            for (int r = dataStartRow; r <= lastRow; r++)
+            foreach (var (worksheet, headers, initialDataStartRow) in usableSheets)
             {
-                var row = ws.Row(r);
-                string Get(string key)
-                {
-                    if (!colMap.TryGetValue(key, out int column)) return "";
+                var colMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (_, field, column) in headers)
+                    if (!skippedImportFields.Contains(field))
+                        colMap[field] = column;
 
-                    var cell = row.Cell(column);
-                    string value;
-                    try
+                // A sheet can have a useful employee header but no selected employee field after
+                // the operator changes the workbook-wide picker. Skip it rather than treating
+                // every visual/template row as an invalid employee.
+                if (!colMap.ContainsKey("FirstName") && !colMap.ContainsKey("LastName")) continue;
+
+                int dataStartRow = initialDataStartRow;
+                int lastRow = worksheet.LastRowUsed()?.RowNumber() ?? dataStartRow - 1;
+                if (dataStartRow <= lastRow
+                    && IsUntouchedTemplatePlaceholderRow(worksheet.Row(dataStartRow), headers.Select(header => header.Col)))
+                    dataStartRow++;
+
+                for (int rowNumber = dataStartRow; rowNumber <= lastRow; rowNumber++)
+                {
+                    var row = worksheet.Row(rowNumber);
+                    string Get(string key)
                     {
-                        value = cell.DataType == XLDataType.DateTime
-                            ? cell.GetDateTime().ToString("yyyy-MM-dd")
-                            : cell.GetString().Trim();
+                        if (!colMap.TryGetValue(key, out int column)) return string.Empty;
+                        var cell = row.Cell(column);
+                        string value;
+                        try
+                        {
+                            value = cell.DataType == XLDataType.DateTime
+                                ? cell.GetDateTime().ToString("yyyy-MM-dd")
+                                : cell.GetString().Trim();
+                        }
+                        catch { value = cell.GetString().Trim(); }
+                        return IsTemplatePlaceholder(value) ? string.Empty : value;
                     }
-                    catch { value = cell.GetString().Trim(); }
 
-                    // A user can replace only the required fields in the instructional row.
-                    // Remaining {Persian labels} are instructions, never employee data.
-                    return IsTemplatePlaceholder(value) ? "" : value;
+                    string firstName = Get("FirstName");
+                    string lastName = Get("LastName");
+                    // A row with only a national code/phone/etc. is an invalid employee, not an
+                    // empty row. Keep it in the editable recovery queue; only rows with no
+                    // selected employee data at all are ignored (the Row/serial column alone is
+                    // deliberately not enough to make a template row into an error).
+                    bool hasAnyEmployeeValue = colMap
+                        .Where(pair => !string.Equals(pair.Key, "Row", StringComparison.OrdinalIgnoreCase))
+                        .Any(pair => !string.IsNullOrWhiteSpace(Get(pair.Key)));
+                    if (string.IsNullOrWhiteSpace(firstName) && string.IsNullOrWhiteSpace(lastName) && !hasAnyEmployeeValue)
+                        continue;
+
+                    var employee = new Employee
+                    {
+                        FirstName = firstName,
+                        LastName = lastName,
+                        FatherName = Get("FatherName"),
+                        NationalCode = Get("NationalCode"),
+                        PassportNumber = Get("PassportNumber"),
+                        Phone = Get("Phone"),
+                        Department = Get("Department"),
+                        Position = Get("Position"),
+                        BankAccount = Get("BankAccount"),
+                        CompanyCode = Get("CompanyCode"),
+                        Address = Get("Address"),
+                        Education = Get("Education"),
+                        AcademicDegree = Get("AcademicDegree"),
+                        MilitaryServiceStatus = Get("MilitaryServiceStatus"),
+                        MilitaryExemptionType = Get("MilitaryExemptionType"),
+                        AvatarColor = avatarCols[Random.Shared.Next(avatarCols.Length)],
+                    };
+                    employee.BirthDate = ParseDateCell(Get("BirthDate")) ?? new DateTime(1990, 1, 1);
+                    employee.HireDate = ParseDateCell(Get("HireDate"));
+                    employee.ExitDate = ParseDateCell(Get("ExitDate"));
+                    employee.MilitaryServiceEndDate = ParseDateCell(Get("MilitaryServiceEndDate"));
+                    employee.IsActive = IsActiveImportValue(Get("IsActive"));
+                    if (int.TryParse(NormalizeDigits(Get("EmployeeNumber")), out int employeeNumber))
+                        employee.EmployeeNumber = employeeNumber;
+
+                    parsedEmployees.Add(new EmployeeImportCandidate
+                    {
+                        WorksheetName = worksheet.Name,
+                        RowNumber = rowNumber,
+                        Employee = employee,
+                    });
                 }
-
-                var fn = Get("FirstName"); var ln = Get("LastName");
-                if (string.IsNullOrWhiteSpace(fn) && string.IsNullOrWhiteSpace(ln)) continue;
-
-                var emp = new Employee
-                {
-                    FirstName = fn, LastName = ln, FatherName = Get("FatherName"),
-                    NationalCode = Get("NationalCode"), PassportNumber = Get("PassportNumber"),
-                    Phone = Get("Phone"), Department = Get("Department"), Position = Get("Position"),
-                    BankAccount = Get("BankAccount"), CompanyCode = Get("CompanyCode"), Address = Get("Address"),
-                    Education = Get("Education"), AcademicDegree = Get("AcademicDegree"),
-                    MilitaryServiceStatus = Get("MilitaryServiceStatus"),
-                    MilitaryExemptionType = Get("MilitaryExemptionType"),
-                    AvatarColor = avatarCols[Random.Shared.Next(avatarCols.Length)],
-                };
-                emp.BirthDate = ParseDateCell(Get("BirthDate")) ?? new DateTime(1990, 1, 1);
-                // Do not invent today's date when a HireDate column is empty or not provided.
-                emp.HireDate = ParseDateCell(Get("HireDate"));
-                emp.MilitaryServiceEndDate = ParseDateCell(Get("MilitaryServiceEndDate"));
-                emp.IsActive = IsActiveImportValue(Get("IsActive"));
-
-                parsedEmployees.Add(emp);
             }
 
-            // Validate every row, including duplicates by national code only
-            validatedRows = ImportValidationService.ValidateForImport(parsedEmployees, startRowNum: dataStartRow);
+            validatedRows = ImportValidationService.ValidateForImport(parsedEmployees);
+            // Persist recoverable failures as soon as the workbook is read, not only after the
+            // user presses Import. Closing the page/app at this point therefore cannot discard
+            // invalid national codes or duplicate rows that still need correction.
+            if (validatedRows.Any(row => !row.IsValid))
+            {
+                foreach (var row in validatedRows.Where(row => !row.IsValid))
+                    recoveryRowKeys.Add(RecoveryKey(row));
+                EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
+            }
             RenderPreview();
+            if (usableSheets.Count > 1 && validatedRows.Count > 0)
+            {
+                lblExcelMsg.ForeColor = ThemeManager.TextSecondary;
+                lblExcelMsg.Text = $"{usableSheets.Count} {S.Worksheet} — {lblExcelMsg.Text}";
+            }
         }
-        catch (Exception ex) { lblExcelMsg.ForeColor = ThemeManager.Danger; lblExcelMsg.Text = S.LabelValue(S.ParseError, ex.Message); }
+        catch (Exception ex)
+        {
+            lblExcelMsg.ForeColor = ThemeManager.Danger;
+            lblExcelMsg.Text = S.LabelValue(S.ParseError, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Finds an employee header row in one worksheet. The normal first row is preferred; the
+    /// second-row fallback preserves downloaded templates whose first row is a title.
+    /// </summary>
+    private static List<(string Raw, string Field, int Col)> DetectImportHeaders(IXLWorksheet worksheet,
+        out int dataStartRow)
+    {
+        int lastColumn = worksheet.LastColumnUsed()?.ColumnNumber() ?? 0;
+        var headers = new List<(string Raw, string Field, int Col)>();
+        dataStartRow = 2;
+        for (int column = 1; column <= lastColumn; column++)
+        {
+            string raw = worksheet.Cell(1, column).GetString().Trim();
+            if (!string.IsNullOrEmpty(raw)) headers.Add((raw, NormalizeHeader(raw), column));
+        }
+
+        if (headers.Any(header => header.Field is "FirstName" or "LastName")) return headers;
+
+        headers.Clear();
+        for (int column = 1; column <= lastColumn; column++)
+        {
+            string raw = worksheet.Cell(2, column).GetString().Trim();
+            if (!string.IsNullOrEmpty(raw)) headers.Add((raw, NormalizeHeader(raw), column));
+        }
+        dataStartRow = 3;
+        return headers;
+    }
+
+    private void ClearImportPreview()
+    {
+        parsedEmployees.Clear();
+        validatedRows.Clear();
+        shownRows.Clear();
+        previewGrid.Rows.Clear();
+        lblPreviewCount.Text = string.Empty;
+        btnImportAll.Enabled = false;
     }
 
     /// <summary>
@@ -900,15 +1073,17 @@ public class ImportEmployeesView : UserControl
             string status = vr.IsDuplicate ? S.RowDuplicate : vr.IsValid ? S.RowValid : S.RowInvalid;
 
             string note = vr.DuplicateReason != null
-                ? (vr.DuplicateOfRow.HasValue ? $"{vr.DuplicateReason} — {S.RowNum} {vr.DuplicateOfRow}" : vr.DuplicateReason)
+                ? (vr.DuplicateOfRow.HasValue
+                    ? $"{vr.DuplicateReason} — {S.Worksheet} {vr.DuplicateOfWorksheet ?? vr.WorksheetName}، {S.RowNum} {vr.DuplicateOfRow}"
+                    : vr.DuplicateReason)
                 : vr.ErrorSummary;
 
-            previewGrid.Rows.Add(vr.RowNumber, status, note,
+            previewGrid.Rows.Add(vr.WorksheetName, vr.RowNumber, status, note,
                 emp.FirstName, emp.LastName, emp.FatherName,
                 ImportValidationService.NormalizeNationalCode(emp.NationalCode),
                 emp.PassportNumber, ShamsiDate.ToShamsi(emp.BirthDate), emp.Phone,
-                emp.BankAccount, emp.Position, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
-                ShamsiDate.ToShamsi(emp.HireDate, ""), emp.Address);
+                emp.BankAccount, emp.Department, emp.Position, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
+                ShamsiDate.ToShamsi(emp.HireDate, ""), ShamsiDate.ToShamsi(emp.ExitDate, ""), emp.Address);
         }
         previewGrid.ResumeLayout();
         previewGrid.ClearSelection();
@@ -1035,22 +1210,70 @@ public class ImportEmployeesView : UserControl
 
     private void BtnImportAll_Click(object? sender, EventArgs e)
     {
-        int imported = 0, skipped = 0, dupes = 0;
+        int imported = 0, skipped = 0, duplicates = 0;
+        var remaining = new List<ImportValidationService.ImportRow>();
 
         foreach (var row in validatedRows)
         {
-            if (row.IsDuplicate) { dupes++; continue; }
-            if (!row.IsValid) { skipped++; continue; }
-            try { EmployeeService.Create(row.Employee); imported++; }
-            catch { skipped++; }
+            if (row.IsDuplicate)
+            {
+                duplicates++;
+                recoveryRowKeys.Add(RecoveryKey(row));
+                remaining.Add(row);
+                continue;
+            }
+            if (!row.IsValid)
+            {
+                skipped++;
+                recoveryRowKeys.Add(RecoveryKey(row));
+                remaining.Add(row);
+                continue;
+            }
+
+            try
+            {
+                EmployeeService.Create(row.Employee);
+                recoveryRowKeys.Remove(RecoveryKey(row));
+                imported++;
+            }
+            catch
+            {
+                // Do not lose a row because a late database constraint/network error occurred.
+                // It stays editable in the same page and is written to the recovery stage below.
+                skipped++;
+                recoveryRowKeys.Add(RecoveryKey(row));
+                remaining.Add(row);
+            }
         }
 
-        lblExcelMsg.ForeColor = ThemeManager.Success;
-        lblExcelMsg.Text = S.LabelValue(S.ImportComplete, $"{imported} — {skipped} {S.InvalidRows}" + (dupes > 0 ? $" — {dupes} {S.DuplicateRows}" : ""));
-        mainForm.RefreshEmployees();
+        parsedEmployees = remaining.Select(row => row.ToCandidate()).ToList();
+        if (remaining.Count > 0)
+        {
+            validatedRows = ImportValidationService.ValidateForImport(parsedEmployees);
+            // Include any late write failure as well as validation failures, so a temporary
+            // database problem cannot silently discard a row that was otherwise valid.
+            recoveryRowKeys.IntersectWith(validatedRows.Select(RecoveryKey));
+            foreach (var row in validatedRows) recoveryRowKeys.Add(RecoveryKey(row));
+            EmployeeImportStagingService.Save(validatedRows.Where(row => recoveryRowKeys.Contains(RecoveryKey(row))));
+            RenderPreview();
+            lblExcelMsg.ForeColor = ThemeManager.Warning;
+            lblExcelMsg.Text = S.LabelValue(S.ImportComplete,
+                $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : ""))
+                + $" — {S.StagedRowsHint}";
+        }
+        else
+        {
+            parsedEmployees.Clear();
+            validatedRows.Clear();
+            shownRows.Clear();
+            recoveryRowKeys.Clear();
+            EmployeeImportStagingService.Clear();
+            RenderPreview();
+            lblExcelMsg.ForeColor = ThemeManager.Success;
+            lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported);
+        }
 
-        // Re-reading the file reports the rows just written as duplicates of the system.
-        if (currentImportPath != "") ParseExcelFile(currentImportPath);
+        mainForm.RefreshEmployees();
     }
 
     private void BtnDownloadTemplate_Click(object? sender, EventArgs e)

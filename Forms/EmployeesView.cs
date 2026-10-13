@@ -60,9 +60,9 @@ public class EmployeesView : UserControl
         btnToggle.Click += (s, e) => { showCards = !showCards; UpdateView(); };
 
         var actionRow = new FormKit.Row(toolbarPanel, FormKit.PagePad, row1y, FormKit.ControlH);
-        actionRow.Add(btnAdd);
-        actionRow.Add(btnExport);
-        actionRow.Add(btnTpl);
+        if (AuthorizationService.Can(AppPermission.ManageEmployees)) actionRow.Add(btnAdd);
+        if (AuthorizationService.Can(AppPermission.ExportData)) actionRow.Add(btnExport);
+        if (AuthorizationService.Can(AppPermission.ManageTemplates)) actionRow.Add(btnTpl);
         actionRow.Add(btnToggle);
         FormKit.WatchRight(toolbarPanel, FormKit.PagePad);
 
@@ -121,14 +121,26 @@ public class EmployeesView : UserControl
         // Right-click menu
         var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
         ctx.Renderer = new DarkMenuRenderer();
-        AddCtx(ctx, S.NavCreateOrder, () => { var emp = SelEmp(); if (emp != null) mainForm.NavigateToCreateOrder(emp.Id); });
-        AddCtx(ctx, S.ExportPDF, () => { var emp = SelEmp(); if (emp != null) { using var d = new ExportDialog([emp]); d.ShowDialog(); } });
-        AddCtx(ctx, S.ExportWord, () => { var emp = SelEmp(); if (emp != null) ExportWordTpl(emp); });
-        ctx.Items.Add(new ToolStripSeparator());
-        AddCtx(ctx, S.Edit, () => { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } });
-        AddCtx(ctx, S.Delete, () => { var emp = SelEmp(); if (emp != null && MessageBox.Show(S.ConfirmDelete, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes) { try { EmployeeService.Delete(emp.Id); mainForm.RefreshEmployees(); LoadEmployees(); } catch (Exception ex) { MessageBox.Show(ex.Message); } } });
-        grid.ContextMenuStrip = ctx;
-        grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } } };
+        if (AuthorizationService.Can(AppPermission.CreateOrders))
+            AddCtx(ctx, S.NavCreateOrder, () => { var emp = SelEmp(); if (emp != null) mainForm.NavigateToCreateOrder(emp.Id); });
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            AddCtx(ctx, S.ExportPDF, () => { var emp = SelEmp(); if (emp != null) { using var d = new ExportDialog([emp]); d.ShowDialog(); } });
+            AddCtx(ctx, S.ExportWord, () => { var emp = SelEmp(); if (emp != null) ExportWordTpl(emp); });
+        }
+        if (AuthorizationService.Can(AppPermission.ManageEmployees) || AuthorizationService.Can(AppPermission.DeleteEmployees))
+            ctx.Items.Add(new ToolStripSeparator());
+        if (AuthorizationService.Can(AppPermission.ManageEmployees))
+            AddCtx(ctx, S.Edit, () => { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } });
+        if (AuthorizationService.Can(AppPermission.DeleteEmployees))
+            AddCtx(ctx, S.Delete, () => { var emp = SelEmp(); if (emp != null && MessageBox.Show(S.ConfirmDelete, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes) { try { EmployeeService.Delete(emp.Id); mainForm.RefreshEmployees(); LoadEmployees(); } catch (Exception ex) { MessageBox.Show(ex.Message); } } });
+        if (ctx.Items.Count > 0) grid.ContextMenuStrip = ctx;
+        grid.CellDoubleClick += (s, e) =>
+        {
+            if (!AuthorizationService.Can(AppPermission.ManageEmployees) || e.RowIndex < 0) return;
+            var emp = SelEmp();
+            if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); }
+        };
         grid.CellFormatting += (s, e) => { if (grid.Columns[e.ColumnIndex].Name == "Status") e.CellStyle!.ForeColor = e.Value?.ToString() == S.Active ? ThemeManager.Success : ThemeManager.Danger; };
 
         var gridInner = new Panel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackMedium };
@@ -329,7 +341,8 @@ public class EmployeesView : UserControl
                 if (!string.IsNullOrEmpty(le.CompanyCode))
                     PaintHelper.DrawRight(g, $"{S.CardCode} {le.CompanyCode}", ThemeManager.Small, ThemeManager.TextMuted, card.Width, 14, py);
             };
-            card.DoubleClick += (s2, e2) => { using var d = new EmployeeDialog(le); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); };
+            if (AuthorizationService.Can(AppPermission.ManageEmployees))
+                card.DoubleClick += (s2, e2) => { using var d = new EmployeeDialog(le); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); };
             cardsPanel.Controls.Add(card);
         }
         cardsPanel.ResumeLayout();
@@ -339,6 +352,7 @@ public class EmployeesView : UserControl
 
     private void BtnTemplates_Click(object? sender, EventArgs e)
     {
+        if (!AuthorizationService.Can(AppPermission.ManageTemplates)) return;
         var menu = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
         menu.Renderer = new DarkMenuRenderer();
         AddCtx(menu, S.ConfigureTemplate, () =>
@@ -358,6 +372,7 @@ public class EmployeesView : UserControl
 
     private static void ExportWordTpl(Employee emp)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var ofd = new OpenFileDialog { Title = S.SelectWordTemplate, Filter = "Word (*.doc;*.docx)|*.doc;*.docx" };
         if (ofd.ShowDialog() != DialogResult.OK) return;
         string extension = ReportTemplateService.GetOutputExtension(ofd.FileName);

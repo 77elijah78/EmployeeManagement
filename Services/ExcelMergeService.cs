@@ -1,5 +1,6 @@
 using ClosedXML.Excel;
 using EmployeeManagement.Helpers;
+using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
 
@@ -42,6 +43,7 @@ public static class ExcelMergeService
     /// <summary>Quick scan of files: sheet count + data row count (first sheet).</summary>
     public static List<FileInfo2> ScanFiles(List<string> files, int headerRow = 1)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         var list = new List<FileInfo2>();
         foreach (var f in files)
         {
@@ -69,6 +71,7 @@ public static class ExcelMergeService
     public static MergeResult MergeRowsToSingleSheet(
         List<string> files, string outputPath, MergeRowsOptions opt)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         // Compatibility wrapper — selective engine with everything included.
         var sels = new List<SheetSel>();
         foreach (var f in files)
@@ -95,6 +98,7 @@ public static class ExcelMergeService
     public static MergeResult MergeSheetsToOneWorkbook(
         List<string> files, string outputPath, bool copyFormatting = true)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         if (files == null || files.Count == 0)
             throw new Exception("No files selected.");
 
@@ -211,6 +215,7 @@ public static class ExcelMergeService
     /// <summary>Scan all sheets of a file: names, headers, data row counts.</summary>
     public static List<SheetScan> ScanSheets(string file, int headerRow)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         var list = new List<SheetScan>();
         using var wb = new XLWorkbook(file);
         var allSheets = wb.Worksheets.ToList();
@@ -309,6 +314,7 @@ public static class ExcelMergeService
         PreviewRowsDetailed(List<SheetSel> sheets, MergeRowsOptions opt,
             HashSet<string>? onlyColumns, int maxPreview = 500)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         var (master, all, totalSheets) = CollectRows(sheets, opt, null);
         var finalHeaders = onlyColumns == null
             ? new List<string>(master)
@@ -334,6 +340,7 @@ public static class ExcelMergeService
         List<SheetSel> sheets, HashSet<string>? onlyColumns, HashSet<string> excludedKeys,
         string outputPath, MergeRowsOptions opt, string? appendBasePath)
     {
+        AuthorizationService.Demand(AppPermission.UseExcelMerge);
         var (master, rows, totalSheets) = CollectRows(sheets, opt, excludedKeys);
         var wanted = onlyColumns == null
             ? new List<string>(master)

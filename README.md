@@ -63,7 +63,17 @@ Then configure `Data/DatabaseHelper.cs` with your connection string:
 "Server=(localdb)\MSSQLLocalDB;Integrated Security=True;TrustServerCertificate=True;"
 ```
 
-Run the scripts in `Database/` in order for SQL Server mode. If upgrading an existing database, run `Database/07_EmployeeEnhancements.sql` once to add optional hire dates, education/military fields and the deleted-employees recycle bin. Default login: **admin** / **Admin@123**.
+Run the scripts in `Database/` in order for SQL Server mode. If upgrading an existing database, run `Database/07_EmployeeEnhancements.sql` for employee/recycle-bin fields and `Database/08_UserPermissions.sql` for root-admin permissions and department scopes. Default login: **admin** / **Admin@123**.
+
+---
+
+## Root administrator and restricted users
+
+After `Database/08_UserPermissions.sql` is applied, the seeded **admin** account is the root/main
+administrator. In **Settings → مدیریت کاربران و دسترسی‌ها**, only that root account can create an
+additional limited Administrator or User. Select each account's allowed actions (including employee
+delete, import and export) and the departments whose data it may access. A restricted Administrator
+never becomes root merely because of its role name and cannot create other users.
 
 ---
 
@@ -88,8 +98,9 @@ The sidebar logo and Windows application icon both use `Assets/app.ico`.
 
 1. Navigate to **Import / Add** → **Import from Excel** tab
 2. Click **Browse .xlsx File** and select your spreadsheet
-3. The app parses the file, validates each row, and shows a preview grid
-4. Click **Import All Valid Rows** to add employees to the system
+3. The app parses **every worksheet** that contains employee headers, validates each row, and shows a preview grid with its source sheet and row number
+4. Invalid or duplicate rows are retained in the editable preview and staged locally; correct them in place now or use **Load staged rows** later
+5. Click **Import All Valid Rows** to add only valid rows to the system; unresolved rows remain staged
 
 Header names are matched by label, not by position, so a file can carry its columns in any order.
 The template the app writes is headed with the app's own Persian labels — the English field names
@@ -136,14 +147,18 @@ can use `نام`, `نام خانوادگی`, `نام و نام خانوادگی`
 `۳۱` (Latin digits, `روز ۱`, and full Shamsi dates are accepted too). Only those recognised identity
 and day columns are written; every other column remains as authored in the template. If a template
 already contains employee national codes or names in fixed rows, those row positions are preserved.
-Otherwise, the app fills employees from the configured first data row onward.
+Otherwise, the app fills employees from the configured first data row onward. When a configured
+last data row creates a fixed page and the roster is longer, the remaining employees continue on
+copied template sheets instead of overwriting the footer or being dropped.
 
 Use **ورود از اکسل** for the same matrix format. Select the Persian month represented by the day
 columns. A valid row must contain a national-code column; explicit **ح** and **د** cells are saved
 as that employee's attendance for the selected day (an explicit mark replaces any earlier state for
 that employee/day). Blank day cells do not overwrite existing data, which makes it safe to import a
 correction sheet. A national code that is absent from the database
-is listed as a row-level error while valid rows continue importing.
+is listed as a row-level error while valid rows continue importing. If the workbook has overflow
+pages produced by the exporter, every worksheet that contains the attendance identity/day headers is
+read, so all of those template pages are imported together.
 
 The default **خلاصه کارکنان** view has exactly one row per active employee, with national-code
 search, remote-day total, in-company-day total, overall total, and the total for the selected Persian
@@ -188,8 +203,10 @@ A field can be placed in as many separate data cells as needed. Set **آخرین
 the workbook has a fixed footer: that row is the final available data row and the footer begins on
 the next row. The exporter then fills only that reserved region without inserting rows or moving
 the footer. Leave it blank when data rows should grow normally. Minimum and maximum rows per sheet
-still control output batching; a fixed region also caps the maximum safely. Every generated Excel
-workbook switches its sheet view to right-to-left while preserving each template cell's authored
+still control output batching; a fixed region also caps the maximum safely. When a report contains
+more records than that reserved region, the exporter copies the selected template sheet and continues
+on the next sheet, retaining the same headers, footer, formatting, and layout instead of overwriting
+or dropping records. Every generated Excel workbook switches its sheet view to right-to-left while preserving each template cell's authored
 font, size, alignment, width, height, number format, and other styling. In a fixed data region,
 unmapped cells such as a pre-numbered column A remain untouched; in a growing template, a literal
 `ردیف` / `Row` sequence beginning with `1` continues as `2`, `3`, and so on. Persian or older English

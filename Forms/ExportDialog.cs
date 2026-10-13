@@ -16,6 +16,7 @@ public class ExportDialog : Form
 
     public ExportDialog(List<Employee> empList)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         employees = empList;
         BuildUI();
     }
@@ -225,6 +226,7 @@ public class TimeExportDialog : Form
 
     public TimeExportDialog()
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         try { employees = EmployeeService.GetAll(); } catch { }
         BuildUI();
     }

@@ -31,6 +31,7 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     public static void GenerateOrderPdfMulti(string filePath, Order order, List<Employee> employees)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
@@ -125,6 +126,7 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     public static void ExportEmployeesToExcel(string filePath, List<Employee> employees, List<string> columns)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Employees");
         for (int i = 0; i < columns.Count; i++)
@@ -147,6 +149,7 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     public static void ExportEmployeesToPdf(string filePath, List<Employee> employees, List<string> columns)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
@@ -187,6 +190,7 @@ public static class ExportService
     public static void ExportTimeRecordExcel(string filePath, List<TimeRecord> records, string title,
         string? periodDescription = null)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         var orderedRecords = OrderTimeRecords(records);
         var employeeSummaries = BuildTimeEmployeeSummaries(orderedRecords);
         var totals = GetTimeTotals(orderedRecords);
@@ -320,6 +324,7 @@ public static class ExportService
     public static void ExportTimeRecordWord(string filePath, List<TimeRecord> records, string title,
         string? periodDescription = null)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         var orderedRecords = OrderTimeRecords(records);
         var employeeSummaries = BuildTimeEmployeeSummaries(orderedRecords);
         var totals = GetTimeTotals(orderedRecords);

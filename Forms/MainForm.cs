@@ -1,13 +1,14 @@
 using System.Drawing.Drawing2D;
 using System.ComponentModel;
 using EmployeeManagement.Helpers;
+using EmployeeManagement.Models;
 using EmployeeManagement.Services;
 
 namespace EmployeeManagement.Forms;
 
 public class MainForm : Form
 {
-    private Panel sideBar = null!, contentArea = null!, headerBar = null!;
+    private Panel sideBar = null!, contentArea = null!, headerBar = null!, navPanel = null!;
     private Label lblPageTitle = null!, lblUserInfo = null!;
     private Label? lblModeBadge;
     private RoundedButton btnFullscreen = null!, chipExitFullscreen = null!;
@@ -89,7 +90,7 @@ public class MainForm : Form
             (S.NavImport, S.NavImport), (S.NavExcelMerge, S.NavExcelMerge), (S.NavBackup, S.NavBackup), (S.NavSettings, S.NavSettings),
             (S.NavDeletedEmployees, S.NavDeletedEmployees),
         };
-        var navPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = navItems.Length * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = navItems.Length * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackMedium };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
@@ -103,6 +104,7 @@ public class MainForm : Form
             nb.Click += (s, _) => { if (s is NavButton n) NavigateTo(n.Index); };
             navPanel.Controls.Add(nb); navButtons.Add(nb);
         }
+        ApplyNavigationPermissions();
 
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
         bottom.Paint += (s, e) =>
@@ -240,8 +242,50 @@ public class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    private static AppPermission NavigationPermission(int index) => index switch
+    {
+        0 => AppPermission.ViewDashboard,
+        1 => AppPermission.ViewEmployees,
+        2 => AppPermission.ViewDepartments,
+        3 => AppPermission.CreateOrders,
+        4 => AppPermission.ViewOrders,
+        5 => AppPermission.ManageAttendance,
+        6 => AppPermission.ImportData,
+        7 => AppPermission.UseExcelMerge,
+        8 => AppPermission.ManageBackup,
+        9 => AppPermission.ManageSettings,
+        10 => AppPermission.DeleteEmployees,
+        _ => AppPermission.ViewDashboard,
+    };
+
+    private bool CanNavigateTo(int index)
+        => index >= 0 && index < navButtons.Count && AuthorizationService.Can(NavigationPermission(index));
+
+    /// <summary>Hides inaccessible destinations and compacts the sidebar instead of leaving dead gaps.</summary>
+    private void ApplyNavigationPermissions()
+    {
+        if (navPanel is null) return;
+        int visibleIndex = 0;
+        foreach (NavButton button in navButtons)
+        {
+            bool allowed = AuthorizationService.Can(NavigationPermission(button.Index));
+            button.Visible = allowed;
+            button.Enabled = allowed;
+            if (!allowed) continue;
+            button.Location = new Point(FormKit.ToolbarPadX - 6,
+                FormKit.RowGapSm + visibleIndex * (FormKit.ControlH + FormKit.ItemGap));
+            visibleIndex++;
+        }
+        navPanel.Height = Math.Max(FormKit.RowGapSm * 2,
+            visibleIndex * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2);
+    }
+
+    private int FirstAllowedNavigationIndex()
+        => navButtons.FirstOrDefault(button => CanNavigateTo(button.Index))?.Index ?? 0;
+
     public void NavigateTo(int index, int? empId = null)
     {
+        if (!CanNavigateTo(index)) index = FirstAllowedNavigationIndex();
         if (isFullscreen) ExitFullscreen();
         currentView = index;
         foreach (var nb in navButtons) nb.IsActive = nb.Index == index;

@@ -78,6 +78,9 @@ public class DepartmentsView : UserControl
         var btnClear = UIFactory.GhostButton(S.Clear, 0, 0, 90, FormKit.ControlH);
         btnClear.Click += (s2, e) => ClearForm();
 
+        bool canManageDepartments = AuthorizationService.Can(AppPermission.ManageDepartments);
+        txtName.Enabled = cmbColor.Enabled = txtHead.Enabled = txtDeputy.Enabled = txtManager.Enabled = canManageDepartments;
+        btnSave.Enabled = btnClear.Enabled = canManageDepartments;
         var saveRow = new FormKit.Row(formCard, FormKit.CardPad, f.Y, FormKit.ControlH);
         saveRow.Add(btnSave);
         saveRow.Add(btnClear);
@@ -127,12 +130,15 @@ public class DepartmentsView : UserControl
         ]);
         gridBox.Controls.Add(grid);
 
-        var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
-        ctx.Renderer = new DarkMenuRenderer();
-        var miEdit = new ToolStripMenuItem(S.Edit); miEdit.Click += (s2, e) => EditSelected(); ctx.Items.Add(miEdit);
-        ctx.Items.Add(new ToolStripSeparator());
-        var miDel = new ToolStripMenuItem(S.Delete); miDel.Click += (s2, e) => DeleteSelected(); ctx.Items.Add(miDel);
-        grid.ContextMenuStrip = ctx;
+        if (canManageDepartments)
+        {
+            var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
+            ctx.Renderer = new DarkMenuRenderer();
+            var miEdit = new ToolStripMenuItem(S.Edit); miEdit.Click += (s2, e) => EditSelected(); ctx.Items.Add(miEdit);
+            ctx.Items.Add(new ToolStripSeparator());
+            var miDel = new ToolStripMenuItem(S.Delete); miDel.Click += (s2, e) => DeleteSelected(); ctx.Items.Add(miDel);
+            grid.ContextMenuStrip = ctx;
+        }
     }
 
     /// <summary>A transparent card whose content is placed from the right edge.</summary>

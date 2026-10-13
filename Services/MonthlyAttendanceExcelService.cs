@@ -32,13 +32,14 @@ public sealed class MonthlyAttendanceExcelLayout
 }
 
 /// <summary>One non-fatal issue found while importing a monthly attendance workbook.</summary>
-public sealed record MonthlyAttendanceImportIssue(int RowNumber, int? Day, string Message)
+public sealed record MonthlyAttendanceImportIssue(int RowNumber, int? Day, string Message, string? WorksheetName = null)
 {
     public override string ToString()
     {
+        string sheet = string.IsNullOrWhiteSpace(WorksheetName) ? string.Empty : $"{S.Worksheet} {WorksheetName} — ";
         string row = PersianDigits.ToPersian(RowNumber.ToString());
         string day = Day.HasValue ? $" — {S.Day} {PersianDigits.ToPersian(Day.Value.ToString())}" : string.Empty;
-        return $"{S.RowNum} {row}{day}: {Message}";
+        return $"{sheet}{S.RowNum} {row}{day}: {Message}";
     }
 }
 
@@ -136,6 +137,7 @@ public static class MonthlyAttendanceExcelService
     public static MonthlyAttendanceExportResult ExportMonthlyAttendance(MonthlyAttendanceExcelLayout layout,
         ShamsiMonth month, IReadOnlyList<Employee> employees, IReadOnlyList<TimeRecord> records, string outputPath)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         ValidateLayout(layout, requireExistingFile: false);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
 
@@ -143,11 +145,13 @@ public static class MonthlyAttendanceExcelService
         using var workbook = hasTemplate
             ? new XLWorkbook(layout.TemplatePath)
             : CreateDefaultWorkbook(layout);
-        IXLWorksheet sheet = hasTemplate
+        IXLWorksheet source = hasTemplate
             ? SelectWorksheet(workbook, layout.SheetName)
             : workbook.Worksheets.First();
-        GridHeaders headers = ReadHeaders(sheet, layout.HeaderRow);
-        EnsureExportHeaders(headers);
+        // Validate the selected source even when there are no employees to write; otherwise an
+        // invalid template would be silently copied to the output merely because the roster was
+        // empty.
+        EnsureExportHeaders(ReadHeaders(source, layout.HeaderRow));
 
         var orderedEmployees = employees
             .Where(employee => !employee.IsDeleted)
@@ -163,6 +167,44 @@ public static class MonthlyAttendanceExcelService
             return result;
         }
 
+        // A fixed data region is a page, not a hard cap. Split a longer roster into copies of
+        // the selected template sheet before anything is written, so all sheets retain the same
+        // formatting, headers, footer and adjacent static cells.
+        int capacity = layout.DataEndRow > 0
+            ? layout.DataEndRow - layout.DataStartRow + 1
+            : int.MaxValue;
+        var batches = layout.DataEndRow > 0
+            ? orderedEmployees.Chunk(Math.Max(1, capacity)).Select(batch => batch.ToList()).ToList()
+            : new List<List<Employee>> { orderedEmployees };
+
+        var outputSheets = new List<IXLWorksheet> { source };
+        for (int index = 1; index < batches.Count; index++)
+            outputSheets.Add(source.CopyTo(UniqueSheetName(workbook, source.Name, index + 1)));
+
+        bool pagedFixedRegion = layout.DataEndRow > 0 && batches.Count > 1;
+        for (int index = 0; index < outputSheets.Count; index++)
+        {
+            MonthlyAttendanceExportResult sheetResult = RenderMonthlyAttendanceSheet(
+                outputSheets[index], layout, month, batches[index], records, forceSequentialRows: pagedFixedRegion);
+            result.EmployeeRowsWritten += sheetResult.EmployeeRowsWritten;
+            result.AttendanceMarksWritten += sheetResult.AttendanceMarksWritten;
+            result.TemplateRowsNotMatched += sheetResult.TemplateRowsNotMatched;
+        }
+
+        ExcelOutputLayout.ApplyPersianLayout(workbook);
+        workbook.SaveAs(outputPath);
+        return result;
+    }
+
+    /// <summary>Renders one roster page into one already-copied worksheet.</summary>
+    private static MonthlyAttendanceExportResult RenderMonthlyAttendanceSheet(IXLWorksheet sheet,
+        MonthlyAttendanceExcelLayout layout, ShamsiMonth month, IReadOnlyList<Employee> orderedEmployees,
+        IReadOnlyList<TimeRecord> records, bool forceSequentialRows)
+    {
+        GridHeaders headers = ReadHeaders(sheet, layout.HeaderRow);
+        EnsureExportHeaders(headers);
+        var result = new MonthlyAttendanceExportResult();
+
         var employeesByNationalCode = orderedEmployees
             .Where(employee => !string.IsNullOrWhiteSpace(ImportValidationService.NormalizeNationalCode(employee.NationalCode)))
             .GroupBy(employee => ImportValidationService.NormalizeNationalCode(employee.NationalCode), StringComparer.Ordinal)
@@ -171,15 +213,21 @@ public static class MonthlyAttendanceExcelService
             .GroupBy(employee => NormalizeName(employee.FullName), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
-        Dictionary<int, int> existingRows = FindExistingEmployeeRows(sheet, layout, headers,
-            employeesByNationalCode, employeesByName, out int unmatchedTemplateRows);
+        Dictionary<int, int> existingRows = [];
+        int unmatchedTemplateRows = 0;
+        if (!forceSequentialRows)
+            existingRows = FindExistingEmployeeRows(sheet, layout, headers,
+                employeesByNationalCode, employeesByName, out unmatchedTemplateRows);
+        else
+            ClearPagedDataRegion(sheet, layout, headers);
+
         result.TemplateRowsNotMatched = unmatchedTemplateRows;
 
         List<(Employee Employee, int Row)> targets;
-        if (existingRows.Count > 0)
+        if (!forceSequentialRows && existingRows.Count > 0)
         {
             // A template with identities already in its rows is an explicit roster. Preserve
-            // those row positions rather than reordering people or inserting rows around it.
+            // those row positions in the normal single-page workflow.
             targets = orderedEmployees
                 .Where(employee => existingRows.ContainsKey(employee.Id))
                 .Select(employee => (employee, existingRows[employee.Id]))
@@ -206,10 +254,42 @@ public static class MonthlyAttendanceExcelService
             }
             result.EmployeeRowsWritten++;
         }
-
-        ExcelOutputLayout.ApplyPersianLayout(workbook);
-        workbook.SaveAs(outputPath);
         return result;
+    }
+
+    /// <summary>
+    /// A partial final page must not retain identity/day values copied from the source page. Only
+    /// recognised dynamic cells are cleared; every neighbouring template value and style remains.
+    /// </summary>
+    private static void ClearPagedDataRegion(IXLWorksheet sheet, MonthlyAttendanceExcelLayout layout, GridHeaders headers)
+    {
+        if (layout.DataEndRow <= 0) return;
+        for (int row = layout.DataStartRow; row <= layout.DataEndRow; row++)
+        {
+            if (headers.FirstNameColumn.HasValue) sheet.Cell(row, headers.FirstNameColumn.Value).Clear(XLClearOptions.Contents);
+            if (headers.LastNameColumn.HasValue) sheet.Cell(row, headers.LastNameColumn.Value).Clear(XLClearOptions.Contents);
+            if (headers.FullNameColumn.HasValue) sheet.Cell(row, headers.FullNameColumn.Value).Clear(XLClearOptions.Contents);
+            if (headers.NationalCodeColumn.HasValue) sheet.Cell(row, headers.NationalCodeColumn.Value).Clear(XLClearOptions.Contents);
+            foreach (int column in headers.DayColumns.Values)
+                sheet.Cell(row, column).Clear(XLClearOptions.Contents);
+        }
+    }
+
+    private static string UniqueSheetName(XLWorkbook workbook, string sourceName, int pageNumber)
+    {
+        string suffix = " " + PersianDigits.ToPersian(pageNumber.ToString());
+        int maxPrefix = Math.Max(1, 31 - suffix.Length);
+        string prefix = sourceName.Length <= maxPrefix ? sourceName : sourceName[..maxPrefix];
+        string candidate = prefix + suffix;
+        int attempt = 2;
+        while (workbook.Worksheets.TryGetWorksheet(candidate, out _))
+        {
+            string extra = " (" + attempt + ")";
+            int available = Math.Max(1, 31 - suffix.Length - extra.Length);
+            candidate = (sourceName.Length <= available ? sourceName : sourceName[..available]) + suffix + extra;
+            attempt++;
+        }
+        return candidate;
     }
 
     /// <summary>
@@ -220,14 +300,15 @@ public static class MonthlyAttendanceExcelService
     public static MonthlyAttendanceImportResult ImportMonthlyAttendance(MonthlyAttendanceExcelLayout layout,
         ShamsiMonth month)
     {
+        AuthorizationService.Demand(AppPermission.ImportData);
         ValidateLayout(layout, requireExistingFile: true);
 
         using var workbook = new XLWorkbook(layout.TemplatePath);
-        IXLWorksheet sheet = SelectWorksheet(workbook, layout.SheetName);
-        GridHeaders headers = ReadHeaders(sheet, layout.HeaderRow);
-        if (!headers.NationalCodeColumn.HasValue)
+        IXLWorksheet selectedSheet = SelectWorksheet(workbook, layout.SheetName);
+        GridHeaders selectedHeaders = ReadHeaders(selectedSheet, layout.HeaderRow);
+        if (!selectedHeaders.NationalCodeColumn.HasValue)
             throw new InvalidOperationException(S.MonthlyAttendanceNationalCodeRequired);
-        if (headers.DayColumns.Count == 0)
+        if (selectedHeaders.DayColumns.Count == 0)
             throw new InvalidOperationException(S.MonthlyAttendanceDayHeadersRequired);
 
         List<Employee> employees = EmployeeService.GetAll();
@@ -238,59 +319,72 @@ public static class MonthlyAttendanceExcelService
 
         var result = new MonthlyAttendanceImportResult();
         var updates = new Dictionary<(int EmployeeId, DateTime Date), DailyAttendanceUpdate>();
-        int lastRow = sheet.LastRowUsed()?.RowNumber() ?? layout.DataStartRow - 1;
-        if (layout.DataEndRow > 0) lastRow = Math.Min(lastRow, layout.DataEndRow);
 
-        for (int row = layout.DataStartRow; row <= lastRow; row++)
+        // Export overflow pages are copies of the selected sheet. Read every worksheet that has
+        // the required attendance headers, so a file exported to pages can be imported intact;
+        // unrelated cover/notes worksheets are ignored rather than reported as broken.
+        foreach (IXLWorksheet sheet in workbook.Worksheets)
         {
-            string nationalCode = ImportValidationService.NormalizeNationalCode(
-                sheet.Cell(row, headers.NationalCodeColumn.Value).GetString());
-            string firstName = headers.FirstNameColumn.HasValue ? sheet.Cell(row, headers.FirstNameColumn.Value).GetString().Trim() : string.Empty;
-            string lastName = headers.LastNameColumn.HasValue ? sheet.Cell(row, headers.LastNameColumn.Value).GetString().Trim() : string.Empty;
-            string fullName = headers.FullNameColumn.HasValue ? sheet.Cell(row, headers.FullNameColumn.Value).GetString().Trim() : string.Empty;
-            bool hasMarks = headers.DayColumns.Values.Any(column => !string.IsNullOrWhiteSpace(sheet.Cell(row, column).GetString()));
-            bool hasIdentity = !string.IsNullOrWhiteSpace(nationalCode)
-                || !string.IsNullOrWhiteSpace(firstName)
-                || !string.IsNullOrWhiteSpace(lastName)
-                || !string.IsNullOrWhiteSpace(fullName);
-            if (!hasIdentity && !hasMarks) continue;
+            GridHeaders headers = ReadHeaders(sheet, layout.HeaderRow);
+            if (!headers.NationalCodeColumn.HasValue || headers.DayColumns.Count == 0) continue;
 
-            if (string.IsNullOrWhiteSpace(nationalCode))
-            {
-                result.Issues.Add(new MonthlyAttendanceImportIssue(row, null, S.MonthlyAttendanceNationalCodeMissing));
-                continue;
-            }
-            if (!TryGetEmployeeByNationalCode(employeeByNationalCode, nationalCode, out Employee? employee))
-            {
-                string displayName = JoinName(firstName, lastName, fullName);
-                string message = string.IsNullOrWhiteSpace(displayName)
-                    ? S.LabelValue(S.NationalCode, PersianDigits.ToPersian(nationalCode)) + " — " + S.MonthlyAttendanceEmployeeNotFound
-                    : $"{displayName} — {S.MonthlyAttendanceEmployeeNotFound}";
-                result.Issues.Add(new MonthlyAttendanceImportIssue(row, null, message));
-                continue;
-            }
+            int lastRow = sheet.LastRowUsed()?.RowNumber() ?? layout.DataStartRow - 1;
+            if (layout.DataEndRow > 0) lastRow = Math.Min(lastRow, layout.DataEndRow);
 
-            result.EmployeeRowsRead++;
-            foreach (var (day, column) in headers.DayColumns)
+            for (int row = layout.DataStartRow; row <= lastRow; row++)
             {
-                string source = sheet.Cell(row, column).GetString();
-                // Blank is the normal "no attendance" display state. It deliberately leaves an
-                // existing database row alone so a partial correction workbook cannot erase a
-                // month by accident; only explicit ح and د marks are upserted.
-                if (string.IsNullOrWhiteSpace(source)) continue;
-                if (day > month.DaysInMonth)
+                string nationalCode = ImportValidationService.NormalizeNationalCode(
+                    sheet.Cell(row, headers.NationalCodeColumn.Value).GetString());
+                string firstName = headers.FirstNameColumn.HasValue ? sheet.Cell(row, headers.FirstNameColumn.Value).GetString().Trim() : string.Empty;
+                string lastName = headers.LastNameColumn.HasValue ? sheet.Cell(row, headers.LastNameColumn.Value).GetString().Trim() : string.Empty;
+                string fullName = headers.FullNameColumn.HasValue ? sheet.Cell(row, headers.FullNameColumn.Value).GetString().Trim() : string.Empty;
+                bool hasMarks = headers.DayColumns.Values.Any(column => !string.IsNullOrWhiteSpace(sheet.Cell(row, column).GetString()));
+                bool hasIdentity = !string.IsNullOrWhiteSpace(nationalCode)
+                    || !string.IsNullOrWhiteSpace(firstName)
+                    || !string.IsNullOrWhiteSpace(lastName)
+                    || !string.IsNullOrWhiteSpace(fullName);
+                if (!hasIdentity && !hasMarks) continue;
+
+                if (string.IsNullOrWhiteSpace(nationalCode))
                 {
-                    result.Issues.Add(new MonthlyAttendanceImportIssue(row, day, S.MonthlyAttendanceInvalidMonthDay));
+                    result.Issues.Add(new MonthlyAttendanceImportIssue(row, null,
+                        S.MonthlyAttendanceNationalCodeMissing, sheet.Name));
                     continue;
                 }
-                if (!TryParseAttendanceMark(source, out string category))
+                if (!TryGetEmployeeByNationalCode(employeeByNationalCode, nationalCode, out Employee? employee))
                 {
-                    result.Issues.Add(new MonthlyAttendanceImportIssue(row, day, S.MonthlyAttendanceInvalidMark));
+                    string displayName = JoinName(firstName, lastName, fullName);
+                    string message = string.IsNullOrWhiteSpace(displayName)
+                        ? S.LabelValue(S.NationalCode, PersianDigits.ToPersian(nationalCode)) + " — " + S.MonthlyAttendanceEmployeeNotFound
+                        : $"{displayName} — {S.MonthlyAttendanceEmployeeNotFound}";
+                    result.Issues.Add(new MonthlyAttendanceImportIssue(row, null, message, sheet.Name));
                     continue;
                 }
 
-                DateTime date = ShamsiDate.ToGregorianDate(month.Year, month.Month, day);
-                updates[(employee.Id, date)] = new DailyAttendanceUpdate(employee.Id, date, category);
+                result.EmployeeRowsRead++;
+                foreach (var (day, column) in headers.DayColumns)
+                {
+                    string source = sheet.Cell(row, column).GetString();
+                    // Blank is the normal "no attendance" display state. It deliberately leaves an
+                    // existing database row alone so a partial correction workbook cannot erase a
+                    // month by accident; only explicit ح and د marks are upserted.
+                    if (string.IsNullOrWhiteSpace(source)) continue;
+                    if (day > month.DaysInMonth)
+                    {
+                        result.Issues.Add(new MonthlyAttendanceImportIssue(row, day,
+                            S.MonthlyAttendanceInvalidMonthDay, sheet.Name));
+                        continue;
+                    }
+                    if (!TryParseAttendanceMark(source, out string category))
+                    {
+                        result.Issues.Add(new MonthlyAttendanceImportIssue(row, day,
+                            S.MonthlyAttendanceInvalidMark, sheet.Name));
+                        continue;
+                    }
+
+                    DateTime date = ShamsiDate.ToGregorianDate(month.Year, month.Month, day);
+                    updates[(employee.Id, date)] = new DailyAttendanceUpdate(employee.Id, date, category);
+                }
             }
         }
 

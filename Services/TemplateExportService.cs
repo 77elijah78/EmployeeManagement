@@ -81,6 +81,7 @@ public static class TemplateExportService
     public static void ExportWordFromTemplate(string templatePath, string outputPath,
         Employee employee, Order? order = null)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var template = WordTemplateSupport.OpenTemplate(templatePath);
         using var output = WordTemplateSupport.CreateOutput(outputPath);
         using (var doc = DocX.Load(template.OpenXmlPath))
@@ -155,6 +156,7 @@ public static class TemplateExportService
     public static void ExportWordMultiEmployee(string templatePath, string outputPath,
         List<Employee> employees, Order? order = null)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         // For multi-employee: create one doc per employee, then merge.
         // The source wrapper safely converts a genuine legacy .doc before DocX loads it.
         using var template = WordTemplateSupport.OpenTemplate(templatePath);
@@ -205,6 +207,7 @@ public static class TemplateExportService
     public static void ExportWordTableTemplate(string templatePath, string outputPath,
         List<Employee> employees, Order? order = null, int rowsPerPage = 30)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var template = WordTemplateSupport.OpenTemplate(templatePath);
         using var output = WordTemplateSupport.CreateOutput(outputPath);
         using (var doc = DocX.Load(template.OpenXmlPath))
@@ -431,6 +434,7 @@ public static class TemplateExportService
     public static void ExportExcelFromTemplate(string templatePath, string outputPath,
         List<Employee> employees, int headerRow = 1, int startRow = 0)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var wb = new XLWorkbook(templatePath);
         var ws = wb.Worksheets.First();
 
@@ -471,6 +475,7 @@ public static class TemplateExportService
     public static void ExportTimeRecordsFromTemplate(string templatePath, string outputPath,
         List<TimeRecord> records, int startRow = 0)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         using var wb = new XLWorkbook(templatePath);
         var ws = wb.Worksheets.First();
 

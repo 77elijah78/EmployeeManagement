@@ -14,21 +14,35 @@ public sealed record DailyAttendanceUpdate(int EmployeeId, DateTime RecordDate, 
 public static class TimeRecordService
 {
     public static List<TimeRecord> GetByEmployee(int empId)
-        => AppSettings.UseMockData ? MockByEmp(empId) : SqlByEmp(empId);
+    {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        return FilterByScope(AppSettings.UseMockData ? MockByEmp(empId) : SqlByEmp(empId));
+    }
 
     public static List<TimeRecord> GetByDepartment(string dept, DateTime? from = null, DateTime? to = null)
-        => AppSettings.UseMockData ? MockByDept(dept, from, to) : SqlByDept(dept, from, to);
+    {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        if (!AuthorizationService.CanAccessDepartment(dept)) return [];
+        return FilterByScope(AppSettings.UseMockData ? MockByDept(dept, from, to) : SqlByDept(dept, from, to));
+    }
 
     public static List<TimeRecord> GetByDateRange(DateTime from, DateTime to)
-        => AppSettings.UseMockData ? MockByRange(from, to) : SqlByRange(from, to);
+    {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        return FilterByScope(AppSettings.UseMockData ? MockByRange(from, to) : SqlByRange(from, to));
+    }
 
     public static List<TimeRecord> GetAll(DateTime? from = null, DateTime? to = null)
-        => AppSettings.UseMockData ? MockAll(from, to) : SqlAll(from, to);
+    {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        return FilterByScope(AppSettings.UseMockData ? MockAll(from, to) : SqlAll(from, to));
+    }
 
     /// <summary>Summary: total Remote days and InCompany days.</summary>
     public static (double remoteDays, double inCompanyDays) GetSummary(int? empId = null, string? dept = null, DateTime? from = null, DateTime? to = null)
     {
-        var records = AppSettings.UseMockData ? MockDataStore.TimeRecords.AsEnumerable() : SqlAllRaw();
+        AuthorizationService.DemandAny(AppPermission.ViewDashboard | AppPermission.ManageAttendance);
+        var records = FilterByScope(AppSettings.UseMockData ? MockDataStore.TimeRecords : SqlAllRaw()).AsEnumerable();
         if (empId.HasValue) records = records.Where(r => r.EmployeeId == empId.Value);
         if (!string.IsNullOrEmpty(dept)) records = records.Where(r => r.EmployeeDepartment == dept);
         if (from.HasValue) records = records.Where(r => r.RecordDate >= from.Value);
@@ -42,7 +56,12 @@ public static class TimeRecordService
     }
 
     public static int Create(TimeRecord rec)
-        => AppSettings.UseMockData ? MockCreate(rec) : SqlCreate(rec);
+    {
+        ArgumentNullException.ThrowIfNull(rec);
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        DemandEmployeeScope(rec.EmployeeId);
+        return AppSettings.UseMockData ? MockCreate(rec) : SqlCreate(rec);
+    }
 
     /// <summary>
     /// Replaces the attendance state for each employee/day pair. A monthly Excel grid represents
@@ -51,6 +70,7 @@ public static class TimeRecordService
     /// </summary>
     public static int ReplaceDailyAttendance(IEnumerable<DailyAttendanceUpdate> updates)
     {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
         ArgumentNullException.ThrowIfNull(updates);
         var normalized = updates
             .Where(update => update.EmployeeId > 0
@@ -64,12 +84,29 @@ public static class TimeRecordService
                     string.Equals(last.Category, "Remote", StringComparison.OrdinalIgnoreCase) ? "Remote" : "InCompany");
             })
             .ToList();
+        foreach (DailyAttendanceUpdate update in normalized) DemandEmployeeScope(update.EmployeeId);
         if (normalized.Count == 0) return 0;
         return AppSettings.UseMockData ? MockReplaceDailyAttendance(normalized) : SqlReplaceDailyAttendance(normalized);
     }
 
     public static void Delete(int id)
-    { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
+    {
+        AuthorizationService.Demand(AppPermission.ManageAttendance);
+        TimeRecord? record = (AppSettings.UseMockData ? MockDataStore.TimeRecords : SqlAllRaw()).FirstOrDefault(item => item.Id == id);
+        if (record is null || !AuthorizationService.CanAccessDepartment(record.EmployeeDepartment))
+            throw new UnauthorizedAccessException("به این رکورد حضور و غیاب دسترسی ندارید.");
+        if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
+    }
+
+    private static List<TimeRecord> FilterByScope(IEnumerable<TimeRecord> records)
+        => records.Where(record => AuthorizationService.CanAccessDepartment(record.EmployeeDepartment)).ToList();
+
+    private static void DemandEmployeeScope(int employeeId)
+    {
+        Employee? employee = EmployeeService.GetAllForImportValidation().FirstOrDefault(item => item.Id == employeeId);
+        if (employee is null || !AuthorizationService.CanAccessDepartment(employee.Department))
+            throw new UnauthorizedAccessException("به کارمند انتخاب‌شده دسترسی ندارید.");
+    }
 
     // ═══════ MOCK ═══════
     private static List<TimeRecord> MockByEmp(int empId)
