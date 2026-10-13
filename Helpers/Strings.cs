@@ -677,4 +677,10 @@ public static class S
     public const string ExcelSheetDepartments   = "فهرست دپارتمان‌ها";
     public const string ExcelSheetUsers         = "کاربران سیستم";
     public const string ExcelNoDepartment       = "بدون دپارتمان";
+    public const string DeleteUser              = "حذف کاربر انتخاب‌شده";
+    public const string ConfirmDeleteUser       = "این کاربر برای همیشه حذف شود؟ (احکام ساخته‌شده توسط او به نام مدیر اصلی منتقل می‌شود)";
+    public const string UserDeleted             = "کاربر حذف شد";
+    public const string RootCannotDelete        = "کاربر اصلی (admin) قابل حذف نیست";
+    public const string UpdateDuplicates        = "کارمندانی که در سیستم هستند به‌روزرسانی شوند";
+    public const string UpdatedRows             = "ردیف به‌روزرسانی شد";
 }

@@ -284,19 +284,54 @@ public class SettingsView : UserControl
         var users = NewList(contentWidth, FormKit.ListH);
         flow.Add(users, width: contentWidth);
 
+        // The list shows text; keep the accounts beside it so "delete" knows which
+        // account the selected line is.
+        var shownUsers = new List<AppUser>();
         void RefreshUsers()
         {
             users.Items.Clear();
+            shownUsers.Clear();
             try
             {
                 foreach (AppUser user in AuthService.GetManagedUsers())
                 {
+                    shownUsers.Add(user);
                     string root = AuthorizationService.IsRoot(user) ? " — مدیر اصلی" : string.Empty;
                     users.Items.Add($"{user.Username} — {user.FullName} ({user.Role}){root}");
                 }
             }
             catch { }
         }
+
+        var btnDeleteUser = UIFactory.DangerButton(S.DeleteUser, 0, 0, 190, FormKit.ControlH);
+        var deleteUserRow = new FormKit.Row(card, FormKit.CardPad, flow.Y, FormKit.ControlH);
+        deleteUserRow.Add(btnDeleteUser);
+        flow.Gap(FormKit.ControlH + FormKit.RowGap);
+        btnDeleteUser.Click += (sender, args) =>
+        {
+            if (users.SelectedIndex < 0 || users.SelectedIndex >= shownUsers.Count) return;
+            AppUser target = shownUsers[users.SelectedIndex];
+            if (AuthorizationService.IsRoot(target)
+                || string.Equals(target.Username, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = S.RootCannotDelete; }
+                return;
+            }
+            if (MessageBox.Show($"{S.ConfirmDeleteUser}\n\n{target.Username} — {target.FullName}",
+                    S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            try
+            {
+                if (AuthService.DeleteManagedUser(target.Id))
+                {
+                    RefreshUsers();
+                    if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Success; lblStatus.Text = S.UserDeleted; }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = S.LabelValue(S.Error, ex.Message); }
+            }
+        };
 
         btnAllPermissions.Click += (sender, args) =>
         {

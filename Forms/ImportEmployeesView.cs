@@ -42,6 +42,7 @@ public class ImportEmployeesView : UserControl
     private ModernTextLabel lblFilePath = null!, lblExcelMsg = null!, lblPreviewCount = null!;
     private DataGridView previewGrid = null!;
     private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!;
+    private CheckBox chkUpdateDuplicates = null!;
     private RoundedButton btnColsAll = null!, btnColsNone = null!;
     private List<EmployeeImportCandidate> parsedEmployees = [];
     private CheckedListBox clbImportCols = null!;
@@ -551,6 +552,17 @@ public class ImportEmployeesView : UserControl
         var segRow = new FormKit.Row(top, FormKit.CardPad, yPreview, FormKit.InputH);
         segRow.Add(btnShowAll, 150);
         segRow.Add(btnShowDupes, 190);
+
+        // Opt-in: rows whose national code already exists in the system UPDATE that
+        // employee instead of being skipped as duplicates (see BtnImportAll_Click).
+        chkUpdateDuplicates = new CheckBox
+        {
+            Text = S.UpdateDuplicates, Checked = false, AutoSize = true,
+            ForeColor = ThemeManager.TextSecondary, Font = ThemeManager.Small,
+            BackColor = Color.Transparent, RightToLeft = RightToLeft.Yes,
+        };
+        segRow.Space(FormKit.ItemGap);
+        segRow.Add(chkUpdateDuplicates);
 
         // Read off the row's own cursor: the counts sit where the buttons end, not at a fixed
         // 220px that belonged to a second button that was never added.
@@ -1146,15 +1158,24 @@ public class ImportEmployeesView : UserControl
 
     private void BtnImportAll_Click(object? sender, EventArgs e)
     {
-        int imported = 0, skipped = 0, duplicates = 0;
+        int imported = 0, skipped = 0, duplicates = 0, updated = 0;
         string? firstDbError = null;
         var remaining = new List<ImportValidationService.ImportRow>();
         var successfullyImportedIds = new List<string>();
 
+        // A "duplicate" may be updated instead of skipped when: the checkbox is on, the
+        // duplicate is against the SYSTEM (not a second copy inside the same file), and
+        // the row has no other validation errors.
+        bool IsUpdatable(ImportValidationService.ImportRow row)
+            => chkUpdateDuplicates is { Checked: true }
+               && row.IsDuplicate
+               && row.Errors.Count == 0
+               && string.Equals(row.DuplicateReason, S.DuplicateInSystem, StringComparison.Ordinal);
+
         // Sheet name = department: create every department this workbook needs before the
         // first employee is written, so no employee can land in a non-existent department.
         foreach (string sheetDepartment in validatedRows
-                     .Where(row => row.IsValid && !row.IsDuplicate)
+                     .Where(row => row.IsValid || IsUpdatable(row))
                      .Select(row => row.Employee.Department.Trim())
                      .Where(name => name.Length > 0)
                      .Distinct(StringComparer.OrdinalIgnoreCase))
@@ -1166,6 +1187,26 @@ public class ImportEmployeesView : UserControl
         {
             if (row.IsDuplicate)
             {
+                if (IsUpdatable(row))
+                {
+                    try
+                    {
+                        var existing = EmployeeService.FindByNationalCode(row.Employee.NationalCode);
+                        // Recycle-bin employees are NOT silently resurrected: restoring is
+                        // an explicit action on the deleted-employees screen.
+                        if (existing is { IsDeleted: false })
+                        {
+                            row.Employee.Id = existing.Id;
+                            row.Employee.EmployeeNumber = existing.EmployeeNumber;
+                            row.Employee.AvatarColor = existing.AvatarColor;
+                            EmployeeService.Update(row.Employee);
+                            successfullyImportedIds.Add(RecoveryKey(row));
+                            updated++;
+                            continue;
+                        }
+                    }
+                    catch (Exception ex) { firstDbError ??= ex.Message; }
+                }
                 duplicates++;
                 remaining.Add(row);
                 continue;
@@ -1206,7 +1247,8 @@ public class ImportEmployeesView : UserControl
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Warning;
             lblExcelMsg.Text = S.LabelValue(S.ImportComplete,
-                $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : ""))
+                $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : "")
+                + (updated > 0 ? $" — {updated} {S.UpdatedRows}" : ""))
                 + (firstDbError != null ? $" — {S.LabelValue(S.Error, firstDbError)}" : "")
                 + $" — {S.CorrectionsPageHint}";
         }
@@ -1217,7 +1259,8 @@ public class ImportEmployeesView : UserControl
             shownRows.Clear();
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Success;
-            lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported);
+            lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported)
+                + (updated > 0 ? $" — {updated} {S.UpdatedRows}" : "");
         }
 
         mainForm.RefreshEmployees();
