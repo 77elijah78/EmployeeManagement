@@ -63,9 +63,22 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         txtPath.PlaceholderText = "C:\\Templates\\Attendance.xlsx";
         var btnBrowse = UIFactory.GhostButton(S.BrowseFile, 0, 0, 118, FormKit.InputH);
         btnBrowse.Click += BtnBrowse_Click;
-        Place(btnBrowse, y + pathLabel.Height + FormKit.LabelGap, 118);
-        Place(txtPath, y + pathLabel.Height + FormKit.LabelGap, ContentW - btnBrowse.Width - FormKit.ColGap,
-            FormKit.CardPad + btnBrowse.Width + FormKit.ColGap);
+        int pathTop = y + pathLabel.Height + FormKit.LabelGap;
+        Place(btnBrowse, pathTop, 118);
+        if (exportMode)
+        {
+            var btnStandard = UIFactory.GhostButton(S.MonthlyAttendanceStandardTemplate, 0, 0, 118, FormKit.InputH);
+            btnStandard.Click += (sender, args) => UseStandardTemplate();
+            int standardMargin = FormKit.CardPad + btnBrowse.Width + FormKit.ColGap;
+            Place(btnStandard, pathTop, 118, standardMargin);
+            int inputMargin = standardMargin + btnStandard.Width + FormKit.ColGap;
+            Place(txtPath, pathTop, ContentW - (inputMargin - FormKit.CardPad), inputMargin);
+        }
+        else
+        {
+            Place(txtPath, pathTop, ContentW - btnBrowse.Width - FormKit.ColGap,
+                FormKit.CardPad + btnBrowse.Width + FormKit.ColGap);
+        }
         y += pathLabel.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
         var sheetLabel = AddCaption(S.TemplateSheet, y);
@@ -141,6 +154,13 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         if (File.Exists(txtPath.Text)) LoadSheets();
     }
 
+    private void UseStandardTemplate()
+    {
+        txtPath.Clear();
+        cmbSheet.Items.Clear();
+        ShowInfo(S.MonthlyAttendanceLayoutHint, ThemeManager.Success);
+    }
+
     private void BtnBrowse_Click(object? sender, EventArgs e)
     {
         using var picker = new OpenFileDialog
@@ -194,7 +214,10 @@ public sealed class MonthlyAttendanceExcelDialog : Form
     private void BtnConfirm_Click(object? sender, EventArgs e)
     {
         string path = txtPath.Text.Trim();
-        if (!File.Exists(path) || !string.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase))
+        bool hasTemplate = !string.IsNullOrWhiteSpace(path);
+        if ((!exportMode && !hasTemplate)
+            || (hasTemplate && (!File.Exists(path)
+                || !string.Equals(Path.GetExtension(path), ".xlsx", StringComparison.OrdinalIgnoreCase))))
         {
             ShowInfo(S.MonthlyAttendanceTemplateRequired, ThemeManager.Danger);
             return;
@@ -226,7 +249,7 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         SelectedLayout = new MonthlyAttendanceExcelLayout
         {
             TemplatePath = path,
-            SheetName = cmbSheet.Text,
+            SheetName = hasTemplate ? cmbSheet.Text : S.MonthlyAttendanceDefaultSheet,
             HeaderRow = headerRow,
             DataStartRow = dataStartRow,
             DataEndRow = dataEndRow,

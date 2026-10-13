@@ -300,7 +300,9 @@ public static class S
     public const string ExportMonthlyAttendance = "خروجی ماهانه";
     public const string MonthlyAttendanceExcelExport = "خروجی اکسل ماهانه حضور و غیاب";
     public const string MonthlyAttendanceExcelImport = "ورود اکسل ماهانه حضور و غیاب";
-    public const string MonthlyAttendanceLayoutHint = "سرستون‌های نام، نام خانوادگی، کد ملی و روزهای ۱ تا ۳۱ را انتخاب کنید. فقط همین ستون‌ها در قالب تغییر می‌کنند.";
+    public const string MonthlyAttendanceDefaultSheet = "حضور و غیاب";
+    public const string MonthlyAttendanceStandardTemplate = "قالب استاندارد";
+    public const string MonthlyAttendanceLayoutHint = "فایل قالب شخصی اختیاری است؛ اگر انتخاب نشود، فایل استاندارد با نام، نام خانوادگی، کد ملی و روزهای ۱ تا ۳۱ ساخته می‌شود. فقط همین ستون‌ها در قالب تغییر می‌کنند.";
     public const string MonthlyAttendanceImportHint = "ماه مربوط به ستون‌های روز را انتخاب کنید. ح = حضوری، د = دورکاری و خانه خالی = بدون ثبت.";
     public const string MonthlyAttendanceDataEndRow = "آخرین ردیف کارکنان (اختیاری)";
     public const string MonthlyAttendanceMarksImported = "علامت حضور و غیاب وارد شد";

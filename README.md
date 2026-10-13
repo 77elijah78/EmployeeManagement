@@ -129,13 +129,14 @@ The **حضور و غیاب** page has a **نمای ماهانه** selector along
 shows one employee per row and one column for every valid day of the chosen month: **ح** means
 in-company attendance, **د** means remote work, and an empty cell means no attendance record.
 
-Use **خروجی ماهانه** to fill a user-supplied `.xlsx` template. Choose the sheet, the row containing
-headers, and the first employee row. The header row can use `نام`, `نام خانوادگی`, `نام و نام
-خانوادگی`, and/or `کد ملی`, plus day headings `۱` through `۳۱` (Latin digits, `روز ۱`, and full
-Shamsi dates are accepted too). Only those recognised identity and day columns are written; every
-other column remains as authored in the template. If a template already contains employee national
-codes or names in fixed rows, those row positions are preserved. Otherwise, the app fills employees
-from the configured first data row onward.
+Use **خروجی ماهانه** with **قالب استاندارد** to create a ready-to-use `.xlsx` matrix with `نام`,
+`نام خانوادگی`, `کد ملی`, and day columns `۱` through `۳۱`. Alternatively, choose a user-supplied
+`.xlsx` template, its sheet, the row containing headers, and the first employee row. The header row
+can use `نام`, `نام خانوادگی`, `نام و نام خانوادگی`, and/or `کد ملی`, plus day headings `۱` through
+`۳۱` (Latin digits, `روز ۱`, and full Shamsi dates are accepted too). Only those recognised identity
+and day columns are written; every other column remains as authored in the template. If a template
+already contains employee national codes or names in fixed rows, those row positions are preserved.
+Otherwise, the app fills employees from the configured first data row onward.
 
 Use **ورود از اکسل** for the same matrix format. Select the Persian month represented by the day
 columns. A valid row must contain a national-code column; explicit **ح** and **د** cells are saved

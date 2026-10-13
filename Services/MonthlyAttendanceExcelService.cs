@@ -136,11 +136,16 @@ public static class MonthlyAttendanceExcelService
     public static MonthlyAttendanceExportResult ExportMonthlyAttendance(MonthlyAttendanceExcelLayout layout,
         ShamsiMonth month, IReadOnlyList<Employee> employees, IReadOnlyList<TimeRecord> records, string outputPath)
     {
-        ValidateLayout(layout, requireExistingFile: true);
+        ValidateLayout(layout, requireExistingFile: false);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
 
-        using var workbook = new XLWorkbook(layout.TemplatePath);
-        IXLWorksheet sheet = SelectWorksheet(workbook, layout.SheetName);
+        bool hasTemplate = !string.IsNullOrWhiteSpace(layout.TemplatePath);
+        using var workbook = hasTemplate
+            ? new XLWorkbook(layout.TemplatePath)
+            : CreateDefaultWorkbook(layout);
+        IXLWorksheet sheet = hasTemplate
+            ? SelectWorksheet(workbook, layout.SheetName)
+            : workbook.Worksheets.First();
         GridHeaders headers = ReadHeaders(sheet, layout.HeaderRow);
         EnsureExportHeaders(headers);
 
@@ -552,6 +557,27 @@ public static class MonthlyAttendanceExcelService
         return string.Join(" ", new[] { firstName, lastName }.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 
+    /// <summary>
+    /// Creates the ready-to-use attendance file when an export does not need a branded,
+    /// user-authored workbook. It deliberately still has all 31 day columns so a manager can
+    /// retain one matrix design across both 29/30-day and 31-day Persian months.
+    /// </summary>
+    private static XLWorkbook CreateDefaultWorkbook(MonthlyAttendanceExcelLayout layout)
+    {
+        var workbook = new XLWorkbook();
+        string sheetName = string.IsNullOrWhiteSpace(layout.SheetName)
+            ? S.MonthlyAttendanceDefaultSheet
+            : layout.SheetName;
+        IXLWorksheet sheet = workbook.Worksheets.Add(sheetName);
+        sheet.Cell(layout.HeaderRow, 1).Value = S.FirstName;
+        sheet.Cell(layout.HeaderRow, 2).Value = S.LastName;
+        sheet.Cell(layout.HeaderRow, 3).Value = S.NationalCode;
+        for (int day = 1; day <= 31; day++)
+            sheet.Cell(layout.HeaderRow, day + 3).Value = PersianDigits.ToPersian(day.ToString());
+        sheet.Row(layout.HeaderRow).Style.Font.Bold = true;
+        return workbook;
+    }
+
     private static IXLWorksheet SelectWorksheet(XLWorkbook workbook, string? requestedName)
     {
         if (!string.IsNullOrWhiteSpace(requestedName) && workbook.Worksheets.TryGetWorksheet(requestedName, out var selected))
@@ -570,9 +596,11 @@ public static class MonthlyAttendanceExcelService
     private static void ValidateLayout(MonthlyAttendanceExcelLayout layout, bool requireExistingFile)
     {
         ArgumentNullException.ThrowIfNull(layout);
-        if (string.IsNullOrWhiteSpace(layout.TemplatePath)
-            || !string.Equals(Path.GetExtension(layout.TemplatePath), ".xlsx", StringComparison.OrdinalIgnoreCase)
-            || (requireExistingFile && !File.Exists(layout.TemplatePath)))
+        bool hasTemplate = !string.IsNullOrWhiteSpace(layout.TemplatePath);
+        if (requireExistingFile && !hasTemplate)
+            throw new InvalidOperationException(S.MonthlyAttendanceTemplateRequired);
+        if (hasTemplate && (!string.Equals(Path.GetExtension(layout.TemplatePath), ".xlsx", StringComparison.OrdinalIgnoreCase)
+            || !File.Exists(layout.TemplatePath)))
             throw new InvalidOperationException(S.MonthlyAttendanceTemplateRequired);
         if (layout.HeaderRow < 1 || layout.DataStartRow < 1 || layout.DataStartRow <= layout.HeaderRow)
             throw new InvalidOperationException(S.MonthlyAttendanceInvalidRows);
