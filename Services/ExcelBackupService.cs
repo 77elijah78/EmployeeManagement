@@ -90,7 +90,7 @@ public static class ExcelBackupService
         var records = Safe(() => TimeRecordService.GetAll());
         if (records != null) WriteAttendanceSheet(AddSheet(workbook, S.ExcelSheetAttendance, usedNames), records);
 
-        var users = Safe(() => AuthService.CurrentUser is null ? null : SafeUsers());
+        var users = SafeUsers();
         if (users != null) WriteUsersSheet(AddSheet(workbook, S.ExcelSheetUsers, usedNames), users);
 
         // ClosedXML cannot save a workbook with no sheets; the department sheets above
@@ -100,7 +100,10 @@ public static class ExcelBackupService
     }
 
     private static IReadOnlyList<AppUser>? SafeUsers()
-        => AuthorizationService.IsRoot() ? AuthService.GetManagedUsers() : null;
+    {
+        try { return AuthorizationService.IsRoot() ? AuthService.GetManagedUsers() : null; }
+        catch { return null; }
+    }
 
     private static T? Safe<T>(Func<T> read) where T : class
     {
@@ -136,8 +139,8 @@ public static class ExcelBackupService
             cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3778DC");
             cell.Style.Font.FontColor = XLColor.White;
         }
-        sheet.SheetProperties.PageSetup.FitToPage = true;
-        sheet.FreezeRows(1);
+        sheet.PageSetup.FitToPage = true;
+        sheet.SheetView.FreezeRows(1);
     }
 
     private static void FinishSheet(IXLWorksheet sheet)
