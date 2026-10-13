@@ -12,8 +12,12 @@ namespace EmployeeManagement.Forms;
 public class TimeTrackingView : UserControl
 {
     private ComboBox cmbDept = null!, cmbPeriod = null!, cmbView = null!, cmbMonth = null!;
+    private ModernInput txtNationalCodeSearch = null!;
     private DataGridView grid = null!;
+    private ContextMenuStrip employeeContextMenu = null!;
     private readonly List<ShamsiMonth> selectableMonths = ShamsiDate.GetSelectableMonths().ToList();
+    private readonly Dictionary<int, Employee> visibleEmployees = [];
+    private int? contextEmployeeId;
     private Label lblRemote = null!, lblInCompany = null!, lblTotal = null!;
 
     public TimeTrackingView()
@@ -52,6 +56,10 @@ public class TimeTrackingView : UserControl
         cmbPeriod.SelectedIndex = 0;
         cmbPeriod.SelectedIndexChanged += (sender, args) => RefreshData();
 
+        txtNationalCodeSearch = UIFactory.ModernTextBox(0, 0, 190, rtl: false, usePersianDigits: false);
+        txtNationalCodeSearch.PlaceholderText = S.SearchNationalCode;
+        txtNationalCodeSearch.TextChanged += (sender, args) => RefreshData();
+
         cmbView = UIFactory.ModernCombo(0, 0, 155);
         cmbView.Items.AddRange([S.AttendanceDetailView, S.AttendanceMonthlyView]);
         cmbView.SelectedIndex = 0;
@@ -78,9 +86,11 @@ public class TimeTrackingView : UserControl
         filters.Inline(S.WithColon(S.Department), cmbDept, 180);
         filters.Space(FormKit.ItemGap + 6);
         filters.Inline(S.WithColon(S.Period), cmbPeriod, 150);
+        filters.Space(FormKit.ItemGap + 6);
+        filters.Inline(S.WithColon(S.NationalCode), txtNationalCodeSearch, 190);
 
         var displayFilters = new FormKit.Row(filterBar, 0, FormKit.InputH + FormKit.ItemGap, FormKit.InputH);
-        displayFilters.Inline(S.WithColon(S.ToggleView), cmbView, 155);
+        displayFilters.Inline(S.WithColon(S.AttendanceView), cmbView, 155);
         displayFilters.Space(FormKit.ItemGap + 6);
         displayFilters.Inline(S.WithColon(S.AttendanceMonth), cmbMonth, 190);
 
@@ -111,7 +121,7 @@ public class TimeTrackingView : UserControl
         s.Below(summaryBar);
 
         // ── Grid ──
-        var section = s.Section(S.AttendanceRecords, ContentW);
+        var section = s.Section(S.AttendanceEmployeeSummary, ContentW);
         FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
         int gridTop = s.Y;
 
@@ -128,8 +138,10 @@ public class TimeTrackingView : UserControl
         FitGridHeight(gridBox, gridTop);
 
         grid = UIFactory.ModernGrid();
-        ConfigureDetailGrid();
+        ConfigureEmployeeSummaryGrid(SelectedAttendanceMonth);
         grid.CellFormatting += Grid_CellFormatting;
+        grid.CellMouseDown += Grid_CellMouseDown;
+        BuildEmployeeContextMenu();
         gridBox.Controls.Add(grid);
 
         RefreshData();
@@ -176,20 +188,23 @@ public class TimeTrackingView : UserControl
         }
     }
 
-    private void ConfigureDetailGrid()
+    /// <summary>
+    /// The default attendance table is deliberately one row per employee. Detailed daily records
+    /// are available from its right-click menu, so totals are not repeated for every log entry.
+    /// </summary>
+    private void ConfigureEmployeeSummaryGrid(ShamsiMonth month)
     {
         grid.Columns.Clear();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         grid.Columns.AddRange([
-            new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                          FillWeight = 5  },
-            new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                    FillWeight = 15 },
-            new DataGridViewTextBoxColumn { Name = "Department",    HeaderText = S.Department,                  FillWeight = 12 },
-            new DataGridViewTextBoxColumn { Name = "Type",          HeaderText = S.AttendanceType,              FillWeight = 9  },
-            new DataGridViewTextBoxColumn { Name = "Date",          HeaderText = S.AttendanceDate,              FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Days",          HeaderText = S.NumberOfDays,                FillWeight = 8  },
-            new DataGridViewTextBoxColumn { Name = "RemoteDays",    HeaderText = S.RemoteDays,                  FillWeight = 11 },
-            new DataGridViewTextBoxColumn { Name = "InCompanyDays", HeaderText = S.InCompanyDays,               FillWeight = 11 },
-            new DataGridViewTextBoxColumn { Name = "MonthDays",     HeaderText = S.CurrentMonthAttendance,      FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                                              FillWeight = 6  },
+            new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                                        FillWeight = 17 },
+            new DataGridViewTextBoxColumn { Name = "NationalCode",  HeaderText = S.NationalCode,                                    FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "Department",    HeaderText = S.Department,                                      FillWeight = 13 },
+            new DataGridViewTextBoxColumn { Name = "RemoteDays",    HeaderText = S.RemoteDays,                                      FillWeight = 12 },
+            new DataGridViewTextBoxColumn { Name = "InCompanyDays", HeaderText = S.InCompanyDays,                                   FillWeight = 12 },
+            new DataGridViewTextBoxColumn { Name = "TotalDays",     HeaderText = S.TotalDays,                                       FillWeight = 11 },
+            new DataGridViewTextBoxColumn { Name = "MonthDays",     HeaderText = $"{S.SelectedMonthAttendance} ({month.Display})", FillWeight = 16 },
             new DataGridViewTextBoxColumn { Name = "Id",            HeaderText = "ID", Visible = false },
         ]);
     }
@@ -212,6 +227,7 @@ public class TimeTrackingView : UserControl
                 SortMode = DataGridViewColumnSortMode.NotSortable,
             });
         }
+        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "ID", Visible = false });
     }
 
     private (DateTime? from, DateTime? to) GetPeriod()
@@ -248,60 +264,89 @@ public class TimeTrackingView : UserControl
             return;
         }
 
-        var (from, to) = GetPeriod();
-        List<TimeRecord> records;
-        List<TimeRecord> monthRecords;
+        RefreshEmployeeSummaryData();
+    }
+
+    private void RefreshEmployeeSummaryData()
+    {
+        ShamsiMonth month = SelectedAttendanceMonth;
+        List<Employee> employees;
+        List<TimeRecord> periodRecords;
+        List<TimeRecord> selectedMonthRecords;
         try
         {
-            records = cmbDept.SelectedIndex <= 0
-                ? TimeRecordService.GetAll(from, to)
-                : TimeRecordService.GetByDepartment(cmbDept.Text, from, to);
-
-            var currentMonth = ShamsiDate.CurrentMonthToDate();
-            monthRecords = TimeRecordService.GetAll(currentMonth.From, currentMonth.To);
+            employees = GetFilteredEmployees();
+            var employeeIds = employees.Select(employee => employee.Id).ToHashSet();
+            var (from, to) = GetPeriod();
+            periodRecords = TimeRecordService.GetAll(from, to)
+                .Where(record => employeeIds.Contains(record.EmployeeId))
+                .ToList();
+            selectedMonthRecords = TimeRecordService.GetAll(month.FirstDay, month.LastDay)
+                .Where(record => employeeIds.Contains(record.EmployeeId))
+                .ToList();
         }
         catch
         {
-            records = [];
-            monthRecords = [];
+            employees = [];
+            periodRecords = [];
+            selectedMonthRecords = [];
         }
 
-        UpdateSummary(records);
-        var periodTotals = records
+        visibleEmployees.Clear();
+        foreach (Employee employee in employees) visibleEmployees[employee.Id] = employee;
+        contextEmployeeId = null;
+        UpdateSummary(periodRecords);
+        ConfigureEmployeeSummaryGrid(month);
+        grid.Rows.Clear();
+
+        var periodTotals = periodRecords
             .GroupBy(record => record.EmployeeId)
             .ToDictionary(
                 group => group.Key,
                 group => new AttendanceTotals(
                     group.Where(record => IsRemote(record.Category)).Sum(record => record.Days),
                     group.Where(record => IsInCompany(record.Category)).Sum(record => record.Days)));
-        var monthTotals = monthRecords
+        var monthTotals = selectedMonthRecords
             .GroupBy(record => record.EmployeeId)
             .ToDictionary(group => group.Key, group => group.Sum(record => record.Days));
 
-        var employeeNumbers = new Dictionary<int, int>();
-        try
+        foreach (Employee employee in employees.OrderBy(employee => employee.Department)
+                                                   .ThenBy(employee => employee.LastName)
+                                                   .ThenBy(employee => employee.FirstName))
         {
-            foreach (var employee in EmployeeService.GetAll())
-                employeeNumbers[employee.Id] = employee.EmployeeNumber;
-        }
-        catch { }
-
-        ConfigureDetailGrid();
-        grid.Rows.Clear();
-        foreach (var record in records.Take(500))
-        {
-            int employeeNumber = employeeNumbers.TryGetValue(record.EmployeeId, out int number) ? number : 0;
-            AttendanceTotals totals = periodTotals.TryGetValue(record.EmployeeId, out var foundTotals)
+            AttendanceTotals totals = periodTotals.TryGetValue(employee.Id, out AttendanceTotals foundTotals)
                 ? foundTotals
                 : new AttendanceTotals(0, 0);
-            double currentMonthTotal = monthTotals.TryGetValue(record.EmployeeId, out double foundMonthTotal)
+            double monthTotal = monthTotals.TryGetValue(employee.Id, out double foundMonthTotal)
                 ? foundMonthTotal
                 : 0;
-
-            grid.Rows.Add(employeeNumber, record.EmployeeName, record.EmployeeDepartment, record.Category,
-                ShamsiDate.ToShamsi(record.RecordDate), record.Days, totals.RemoteDays, totals.InCompanyDays,
-                currentMonthTotal, record.Id);
+            grid.Rows.Add(
+                PersianDigits.ToPersian(employee.EmployeeNumber.ToString()),
+                employee.FullName,
+                PersianDigits.ToPersian(employee.NationalCode),
+                employee.Department,
+                FormatDays(totals.RemoteDays),
+                FormatDays(totals.InCompanyDays),
+                FormatDays(totals.RemoteDays + totals.InCompanyDays),
+                FormatDays(monthTotal),
+                employee.Id);
         }
+    }
+
+    private List<Employee> GetFilteredEmployees()
+    {
+        List<Employee> employees = EmployeeService.GetAll();
+        if (cmbDept.SelectedIndex > 0)
+            employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+
+        string nationalCodeQuery = ImportValidationService.NormalizeNationalCode(txtNationalCodeSearch.Text);
+        if (nationalCodeQuery.Length > 0)
+        {
+            employees = employees.Where(employee =>
+                ImportValidationService.NormalizeNationalCode(employee.NationalCode)
+                    .Contains(nationalCodeQuery, StringComparison.Ordinal)).ToList();
+        }
+        return employees;
     }
 
     private void RefreshMonthlyData()
@@ -311,9 +356,7 @@ public class TimeTrackingView : UserControl
         List<TimeRecord> records;
         try
         {
-            employees = EmployeeService.GetAll();
-            if (cmbDept.SelectedIndex > 0)
-                employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+            employees = GetFilteredEmployees();
             var employeeIds = employees.Select(employee => employee.Id).ToHashSet();
             records = TimeRecordService.GetAll(month.FirstDay, month.LastDay)
                 .Where(record => employeeIds.Contains(record.EmployeeId))
@@ -325,6 +368,9 @@ public class TimeTrackingView : UserControl
             records = [];
         }
 
+        visibleEmployees.Clear();
+        foreach (Employee employee in employees) visibleEmployees[employee.Id] = employee;
+        contextEmployeeId = null;
         UpdateSummary(records);
         ConfigureMonthlyGrid(month);
         grid.Rows.Clear();
@@ -342,13 +388,14 @@ public class TimeTrackingView : UserControl
                                                    .ThenBy(employee => employee.LastName)
                                                    .ThenBy(employee => employee.FirstName))
         {
-            var values = new object[4 + month.DaysInMonth];
+            var values = new object[5 + month.DaysInMonth];
             values[0] = PersianDigits.ToPersian(employee.EmployeeNumber.ToString());
             values[1] = employee.FullName;
             values[2] = PersianDigits.ToPersian(employee.NationalCode);
             values[3] = employee.Department;
             for (int day = 1; day <= month.DaysInMonth; day++)
                 values[3 + day] = marks.TryGetValue((employee.Id, day), out string? mark) ? mark : string.Empty;
+            values[4 + month.DaysInMonth] = employee.Id;
             grid.Rows.Add(values);
         }
     }
@@ -376,6 +423,47 @@ public class TimeTrackingView : UserControl
     private static bool IsInCompany(string? category)
         => string.Equals(category, "InCompany", StringComparison.OrdinalIgnoreCase)
             || string.Equals(category, S.InCompany, StringComparison.Ordinal);
+
+    private void BuildEmployeeContextMenu()
+    {
+        employeeContextMenu = new ContextMenuStrip
+        {
+            RightToLeft = RightToLeft.Yes,
+            BackColor = ThemeManager.BackCard,
+            ForeColor = ThemeManager.TextPrimary,
+        };
+        var viewHistory = new ToolStripMenuItem(S.ViewEmployeeAttendanceHistory);
+        viewHistory.Click += ViewEmployeeAttendanceHistory_Click;
+        employeeContextMenu.Items.Add(viewHistory);
+        employeeContextMenu.Opening += (sender, args) =>
+            args.Cancel = !contextEmployeeId.HasValue || !visibleEmployees.ContainsKey(contextEmployeeId.Value);
+        grid.ContextMenuStrip = employeeContextMenu;
+    }
+
+    private void Grid_CellMouseDown(object? sender, DataGridViewCellMouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Right) return;
+        if (e.RowIndex < 0 || !grid.Columns.Contains("Id"))
+        {
+            contextEmployeeId = null;
+            return;
+        }
+
+        grid.ClearSelection();
+        grid.Rows[e.RowIndex].Selected = true;
+        if (e.ColumnIndex >= 0) grid.CurrentCell = grid.Rows[e.RowIndex].Cells[e.ColumnIndex];
+        object? value = grid.Rows[e.RowIndex].Cells["Id"].Value;
+        contextEmployeeId = value is null || value == DBNull.Value
+            ? null
+            : Convert.ToInt32(value);
+    }
+
+    private void ViewEmployeeAttendanceHistory_Click(object? sender, EventArgs e)
+    {
+        if (!contextEmployeeId.HasValue || !visibleEmployees.TryGetValue(contextEmployeeId.Value, out Employee? employee)) return;
+        using var dialog = new EmployeeAttendanceHistoryDialog(employee);
+        dialog.ShowDialog(FindForm());
+    }
 
     private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
     {
@@ -495,9 +583,7 @@ public class TimeTrackingView : UserControl
         List<TimeRecord> records;
         try
         {
-            employees = EmployeeService.GetAll();
-            if (cmbDept.SelectedIndex > 0)
-                employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+            employees = GetFilteredEmployees();
             records = TimeRecordService.GetAll(dialog.SelectedMonth.FirstDay, dialog.SelectedMonth.LastDay);
         }
         catch (Exception exception)

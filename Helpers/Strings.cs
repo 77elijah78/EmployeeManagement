@@ -35,6 +35,7 @@ public static class S
     public const string Success             = "موفق";
     public const string Confirm             = "تأیید";
     public const string Cancel              = "انصراف";
+    public const string Close               = "بستن";
     public const string Save                = "ذخیره";
     public const string Clear               = "پاک کردن";
     public const string Delete              = "حذف";
@@ -294,16 +295,28 @@ public static class S
     public const string EnterValidAttendanceDays = "تعداد روز حضور را به‌صورت عددی بزرگ‌تر از صفر وارد کنید";
     public const string SelectEmployeesFirst= "حداقل یک کارمند را انتخاب کنید";
     public const string NoEmployeesAvailable= "کارمندی برای انتخاب وجود ندارد";
-    public const string AttendanceDetailView = "ریز سوابق";
+    public const string AttendanceDetailView = "خلاصه کارکنان";
     public const string AttendanceMonthlyView = "نمای ماهانه";
+    public const string AttendanceView       = "نمایش حضور و غیاب";
+    public const string AttendanceEmployeeSummary = "خلاصه حضور کارکنان";
     public const string AttendanceMonth      = "ماه حضور و غیاب";
+    public const string SelectedMonthAttendance = "جمع حضور ماه انتخاب‌شده";
+    public const string SearchNationalCode   = "جست‌وجوی کد ملی";
+    public const string ViewEmployeeAttendanceHistory = "مشاهده سوابق حضور و غیاب";
+    public const string EmployeeAttendanceHistory = "سوابق حضور و غیاب کارمند";
+    public const string AttendanceYear       = "سال حضور و غیاب";
+    public const string AllMonths            = "همه ماه‌ها";
+    public const string DayName              = "نام روز";
+    public const string ExportAnnualAttendanceTemplate = "خروجی سالانه با قالب";
+    public const string ExportMonthlyAttendanceTemplate = "خروجی ماهانه با قالب";
     public const string ExportMonthlyAttendance = "خروجی ماهانه";
     public const string MonthlyAttendanceExcelExport = "خروجی اکسل ماهانه حضور و غیاب";
     public const string MonthlyAttendanceExcelImport = "ورود اکسل ماهانه حضور و غیاب";
     public const string MonthlyAttendanceDefaultSheet = "حضور و غیاب";
     public const string MonthlyAttendanceStandardTemplate = "قالب استاندارد";
     public const string MonthlyAttendanceLayoutHint = "فایل قالب شخصی اختیاری است؛ اگر انتخاب نشود، فایل استاندارد با نام، نام خانوادگی، کد ملی و روزهای ۱ تا ۳۱ ساخته می‌شود. فقط همین ستون‌ها در قالب تغییر می‌کنند.";
-    public const string MonthlyAttendanceImportHint = "ماه مربوط به ستون‌های روز را انتخاب کنید. ح = حضوری، د = دورکاری و خانه خالی = بدون ثبت.";
+    public static string MonthlyAttendanceImportHint
+        => $"ماه مربوط به ستون‌های روز را انتخاب کنید. {AttendanceInCompanyMark} = حضوری، {AttendanceRemoteMark} = دورکاری و خانه خالی = بدون ثبت.";
     public const string MonthlyAttendanceDataEndRow = "آخرین ردیف کارکنان (اختیاری)";
     public const string MonthlyAttendanceMarksImported = "علامت حضور و غیاب وارد شد";
     public const string MonthlyAttendanceImportErrors = "خطا در فایل";
@@ -313,7 +326,8 @@ public static class S
     public const string MonthlyAttendanceNationalCodeMissing = "کد ملی این ردیف خالی است";
     public const string MonthlyAttendanceEmployeeNotFound = "کد ملی این کارمند در پایگاه داده پیدا نشد";
     public const string MonthlyAttendanceInvalidMonthDay = "این روز در ماه انتخاب‌شده وجود ندارد";
-    public const string MonthlyAttendanceInvalidMark = "فقط «ح» برای حضوری یا «د» برای دورکاری مجاز است";
+    public static string MonthlyAttendanceInvalidMark
+        => $"فقط «{AttendanceInCompanyMark}» برای حضوری یا «{AttendanceRemoteMark}» برای دورکاری مجاز است";
     public const string MonthlyAttendanceTemplateRequired = "یک فایل قالب اکسل با پسوند .xlsx انتخاب کنید";
     public const string MonthlyAttendanceInvalidRows = "ردیف شروع داده باید بعد از ردیف سرستون باشد";
     public const string MonthlyAttendanceInvalidEndRow = "آخرین ردیف کارکنان باید برابر یا بعد از ردیف شروع داده باشد";

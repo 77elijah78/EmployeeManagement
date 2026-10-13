@@ -19,7 +19,7 @@
 | **Deleted Employees** | Soft-delete recycle bin: restore records or explicitly clear employee/order/attendance data permanently |
 | **Create Order** | Assign Task / Project / Leave / Training / Equipment / Travel orders |
 | **Order History** | Time-range tabs (Today, Week, Month, Year, Custom) with status filtering |
-| **Time Tracking** | Manual attendance, a per-employee monthly ح/د matrix, monthly Excel import/export, scoped reports, and custom Word/Excel template export |
+| **Time Tracking** | Per-employee attendance summaries with national-code search, a monthly ح/د matrix, employee drill-down via right-click, monthly Excel import/export, and custom Word/Excel template output |
 | **Import / Add** | Single employee form + bulk Excel (.xlsx) import with preview & validation |
 | **Template Export** | Lightweight native Excel/Word workflow with copyable Persian tokens, Excel data start/end boundaries, and minimum/maximum rows per sheet for employee, attendance and order outputs |
 | **Right-Click** | Right-click any employee card → Create Order for that employee |
@@ -144,6 +144,26 @@ as that employee's attendance for the selected day (an explicit mark replaces an
 that employee/day). Blank day cells do not overwrite existing data, which makes it safe to import a
 correction sheet. A national code that is absent from the database
 is listed as a row-level error while valid rows continue importing.
+
+The default **خلاصه کارکنان** view has exactly one row per active employee, with national-code
+search, remote-day total, in-company-day total, overall total, and the total for the selected Persian
+month. Right-click an employee and select **مشاهده سوابق حضور و غیاب** to open daily records for any
+available Persian year and optionally one month. That dialog can export its currently selected annual
+or monthly records through a separately configured Excel or Word template.
+
+### Changing the attendance symbols
+
+The two matrix symbols are centralized in `Helpers/Strings.cs`:
+
+```csharp
+public const string AttendanceRemoteMark = "د";
+public const string AttendanceInCompanyMark = "ح";
+```
+
+Change those two values and rebuild the application. The monthly page, standard Excel export, custom
+Excel export, display colours, import hint, and importer all use these settings. The importer also
+continues to recognize the original Persian letters and descriptive words such as `دورکاری` and
+`حضوری`, which helps with older workbooks.
 
 ---
 

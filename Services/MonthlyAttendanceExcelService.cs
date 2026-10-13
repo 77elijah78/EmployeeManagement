@@ -510,12 +510,14 @@ public static class MonthlyAttendanceExcelService
             .Replace(" ", string.Empty)
             .Replace("‌", string.Empty)
             .ToLowerInvariant();
-        if (text is "ح" or "حضور" or "حضوری" or "incompany" or "present" or "h")
+        string inCompanyMark = NormalizeAttendanceMark(S.AttendanceInCompanyMark);
+        string remoteMark = NormalizeAttendanceMark(S.AttendanceRemoteMark);
+        if (text == inCompanyMark || text is "ح" or "حضور" or "حضوری" or "incompany" or "present" or "h")
         {
             category = "InCompany";
             return true;
         }
-        if (text is "د" or "دورکاری" or "دورکار" or "remote" or "r" or "d")
+        if (text == remoteMark || text is "د" or "دورکاری" or "دورکار" or "remote" or "r" or "d")
         {
             category = "Remote";
             return true;
@@ -523,6 +525,12 @@ public static class MonthlyAttendanceExcelService
         category = string.Empty;
         return false;
     }
+
+    private static string NormalizeAttendanceMark(string? value)
+        => (value ?? string.Empty).Trim()
+            .Replace(" ", string.Empty)
+            .Replace("‌", string.Empty)
+            .ToLowerInvariant();
 
     private static bool IsInCompany(string? category)
         => string.Equals(category, "InCompany", StringComparison.OrdinalIgnoreCase)

@@ -132,6 +132,8 @@ public static class ReportTemplateService
 {
     public const string EmployeesReportKey = "employees";
     public const string AttendanceReportKey = "attendance";
+    public const string EmployeeMonthlyAttendanceReportKey = "employee-attendance-monthly";
+    public const string EmployeeAnnualAttendanceReportKey = "employee-attendance-annual";
     public const string OrdersReportKey = "orders";
 
     public static readonly string[] EmployeeFields =
