@@ -53,8 +53,23 @@ public class BackupView : UserControl
         var btnClean = UIFactory.GhostButton(S.CleanOldBackups, 0, 0, 200, FormKit.ControlH);
         btnClean.Click += (s2, e) => { BackupService.CleanOldBackups(txtFolder.Text, 10); RefreshList(); lblMsg.ForeColor = ThemeManager.Success; lblMsg.Text = $"{S.CleanOldBackups} ({S.KeepLast} 10)"; };
 
+        // Readable Excel backup (one sheet per department + all other data), always
+        // written to the ExcelBackups folder next to the program.
+        var btnExcelBackup = UIFactory.AccentButton(S.ExcelBackup, 0, 0, 150, FormKit.ControlH);
+        btnExcelBackup.Click += (s2, e) =>
+        {
+            try
+            {
+                string path = ExcelBackupService.CreateExcelBackup(ExcelBackupService.GenerateExcelBackupFileName());
+                lblMsg.ForeColor = ThemeManager.Success;
+                lblMsg.Text = S.LabelValue(S.ExcelBackupDone, Path.GetFileName(path));
+            }
+            catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = S.LabelValue(S.Error, ex.Message); }
+        };
+
         var btnRow = new FormKit.Row(card, FormKit.CardPad, c.Y, FormKit.ControlH);
         btnRow.Add(btnBackup);
+        btnRow.Add(btnExcelBackup);
         btnRow.Add(btnRestore);
         btnRow.Add(btnClean);
         c.Gap(FormKit.ControlH + FormKit.RowGap);

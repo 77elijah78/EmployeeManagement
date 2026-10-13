@@ -668,4 +668,13 @@ public static class S
     public const string ExitWithoutBackup       = "خروج بدون پشتیبان";
     public const string BackupFailedExitAnyway  = "پشتیبان‌گیری انجام نشد. بدون پشتیبان خارج می‌شوید؟";
     public const string SheetIsDepartment       = "نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود و برای آن دپارتمان ساخته می‌شود";
+    public const string ExcelBackup             = "بکاپ اکسل";
+    public const string ExcelBackupAlso         = "بکاپ اکسل هم گرفته شود (یک شیت برای هر دپارتمان، در پوشه ExcelBackups کنار برنامه)";
+    public const string ExcelBackupDone         = "بکاپ اکسل ذخیره شد";
+    public const string ExcelSheetDeleted       = "کارکنان حذف‌شده";
+    public const string ExcelSheetOrders        = "همه احکام";
+    public const string ExcelSheetAttendance    = "همه حضور و غیاب‌ها";
+    public const string ExcelSheetDepartments   = "فهرست دپارتمان‌ها";
+    public const string ExcelSheetUsers         = "کاربران سیستم";
+    public const string ExcelNoDepartment       = "بدون دپارتمان";
 }

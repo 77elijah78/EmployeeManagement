@@ -60,7 +60,7 @@ public class MainForm : Form
             MaximizeBox = false,
             MinimizeBox = false,
             RightToLeft = RightToLeft.Yes,
-            ClientSize = new Size(480, 252),
+            ClientSize = new Size(480, 276),
             BackColor = ThemeManager.BackDark,
             ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
@@ -96,9 +96,18 @@ public class MainForm : Form
         };
         dialog.Controls.Add(btnBrowseFolder);
 
-        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 190, 170, FormKit.ControlH);
-        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 190, 150, FormKit.ControlH);
-        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 190, 108, FormKit.ControlH);
+        // Excel backup too (same base name, .xlsx in the program's ExcelBackups folder).
+        var chkExcel = new CheckBox
+        {
+            Text = S.ExcelBackupAlso, Checked = true, AutoSize = true,
+            Location = new Point(16, 178), ForeColor = ThemeManager.TextSecondary,
+            Font = ThemeManager.Small, RightToLeft = RightToLeft.Yes,
+        };
+        dialog.Controls.Add(chkExcel);
+
+        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 214, 170, FormKit.ControlH);
+        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 214, 150, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 214, 108, FormKit.ControlH);
         dialog.Controls.Add(btnBackupExit);
         dialog.Controls.Add(btnExit);
         dialog.Controls.Add(btnCancel);
@@ -122,6 +131,20 @@ public class MainForm : Form
         {
             BackupService.BackupSqlDatabase(Path.Combine(folder, fileName));
             BackupService.RememberBackupFolder(folder);
+            // The Excel twin of this backup: same base name, in the program's own
+            // ExcelBackups folder, one sheet per department + all remaining data.
+            // A failure here does not cancel a backup that already succeeded — it is
+            // reported through the same "exit anyway?" prompt below only when the
+            // SQL backup itself failed; an Excel-only failure shows as a warning.
+            if (chkExcel.Checked)
+            {
+                try { ExcelBackupService.CreateExcelBackup(fileName); }
+                catch (Exception excelEx)
+                {
+                    MessageBox.Show(S.LabelValue(S.Error, excelEx.Message), S.ExcelBackup,
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
             exitBackupHandled = true;
         }
         catch (Exception ex)
