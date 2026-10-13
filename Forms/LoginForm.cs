@@ -10,7 +10,7 @@ public class LoginForm : Form
     // its compact native child owns the text, cue banner and centred insertion caret. The proxy
     // properties below must therefore target ModernInput, not an unrelated full-height edit.
     private ModernInput txtUser = null!, txtPass = null!;
-    private ModernComboBox cmbInstance = null!;
+    private UIFactory.ModernComboBox cmbInstance = null!;
     private RoundedButton btnLogin = null!;
     private Label lblError = null!;
 
