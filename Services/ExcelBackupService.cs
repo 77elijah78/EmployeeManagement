@@ -139,7 +139,6 @@ public static class ExcelBackupService
             cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3778DC");
             cell.Style.Font.FontColor = XLColor.White;
         }
-        sheet.PageSetup.FitToPage = true;
         sheet.SheetView.FreezeRows(1);
     }
 
