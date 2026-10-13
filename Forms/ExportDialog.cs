@@ -12,32 +12,37 @@ public class ExportDialog : Form
 {
     private readonly List<Employee> employees;
     private CheckedListBox chkColumns = null!;
-    private Label lblInfo = null!;
+    private ModernInput txtInfo = null!;
 
     public ExportDialog(List<Employee> empList)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         employees = empList;
         BuildUI();
     }
 
     private void BuildUI()
     {
-        Text = $"Export Employees — {AppSettings.CompanyName}";
+        Text = $"{S.ExportEmployeeData} — {AppSettings.CompanyName}";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
+        RightToLeft = RightToLeft.Yes;
 
         const int listW = 440;
+        // Give Stack a real client width before it places controls. This also keeps a wrapped
+        // status/error box inside the dialog instead of initially anchoring from width zero.
+        ClientSize = new Size(listW + FormKit.CardPad * 2, 590);
         var f = new Stack(this, FormKit.CardPad, FormKit.CardPad);
 
-        f.Title("Export Employee Data");
-        f.Line($"Exporting {employees.Count} employee(s). Select columns to include:", ThemeManager.Small, ThemeManager.TextSecondary);
+        f.Title(S.ExportEmployeeData);
+        f.Line($"{PersianDigits.ToPersian(employees.Count.ToString())} {S.Employees} — {S.SelectColumns}", ThemeManager.Small, ThemeManager.TextSecondary);
 
         chkColumns = new CheckedListBox
         {
-            Size = new Size(listW, 320),
+            Size = new Size(listW, 280),
             RightToLeft = RightToLeft.Yes,
             BackColor = ThemeManager.BackInput,
             ForeColor = ThemeManager.TextPrimary,
@@ -47,44 +52,52 @@ public class ExportDialog : Form
             BorderStyle = BorderStyle.None,
             CheckOnClick = true,
         };
-        chkColumns.Paint += (s, e) =>
-        {
-            using var pen = new Pen(chkColumns.Focused ? ThemeManager.Accent : ThemeManager.InputBorder);
-            e.Graphics.DrawRectangle(pen, 0, 0, chkColumns.Width - 1, chkColumns.Height - 1);
-        };
+        UIFactory.StyleInputList(chkColumns);
 
         string[] allColumns = [
             "EmployeeNumber", "FirstName", "LastName", "FatherName", "NationalCode",
             "PassportNumber", "BirthDate", "Address", "Phone", "Email",
             "Department", "Position", "BankAccount", "CompanyCode",
-            "HireDate", "ExitDate", "Status"
+            "HireDate", "ExitDate", "Education", "AcademicDegree", "MilitaryServiceStatus",
+            "MilitaryExemptionType", "MilitaryServiceEndDate", "Status"
         ];
         foreach (var col in allColumns)
-            chkColumns.Items.Add(col, true); // all checked by default
+            chkColumns.Items.Add(new ExportColumnOption(col), true); // all checked by default
         f.Add(chkColumns, width: listW);
 
-        var btnAll = UIFactory.GhostButton("Select All", 0, 0, 110, 32);
+        var btnAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 110, 32);
         btnAll.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, true); };
-        var btnNone = UIFactory.GhostButton("Select None", 0, 0, 110, 32);
+        var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 110, 32);
         btnNone.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, false); };
         var pickRow = new FormKit.Row(this, FormKit.CardPad, f.Y, 32);
         pickRow.Add(btnAll);
         pickRow.Add(btnNone);
         f.Gap(32 + FormKit.RowGap);
 
-        lblInfo = new ModernTextLabel
-        {
-            Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(listW, FormKit.CaptionH * 2 + 4),
-        };
-        FormKit.Right(this, lblInfo, FormKit.CardPad, f.Y);
-        f.Gap(FormKit.SectionGap);
+        // A real multiline input keeps a long export exception inside its own outlined box,
+        // wraps it, and offers a vertical scrollbar/copy support instead of pushing the text out
+        // from the right edge of a one-line label.
+        txtInfo = UIFactory.ModernTextBox(0, 0, listW);
+        txtInfo.ReadOnly = true;
+        txtInfo.Multiline = true;
+        txtInfo.UseSingleLineLayout = false;
+        txtInfo.WordWrap = true;
+        txtInfo.ScrollBars = ScrollBars.Vertical;
+        txtInfo.TextAlign = HorizontalAlignment.Right;
+        txtInfo.Size = new Size(listW, 58);
+        f.Add(txtInfo, width: listW, gap: FormKit.CardGap);
 
-        var btnExcel = UIFactory.AccentButton("Export to Excel", 0, 0, 160, FormKit.ControlH);
+        var btnTemplate = UIFactory.GhostButton(S.ExportWithTemplate, 0, 0, 200, FormKit.ControlH);
+        btnTemplate.Click += (s, e) => DoTemplateExport();
+        var templateRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.ControlH);
+        templateRow.Add(btnTemplate);
+        f.Gap(FormKit.ControlH + FormKit.RowGapSm);
+
+        var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 160, FormKit.ControlH);
         btnExcel.Click += (s, e) => DoExport("excel");
-        var btnPdf = UIFactory.SuccessButton("Export to PDF", 0, 0, 160, FormKit.ControlH);
+        var btnPdf = UIFactory.SuccessButton(S.ExportToPDF, 0, 0, 160, FormKit.ControlH);
         btnPdf.Click += (s, e) => DoExport("pdf");
-        var btnCancel = UIFactory.GhostButton("Cancel", 0, 0, 92, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 92, FormKit.ControlH);
         btnCancel.Click += (s, e) => Close();
         var exportRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.ControlH);
         exportRow.Add(btnExcel);
@@ -92,13 +105,53 @@ public class ExportDialog : Form
         exportRow.Add(btnCancel);
         f.Gap(FormKit.ControlH);
 
-        Size = new Size(listW + FormKit.CardPad * 2 + 40, f.Y + FormKit.CardPad);
+        ClientSize = new Size(listW + FormKit.CardPad * 2, f.Y + FormKit.CardPad);
+    }
+
+    private void DoTemplateExport()
+    {
+        if (employees.Count == 0)
+        {
+            ShowInfo(S.NoRecords, ThemeManager.Danger);
+            return;
+        }
+
+        using var designer = new ReportTemplateDialog(
+            ReportTemplateService.EmployeesReportKey,
+            S.Employees,
+            ReportTemplateService.EmployeeFields);
+        if (designer.ShowDialog(this) != DialogResult.OK) return;
+
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportWithTemplate,
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
+            FileName = $"Employees_{DateTime.Now:yyyyMMdd}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (save.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            ReportTemplateService.ExportEmployees(designer.SelectedLayout, save.FileName, employees);
+            ShowInfo($"{S.Exported} {Path.GetFileName(save.FileName)}", ThemeManager.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowInfo(S.LabelValue(S.Error, exception.Message), ThemeManager.Danger);
+        }
     }
 
     private void DoExport(string format)
     {
-        var selected = chkColumns.CheckedItems.Cast<string>().ToList();
-        if (selected.Count == 0) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = "Select at least one column."; return; }
+        var selected = chkColumns.CheckedItems.Cast<ExportColumnOption>().Select(option => option.Field).ToList();
+        if (selected.Count == 0)
+        {
+            ShowInfo(S.SelectOneColumn, ThemeManager.Danger);
+            return;
+        }
 
         var ext = format == "excel" ? "xlsx" : "pdf";
         using var sfd = new SaveFileDialog
@@ -116,136 +169,710 @@ public class ExportDialog : Form
             else
                 ExportService.ExportEmployeesToPdf(sfd.FileName, employees, selected);
 
-            lblInfo.ForeColor = ThemeManager.Success;
-            lblInfo.Text = $"Exported to {sfd.FileName}";
+            ShowInfo($"{S.Exported} {Path.GetFileName(sfd.FileName)}", ThemeManager.Success);
         }
-        catch (Exception ex) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = $"Error: {ex.Message}"; }
+        catch (Exception exception)
+        {
+            ShowInfo(S.LabelValue(S.Error, exception.Message), ThemeManager.Danger);
+        }
+    }
+
+    private void ShowInfo(string text, Color color)
+    {
+        txtInfo.ForeColor = color;
+        txtInfo.Text = text;
+    }
+
+    /// <summary>Keeps implementation field keys out of the visible column-selection list.</summary>
+    private sealed class ExportColumnOption
+    {
+        public ExportColumnOption(string field) => Field = field;
+        public string Field { get; }
+        public override string ToString() => ReportTemplateService.FriendlyFieldName(Field);
     }
 }
 
-/// <summary>Dialog to export time reports — single employee or department.</summary>
+/// <summary>
+/// Attendance-report export flow. It separates the report audience, its calendar period, an
+/// optional employee attendance-total filter, and the output type. The combinations deliberately
+/// stay independent: a department, one employee, selected employees, or everybody can use every
+/// period preset and every day-total condition.
+/// </summary>
 public class TimeExportDialog : Form
 {
-    private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!;
-    private TextBox dtpFrom = null!, dtpTo = null!;
-    private Label lblInfo = null!;
-    private List<Employee> employees = [];
+    private const int ContentW = 480;
+
+    private const int PeriodCustomRange = 0;
+    private const int PeriodLastNDays = 1;
+    private const int PeriodCurrentMonth = 2;
+    private const int PeriodCurrentYear = 3;
+    private const int PeriodAllTime = 4;
+    private const int PeriodFirstFifteenDays = 5;
+    private const int PeriodLastTwoMonths = 6;
+
+    private const int DayFilterNone = 0;
+    private const int DayFilterAtLeast = 1;
+    private const int DayFilterExactly = 2;
+    private const int DayFilterAtMost = 3;
+
+    private readonly List<Employee> employees = [];
+    private readonly HashSet<int> selectedEmployeeIds = [];
+
+    private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!, cmbPeriodMode = null!, cmbDayFilter = null!;
+    private ModernInput dtpFrom = null!, dtpTo = null!, txtLastDays = null!, txtDayAmount = null!;
+    private RoundedButton btnSelectEmployees = null!;
+    private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblDayAmount = null!;
+    private ModernInput txtInfo = null!;
 
     public TimeExportDialog()
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         try { employees = EmployeeService.GetAll(); } catch { }
         BuildUI();
     }
 
     private void BuildUI()
     {
-        Text = $"Export Time Report — {AppSettings.CompanyName}";
+        Text = $"{S.ExportTimeReport} — {AppSettings.CompanyName}";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false; MinimizeBox = false;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
+        RightToLeft = RightToLeft.Yes;
 
-        const int listW = 420;
-        var f = new Stack(this, FormKit.CardPad, FormKit.CardPad);
+        int y = FormKit.CardPad;
+        var title = FormKit.Title(S.ExportTimeReport);
+        FormKit.Right(this, title, FormKit.CardPad, y);
+        y += title.Height + FormKit.RowGap;
 
-        f.Title("Export Working Time Report");
-
-        cmbMode = f.Field("MODE", UIFactory.ModernCombo(0, 0, listW), listW);
-        cmbMode.Items.AddRange(["Single Employee", "By Department", "All Employees"]);
+        // ── Audience ──
+        var lblMode = AddCaption(S.Mode, y);
+        cmbMode = UIFactory.ModernCombo(0, 0, ContentW);
+        cmbMode.Items.AddRange([S.SingleEmp, S.ByDepartment, S.SelectedEmployees, S.AllEmployees]);
         cmbMode.SelectedIndex = 0;
-        cmbMode.SelectedIndexChanged += (s, e) => UpdateVisibility();
+        cmbMode.SelectedIndexChanged += (sender, args) => UpdateVisibility();
+        Place(cmbMode, y + lblMode.Height + FormKit.LabelGap, ContentW);
+        y += lblMode.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        cmbEmployee = f.Field("EMPLOYEE", UIFactory.ModernCombo(0, 0, listW), listW);
-        foreach (var emp in employees) cmbEmployee.Items.Add($"{emp.FullName} — {emp.NationalCode}");
+        lblTarget = AddCaption(S.Employee, y);
+        int targetTop = y + lblTarget.Height + FormKit.LabelGap;
+
+        cmbEmployee = UIFactory.ModernCombo(0, 0, ContentW);
+        foreach (var employee in employees)
+            cmbEmployee.Items.Add(EmployeeDisplay(employee));
         if (cmbEmployee.Items.Count > 0) cmbEmployee.SelectedIndex = 0;
+        Place(cmbEmployee, targetTop, ContentW);
 
-        // The department selector takes the employee slot when "By Department" is picked.
-        cmbDepartment = UIFactory.ModernCombo(0, 0, listW);
-        cmbDepartment.Visible = false;
-        try { foreach (var d in EmployeeService.GetDepartments()) cmbDepartment.Items.Add(d.Name); } catch { }
+        cmbDepartment = UIFactory.ModernCombo(0, 0, ContentW);
+        try { foreach (var department in EmployeeService.GetDepartments()) cmbDepartment.Items.Add(department.Name); } catch { }
         if (cmbDepartment.Items.Count > 0) cmbDepartment.SelectedIndex = 0;
-        FormKit.Right(this, cmbDepartment, FormKit.CardPad, f.Y, listW);
+        Place(cmbDepartment, targetTop, ContentW);
 
-        // Date range side by side. Two Field calls with different offsets used to drop the
-        // second one a row lower; BeginFieldRow keeps them on one line.
-        int halfW = (listW - FormKit.ColGap) / 2;
-        int leftCol = FormKit.CardPad + halfW + FormKit.ColGap;
-        f.BeginFieldRow();
-        dtpFrom = f.RowField("FROM", UIFactory.ShamsiDateBox(0, 0, halfW, DateTime.Now.AddMonths(-1)), halfW, FormKit.CardPad);
-        dtpTo = f.RowField("TO", UIFactory.ShamsiDateBox(0, 0, halfW), halfW, leftCol);
-        f.EndFieldRow();
+        btnSelectEmployees = UIFactory.GhostButton(S.SelectEmployees, 0, 0, ContentW, FormKit.InputH);
+        btnSelectEmployees.Click += BtnSelectEmployees_Click;
+        Place(btnSelectEmployees, targetTop, ContentW);
 
-        lblInfo = new ModernTextLabel
+        lblAllTarget = new ModernTextLabel
         {
-            Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(listW, FormKit.CaptionH * 2 + 4),
+            Text = S.AllEmployees,
+            Font = ThemeManager.Body,
+            ForeColor = ThemeManager.TextSecondary,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleRight,
+            Size = new Size(ContentW, FormKit.InputH),
         };
-        FormKit.Right(this, lblInfo, FormKit.CardPad, f.Y);
-        f.Gap(FormKit.SectionGap);
+        Place(lblAllTarget, targetTop, ContentW);
+        y += lblTarget.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        var btnExcel = UIFactory.AccentButton("Export to Excel", 0, 0, 180, FormKit.ControlH);
-        btnExcel.Click += (s, e) => DoExport("excel");
-        var btnCancel = UIFactory.GhostButton("Cancel", 0, 0, 100, FormKit.ControlH);
-        btnCancel.Click += (s, e) => Close();
-        var exportRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.ControlH);
-        exportRow.Add(btnExcel);
-        exportRow.Add(btnCancel);
-        f.Gap(FormKit.ControlH);
+        // ── Calendar period ──
+        var lblPeriodMode = AddCaption(S.FilterMethod, y);
+        cmbPeriodMode = UIFactory.ModernCombo(0, 0, ContentW);
+        cmbPeriodMode.Items.AddRange([
+            S.DateRange,
+            S.LastNDays,
+            S.CurrentShamsiMonth,
+            S.CurrentShamsiYear,
+            S.AllTime,
+            S.FirstFifteenDays,
+            S.LastTwoMonths,
+        ]);
+        cmbPeriodMode.SelectedIndex = PeriodCustomRange;
+        cmbPeriodMode.SelectedIndexChanged += (sender, args) => UpdateVisibility();
+        Place(cmbPeriodMode, y + lblPeriodMode.Height + FormKit.LabelGap, ContentW);
+        y += lblPeriodMode.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
-        Size = new Size(listW + FormKit.CardPad * 2 + 40, f.Y + FormKit.CardPad);
+        int halfWidth = (ContentW - FormKit.ColGap) / 2;
+        int leftMargin = FormKit.CardPad + halfWidth + FormKit.ColGap;
+        lblFrom = AddCaption(S.From, y, FormKit.CardPad);
+        lblTo = AddCaption(S.To, y, leftMargin);
+        dtpFrom = UIFactory.ShamsiDateBox(0, 0, halfWidth, DateTime.Today.AddMonths(-1));
+        dtpTo = UIFactory.ShamsiDateBox(0, 0, halfWidth, DateTime.Today);
+        Place(dtpFrom, y + lblFrom.Height + FormKit.LabelGap, halfWidth, FormKit.CardPad);
+        Place(dtpTo, y + lblTo.Height + FormKit.LabelGap, halfWidth, leftMargin);
 
+        lblLastDays = AddCaption(S.NumberOfDays, y);
+        txtLastDays = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
+        txtLastDays.Text = PersianDigits.ToPersian("30");
+        Place(txtLastDays, y + lblLastDays.Height + FormKit.LabelGap, ContentW);
+        y += FormKit.CaptionH + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        // ── Optional attendance total ──
+        var lblDayFilter = AddCaption(S.AttendanceDaysFilter, y);
+        cmbDayFilter = UIFactory.ModernCombo(0, 0, ContentW);
+        cmbDayFilter.Items.AddRange([
+            S.NoAttendanceDaysFilter,
+            S.AtLeastAttendanceDays,
+            S.ExactlyAttendanceDays,
+            S.AtMostAttendanceDays,
+        ]);
+        cmbDayFilter.SelectedIndex = DayFilterNone;
+        cmbDayFilter.SelectedIndexChanged += (sender, args) => UpdateVisibility();
+        Place(cmbDayFilter, y + lblDayFilter.Height + FormKit.LabelGap, ContentW);
+        y += lblDayFilter.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        lblDayAmount = AddCaption(S.NumberOfDays, y);
+        txtDayAmount = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
+        txtDayAmount.Text = PersianDigits.ToPersian("1");
+        Place(txtDayAmount, y + lblDayAmount.Height + FormKit.LabelGap, ContentW);
+        y += lblDayAmount.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        // ── Result / output format ──
+        var lblFormat = AddCaption(S.ExportFormat, y);
+        y += lblFormat.Height + FormKit.LabelGap;
+
+        var btnTemplate = UIFactory.GhostButton(S.ExportWithTemplate, 0, 0, ContentW, FormKit.ControlH);
+        btnTemplate.Click += (sender, args) => ExportWithTemplate();
+        Place(btnTemplate, y, ContentW);
+        y += FormKit.ControlH + FormKit.RowGap;
+
+        txtInfo = UIFactory.ModernTextBox(0, 0, ContentW);
+        txtInfo.ReadOnly = true;
+        txtInfo.Multiline = true;
+        txtInfo.UseSingleLineLayout = false;
+        txtInfo.WordWrap = true;
+        txtInfo.ScrollBars = ScrollBars.Vertical;
+        txtInfo.TextAlign = HorizontalAlignment.Right;
+        txtInfo.Size = new Size(ContentW, 58);
+        int actionsTop = y + txtInfo.Height + FormKit.RowGapSm;
+        Place(txtInfo, y, ContentW);
+
+        var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 150, FormKit.ControlH);
+        btnExcel.Click += (sender, args) => Export("excel");
+        var btnWord = UIFactory.GhostButton(S.ExportToWord, 0, 0, 140, FormKit.ControlH);
+        btnWord.Click += (sender, args) => Export("word");
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 100, FormKit.ControlH);
+        btnCancel.Click += (sender, args) => Close();
+        var actionRow = new FormKit.Row(this, FormKit.CardPad, actionsTop, FormKit.ControlH);
+        actionRow.Add(btnExcel);
+        actionRow.Add(btnWord);
+        actionRow.Add(btnCancel);
+
+        ClientSize = new Size(ContentW + FormKit.CardPad * 2, actionsTop + FormKit.ControlH + FormKit.CardPad);
+        UpdateSelectedEmployeesButton();
         UpdateVisibility();
     }
 
+    private ModernTextLabel AddCaption(string text, int top, int margin = FormKit.CardPad)
+    {
+        var label = FormKit.Caption(text);
+        FormKit.Right(this, label, margin, top);
+        return label;
+    }
+
+    private void Place(Control control, int top, int width, int margin = FormKit.CardPad)
+        => FormKit.Right(this, control, margin, top, width);
+
     private void UpdateVisibility()
     {
-        cmbEmployee.Visible = cmbMode.SelectedIndex == 0;
-        cmbDepartment.Visible = cmbMode.SelectedIndex == 1;
+        int mode = cmbMode.SelectedIndex;
+        bool single = mode == 0;
+        bool department = mode == 1;
+        bool selected = mode == 2;
+        bool all = mode == 3;
+
+        lblTarget.Text = single ? S.Employee
+                       : department ? S.Department
+                       : selected ? S.SelectedEmployees
+                       : S.ReportScope;
+        cmbEmployee.Visible = single;
+        cmbDepartment.Visible = department;
+        btnSelectEmployees.Visible = selected;
+        lblAllTarget.Visible = all;
+
+        bool dateRange = cmbPeriodMode.SelectedIndex == PeriodCustomRange;
+        bool lastDays = cmbPeriodMode.SelectedIndex == PeriodLastNDays;
+        lblFrom.Visible = dtpFrom.Visible = dateRange;
+        lblTo.Visible = dtpTo.Visible = dateRange;
+        lblLastDays.Visible = txtLastDays.Visible = lastDays;
+
+        bool filterUsesAmount = cmbDayFilter.SelectedIndex != DayFilterNone;
+        lblDayAmount.Visible = txtDayAmount.Visible = filterUsesAmount;
+
+        txtInfo.Text = "";
+        FormKit.AnchorRight(this, FormKit.CardPad);
     }
 
-    private void DoExport(string format)
+    private void BtnSelectEmployees_Click(object? sender, EventArgs e)
     {
-        List<TimeRecord> records;
-        string title;
+        if (employees.Count == 0)
+        {
+            ShowInfo(S.NoEmployeesAvailable, ThemeManager.Warning);
+            return;
+        }
+
+        using var picker = new EmployeeSelectionDialog(employees, selectedEmployeeIds);
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+
+        selectedEmployeeIds.Clear();
+        selectedEmployeeIds.UnionWith(picker.SelectedEmployeeIds);
+        UpdateSelectedEmployeesButton();
+    }
+
+    private void UpdateSelectedEmployeesButton()
+    {
+        string count = PersianDigits.ToPersian(selectedEmployeeIds.Count.ToString());
+        btnSelectEmployees.Text = $"{S.SelectEmployees} ({count})";
+    }
+
+    private void ExportWithTemplate()
+    {
+        if (!TryBuildReport(out var records, out _, out _)) return;
+
+        using var designer = new ReportTemplateDialog(
+            ReportTemplateService.AttendanceReportKey,
+            S.TimeReport,
+            ReportTemplateService.AttendanceFields);
+        if (designer.ShowDialog(this) != DialogResult.OK) return;
+
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportWithTemplate,
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
+            FileName = $"گزارش-حضور-غیاب-{DateTime.Now:yyyyMMdd}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (save.ShowDialog(this) != DialogResult.OK) return;
 
         try
         {
-            if (cmbMode.SelectedIndex == 0 && cmbEmployee.SelectedIndex >= 0)
-            {
-                var emp = employees[cmbEmployee.SelectedIndex];
-                records = TimeRecordService.GetByEmployee(emp.Id)
-                    .Where(r => r.RecordDate >= UIFactory.GetShamsiDate(dtpFrom) && r.RecordDate <= UIFactory.GetShamsiDate(dtpTo)).ToList();
-                title = $"Time Report — {emp.FullName}";
-            }
-            else if (cmbMode.SelectedIndex == 1 && cmbDepartment.SelectedIndex >= 0)
-            {
-                records = TimeRecordService.GetByDepartment(cmbDepartment.Text, UIFactory.GetShamsiDate(dtpFrom), UIFactory.GetShamsiDate(dtpTo));
-                title = $"Time Report — {cmbDepartment.Text} Department";
-            }
-            else
-            {
-                records = TimeRecordService.GetByDateRange(UIFactory.GetShamsiDate(dtpFrom), UIFactory.GetShamsiDate(dtpTo));
-                title = "Time Report — All Employees";
-            }
+            ReportTemplateService.ExportAttendance(designer.SelectedLayout, save.FileName, records);
+            ShowInfo($"{S.Exported} {Path.GetFileName(save.FileName)}", ThemeManager.Success);
         }
-        catch (Exception ex) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = $"Error: {ex.Message}"; return; }
+        catch (Exception exception)
+        {
+            ShowInfo(S.LabelValue(S.Error, exception.Message), ThemeManager.Danger);
+        }
+    }
 
-        if (records.Count == 0) { lblInfo.ForeColor = ThemeManager.Warning; lblInfo.Text = "No records found."; return; }
+    private void Export(string format)
+    {
+        if (!TryBuildReport(out var records, out var scope, out var period)) return;
 
+        bool word = format == "word";
+        string extension = word ? "docx" : "xlsx";
         using var sfd = new SaveFileDialog
         {
-            Title = "Save Time Report as Excel",
-            Filter = "Excel (*.xlsx)|*.xlsx",
-            FileName = $"TimeReport_{DateTime.Now:yyyyMMdd}.xlsx",
+            Title = word ? S.ExportToWord : S.ExportToExcel,
+            Filter = word ? "Word (*.docx)|*.docx" : "Excel (*.xlsx)|*.xlsx",
+            FileName = $"گزارش-حضور-غیاب-{DateTime.Now:yyyyMMdd}.{extension}",
+            AddExtension = true,
+            DefaultExt = extension,
         };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
+        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+        string title = $"{S.TimeReport} — {scope}";
+        try
+        {
+            if (word)
+                ExportService.ExportTimeRecordWord(sfd.FileName, records, title, period);
+            else
+                ExportService.ExportTimeRecordExcel(sfd.FileName, records, title, period);
+
+            ShowInfo($"{S.Exported} {Path.GetFileName(sfd.FileName)}", ThemeManager.Success);
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(S.LabelValue(S.Error, ex.Message), ThemeManager.Danger);
+        }
+    }
+
+    private bool TryBuildReport(out List<TimeRecord> records, out string scope, out string period)
+    {
+        records = [];
+        scope = "";
+        period = "";
+        if (!TryGetPeriod(out DateTime? from, out DateTime? to, out period)) return false;
 
         try
         {
-            ExportService.ExportTimeRecordExcel(sfd.FileName, records, title);
-            lblInfo.ForeColor = ThemeManager.Success; lblInfo.Text = $"Saved: {sfd.FileName}";
+            switch (cmbMode.SelectedIndex)
+            {
+                case 0:
+                    if (cmbEmployee.SelectedIndex < 0)
+                    {
+                        ShowInfo(S.NoEmployeesAvailable, ThemeManager.Warning);
+                        return false;
+                    }
+                    var employee = employees[cmbEmployee.SelectedIndex];
+                    records = TimeRecordService.GetByEmployee(employee.Id)
+                        .Where(record => IsWithinRange(record, from, to))
+                        .ToList();
+                    scope = $"{S.SingleEmp}: {employee.FullName}";
+                    break;
+
+                case 1:
+                    if (cmbDepartment.SelectedIndex < 0)
+                    {
+                        ShowInfo(S.SelectDepartment, ThemeManager.Warning);
+                        return false;
+                    }
+                    records = TimeRecordService.GetByDepartment(cmbDepartment.Text, from, to);
+                    scope = $"{S.ByDepartment}: {cmbDepartment.Text}";
+                    break;
+
+                case 2:
+                    if (selectedEmployeeIds.Count == 0)
+                    {
+                        ShowInfo(S.SelectEmployeesFirst, ThemeManager.Warning);
+                        return false;
+                    }
+                    records = TimeRecordService.GetAll(from, to)
+                        .Where(record => selectedEmployeeIds.Contains(record.EmployeeId))
+                        .ToList();
+                    scope = $"{S.SelectedEmployees}: {PersianDigits.ToPersian(selectedEmployeeIds.Count.ToString())} {S.Employee}";
+                    break;
+
+                default:
+                    records = TimeRecordService.GetAll(from, to);
+                    scope = S.AllEmployees;
+                    break;
+            }
         }
-        catch (Exception ex) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = $"Error: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            ShowInfo(S.LabelValue(S.Error, ex.Message), ThemeManager.Danger);
+            return false;
+        }
+
+        if (!TryApplyAttendanceDayFilter(ref records, out string dayFilterDescription)) return false;
+        if (!string.IsNullOrEmpty(dayFilterDescription))
+            period = $"{period} — {dayFilterDescription}";
+
+        records = records
+            .OrderBy(record => record.RecordDate)
+            .ThenBy(record => record.EmployeeDepartment)
+            .ThenBy(record => record.EmployeeName)
+            .ToList();
+
+        if (records.Count == 0)
+        {
+            ShowInfo(S.NoRecords, ThemeManager.Warning);
+            return false;
+        }
+        return true;
     }
+
+    private bool TryGetPeriod(out DateTime? from, out DateTime? to, out string description)
+    {
+        from = null;
+        to = null;
+        description = "";
+
+        switch (cmbPeriodMode.SelectedIndex)
+        {
+            case PeriodCustomRange:
+            {
+                DateTime selectedFrom = UIFactory.GetShamsiDate(dtpFrom).Date;
+                DateTime selectedTo = UIFactory.GetShamsiDate(dtpTo).Date;
+                if (selectedFrom > selectedTo)
+                {
+                    ShowInfo(S.InvalidDateRange, ThemeManager.Danger);
+                    return false;
+                }
+                from = selectedFrom;
+                to = selectedTo;
+                description = DescribeRange(S.DateRange, selectedFrom, selectedTo);
+                return true;
+            }
+
+            case PeriodLastNDays:
+            {
+                if (!int.TryParse(PersianDigits.ToLatin(txtLastDays.Text).Trim(), out int dayCount) || dayCount is < 1 or > 36525)
+                {
+                    ShowInfo(S.EnterValidDayCount, ThemeManager.Danger);
+                    return false;
+                }
+
+                DateTime selectedTo = DateTime.Today;
+                DateTime selectedFrom = selectedTo.AddDays(1 - dayCount);
+                from = selectedFrom;
+                to = selectedTo;
+                description = $"{S.LastNDays}: {PersianDigits.ToPersian(dayCount.ToString())} {S.Day} — {S.From} {ShamsiDate.ToShamsi(selectedFrom)} {S.To} {ShamsiDate.ToShamsi(selectedTo)}";
+                return true;
+            }
+
+            case PeriodCurrentMonth:
+            {
+                var range = ShamsiDate.CurrentMonthToDate();
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.CurrentShamsiMonth, range.From, range.To);
+                return true;
+            }
+
+            case PeriodCurrentYear:
+            {
+                var range = ShamsiDate.CurrentYearToDate();
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.CurrentShamsiYear, range.From, range.To);
+                return true;
+            }
+
+            case PeriodFirstFifteenDays:
+            {
+                var range = ShamsiDate.FirstDaysOfCurrentMonth(15);
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.FirstFifteenDays, range.From, range.To);
+                return true;
+            }
+
+            case PeriodLastTwoMonths:
+            {
+                var range = ShamsiDate.LastPersianMonthsToDate(2);
+                from = range.From;
+                to = range.To;
+                description = DescribeRange(S.LastTwoMonths, range.From, range.To);
+                return true;
+            }
+
+            case PeriodAllTime:
+            default:
+                description = S.AllTime;
+                return true;
+        }
+    }
+
+    private bool TryApplyAttendanceDayFilter(ref List<TimeRecord> records, out string description)
+    {
+        description = "";
+        int condition = cmbDayFilter.SelectedIndex;
+        if (condition <= DayFilterNone) return true;
+
+        if (!PersianDigits.TryParseDouble(txtDayAmount.Text, out double targetDays) || targetDays <= 0)
+        {
+            ShowInfo(S.EnterValidAttendanceDays, ThemeManager.Danger);
+            txtDayAmount.Focus();
+            return false;
+        }
+
+        var qualifyingEmployeeIds = records
+            .GroupBy(record => record.EmployeeId)
+            .Where(group => MeetsDayCondition(group.Sum(record => record.Days), targetDays, condition))
+            .Select(group => group.Key)
+            .ToHashSet();
+        records = records.Where(record => qualifyingEmployeeIds.Contains(record.EmployeeId)).ToList();
+
+        string conditionLabel = condition switch
+        {
+            DayFilterAtLeast => S.AtLeastAttendanceDays,
+            DayFilterExactly => S.ExactlyAttendanceDays,
+            DayFilterAtMost => S.AtMostAttendanceDays,
+            _ => S.NoAttendanceDaysFilter,
+        };
+        description = $"{conditionLabel}: {FormatDays(targetDays)} {S.Day}";
+        return true;
+    }
+
+    private static bool MeetsDayCondition(double total, double target, int condition)
+        => condition switch
+        {
+            DayFilterAtLeast => total >= target,
+            DayFilterExactly => Math.Abs(total - target) < 0.000001,
+            DayFilterAtMost => total <= target,
+            _ => true,
+        };
+
+    private static string DescribeRange(string label, DateTime from, DateTime to)
+        => $"{label} — {S.From} {ShamsiDate.ToShamsi(from)} {S.To} {ShamsiDate.ToShamsi(to)}";
+
+    private static string FormatDays(double days)
+        => PersianDigits.ToPersian(days.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+
+    private static bool IsWithinRange(TimeRecord record, DateTime? from, DateTime? to)
+        => (!from.HasValue || record.RecordDate.Date >= from.Value.Date) &&
+           (!to.HasValue || record.RecordDate.Date <= to.Value.Date);
+
+    private void ShowInfo(string text, Color color)
+    {
+        txtInfo.ForeColor = color;
+        txtInfo.Text = text;
+    }
+
+    internal static string EmployeeDisplay(Employee employee)
+        => $"{employee.FullName} — {employee.Department} — {S.EmpNumber} {PersianDigits.ToPersian(employee.EmployeeNumber.ToString())}";
+}
+
+
+/// <summary>
+/// Multi-selection picker for the attendance report. Checked identities are stored separately
+/// from the currently filtered list, so search never drops a selection the user already made.
+/// </summary>
+public sealed class EmployeeSelectionDialog : Form
+{
+    private const int ContentW = 480;
+
+    private readonly List<Employee> employees;
+    private readonly HashSet<int> selectedIds;
+    private List<Employee> visibleEmployees = [];
+    private ModernInput txtSearch = null!;
+    private CheckedListBox employeeList = null!;
+    private ModernTextLabel lblCount = null!;
+
+    public IReadOnlyCollection<int> SelectedEmployeeIds => selectedIds;
+
+    public EmployeeSelectionDialog(IEnumerable<Employee> source, IEnumerable<int> initiallySelected)
+    {
+        employees = source.OrderBy(e => e.Department).ThenBy(e => e.FullName).ToList();
+        selectedIds = new HashSet<int>(initiallySelected);
+        BuildUI();
+    }
+
+    private void BuildUI()
+    {
+        Text = S.EmployeeSelection;
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        BackColor = ThemeManager.BackDark;
+        ForeColor = ThemeManager.TextPrimary;
+        RightToLeft = RightToLeft.Yes;
+        ClientSize = new Size(ContentW + FormKit.CardPad * 2, 490);
+
+        int y = FormKit.CardPad;
+        var title = FormKit.Title(S.EmployeeSelection);
+        FormKit.Right(this, title, FormKit.CardPad, y);
+        y += title.Height + FormKit.RowGap;
+
+        var lblSearch = FormKit.Caption(S.Search);
+        FormKit.Right(this, lblSearch, FormKit.CardPad, y);
+        txtSearch = UIFactory.ModernTextBox(0, 0, ContentW);
+        txtSearch.PlaceholderText = S.SearchNameNC;
+        txtSearch.TextChanged += (s, e) => RefreshEmployeeList();
+        FormKit.Right(this, txtSearch, FormKit.CardPad, y + lblSearch.Height + FormKit.LabelGap, ContentW);
+        y += lblSearch.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
+
+        employeeList = new CheckedListBox
+        {
+            Size = new Size(ContentW, 260),
+            BackColor = ThemeManager.BackInput,
+            ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body,
+            RightToLeft = RightToLeft.Yes,
+            BorderStyle = BorderStyle.None,
+            CheckOnClick = true,
+            IntegralHeight = false,
+            ItemHeight = TextLayout.LineHeight(ThemeManager.Body) + 6,
+        };
+        UIFactory.StyleInputList(employeeList);
+        employeeList.ItemCheck += EmployeeList_ItemCheck;
+        FormKit.Right(this, employeeList, FormKit.CardPad, y, ContentW);
+        y += employeeList.Height + FormKit.RowGapSm;
+
+        var btnAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 120, 30);
+        btnAll.Click += (s, e) =>
+        {
+            selectedIds.UnionWith(employees.Select(employee => employee.Id));
+            RefreshEmployeeList();
+        };
+        var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 120, 30);
+        btnNone.Click += (s, e) =>
+        {
+            selectedIds.Clear();
+            RefreshEmployeeList();
+        };
+        var pickerRow = new FormKit.Row(this, FormKit.CardPad, y, 30);
+        pickerRow.Add(btnAll);
+        pickerRow.Add(btnNone);
+
+        lblCount = new ModernTextLabel
+        {
+            Font = ThemeManager.Small,
+            ForeColor = ThemeManager.TextSecondary,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleRight,
+            Size = new Size(ContentW - pickerRow.Used - FormKit.ItemGap, 30),
+        };
+        FormKit.Right(this, lblCount, FormKit.CardPad + pickerRow.Used + FormKit.ItemGap, y,
+            ContentW - pickerRow.Used - FormKit.ItemGap);
+        y += 30 + FormKit.RowGap;
+
+        var btnConfirm = UIFactory.AccentButton(S.Confirm, 0, 0, 130, FormKit.ControlH);
+        btnConfirm.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 100, FormKit.ControlH);
+        btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+        var actionRow = new FormKit.Row(this, FormKit.CardPad, y, FormKit.ControlH);
+        actionRow.Add(btnConfirm);
+        actionRow.Add(btnCancel);
+
+        ClientSize = new Size(ContentW + FormKit.CardPad * 2, y + FormKit.ControlH + FormKit.CardPad);
+        RefreshEmployeeList();
+    }
+
+    private void RefreshEmployeeList()
+    {
+        string search = txtSearch is null ? "" : txtSearch.Text.Trim();
+        visibleEmployees = employees.Where(employee => Matches(employee, search)).ToList();
+
+        employeeList.BeginUpdate();
+        try
+        {
+            employeeList.Items.Clear();
+            foreach (var employee in visibleEmployees)
+                employeeList.Items.Add(TimeExportDialog.EmployeeDisplay(employee), selectedIds.Contains(employee.Id));
+        }
+        finally { employeeList.EndUpdate(); }
+
+        UpdateCount();
+    }
+
+    private void EmployeeList_ItemCheck(object? sender, ItemCheckEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= visibleEmployees.Count) return;
+        int employeeId = visibleEmployees[e.Index].Id;
+        if (e.NewValue == CheckState.Checked) selectedIds.Add(employeeId);
+        else selectedIds.Remove(employeeId);
+        UpdateCount();
+    }
+
+    private bool Matches(Employee employee, string search)
+    {
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        return PersianDigits.Contains(employee.FullName, search) ||
+               PersianDigits.Contains(employee.Department, search) ||
+               PersianDigits.Contains(employee.NationalCode, search) ||
+               PersianDigits.Contains(employee.EmployeeNumber.ToString(), search);
+    }
+
+    private void UpdateCount()
+    {
+        if (selectedIds.Count == 0)
+        {
+            lblCount.Text = S.SelectEmployeesFirst;
+            lblCount.ForeColor = ThemeManager.TextMuted;
+            return;
+        }
+
+        lblCount.ForeColor = ThemeManager.Success;
+        lblCount.Text = $"{PersianDigits.ToPersian(selectedIds.Count.ToString())} {S.Employee}";
+    }
+
 }

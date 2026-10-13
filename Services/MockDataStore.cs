@@ -8,7 +8,8 @@ public static class MockDataStore
 
     public static List<AppUser> Users { get; } =
     [
-        new() { Id=1, Username="admin", PasswordHash="", FullName="System Administrator", Role="Admin", CreatedAt=new(2025,1,1) }
+        new() { Id=1, Username="admin", PasswordHash="", FullName="System Administrator", Role="Root", IsRoot=true,
+                Permissions="All", DepartmentScopes="[]", CreatedAt=new(2025,1,1) }
     ];
 
     public static List<Department> Departments { get; } =

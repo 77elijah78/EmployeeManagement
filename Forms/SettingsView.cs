@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using EmployeeManagement.Helpers;
+using EmployeeManagement.Models;
 using EmployeeManagement.Services;
 using EmployeeManagement.Data;
 
@@ -10,8 +11,8 @@ namespace EmployeeManagement.Forms;
 /// </summary>
 public class SettingsView : UserControl
 {
-    private TextBox txtTemplatePath = null!;
-    private TextBox txtConnString = null!;
+    private ModernInput txtTemplatePath = null!;
+    private ModernInput txtConnString = null!;
     private Label lblStatus = null!;
     private ListBox lstWordTemplates = null!, lstExcelTemplates = null!;
     private int cardW;
@@ -40,7 +41,7 @@ public class SettingsView : UserControl
 
     private void EnsureBuilt()
     {
-        int w = FormKit.ContentWidth(this);
+        int w = FormKit.FullContentWidth(this);
         if (w == builtFor) return;
         builtFor = w;
         Controls.Clear();
@@ -49,10 +50,10 @@ public class SettingsView : UserControl
 
     private void BuildUI()
     {
-        // Cards take the width the window actually offers, capped so text does not run the
-        // full width of a large display. A hard-coded width looked right on one monitor and
-        // was cut off on a smaller one, because WinForms does not reflow a control that has
-        // been placed past the client area.
+        bool canManageTemplates = AuthorizationService.Can(AppPermission.ManageTemplates);
+        // Cards take the full width the window actually offers. A hard-coded width looked
+        // right on one monitor and was cut off on a smaller one, because WinForms does not
+        // reflow a control that has been placed past the client area.
         cardW = builtFor;
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         int cw = cardW - FormKit.CardPad * 2;
@@ -79,13 +80,15 @@ public class SettingsView : UserControl
 
         t.Title(S.TemplateManagement);
 
-        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700), 700, FormKit.CardPad);
+        txtTemplatePath = t.Field(S.TemplateFolderPath, UIFactory.ModernTextBox(0, 0, 700, rtl: false, usePersianDigits: false), 700, FormKit.CardPad);
+        txtTemplatePath.Text = AppSettings.TemplateFolderPath;
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 100, FormKit.ControlH);
         btnBrowse.Click += BtnBrowseFolder_Click;
         var btnApply = UIFactory.AccentButton(S.Apply, 0, 0, 90, FormKit.ControlH);
         btnApply.Click += (s2, e) =>
         {
+            AuthorizationService.Demand(AppPermission.ManageTemplates);
             AppSettings.TemplateFolderPath = txtTemplatePath.Text.Trim();
             RefreshTemplateLists();
             lblStatus.Text = "Template folder updated."; lblStatus.ForeColor = ThemeManager.Success;
@@ -93,6 +96,7 @@ public class SettingsView : UserControl
         var btnOpen = UIFactory.GhostButton(S.OpenFolder, 0, 0, 110, FormKit.ControlH);
         btnOpen.Click += (s2, e) =>
         {
+            AuthorizationService.Demand(AppPermission.ManageTemplates);
             AppSettings.EnsureTemplateFolderExists();
             System.Diagnostics.Process.Start("explorer.exe", AppSettings.TemplateFolderPath);
         };
@@ -124,6 +128,10 @@ public class SettingsView : UserControl
         var btnRefresh = UIFactory.GhostButton(S.Refresh, 0, 0, 100, FormKit.ControlH);
         btnRefresh.Click += (s2, e) => RefreshTemplateLists();
 
+        txtTemplatePath.Enabled = canManageTemplates;
+        btnBrowse.Enabled = btnApply.Enabled = btnOpen.Enabled = canManageTemplates;
+        btnGenWord.Enabled = btnGenExcelEmp.Enabled = btnGenExcelTime.Enabled = canManageTemplates;
+
         // Four wide buttons in one hand-placed row need ~900px and run off the left edge on
         // anything narrower, so this group wraps rather than clips.
         var genRow = new WrapGroup(templateCard, FormKit.CardPad, t.Y, FormKit.ControlH, cw);
@@ -147,7 +155,7 @@ public class SettingsView : UserControl
         d.Line(AppSettings.UseMockData ? "Currently using DEMO MODE (in-memory data)" : "Connected to SQL Server",
             ThemeManager.Body, AppSettings.UseMockData ? ThemeManager.Warning : ThemeManager.Success);
 
-        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780), 780, FormKit.CardPad);
+        txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780, rtl: false, usePersianDigits: false), 780, FormKit.CardPad);
         txtConnString.Text = DatabaseHelper.ConnectionString;
         txtConnString.Enabled = !AppSettings.UseMockData;
 
@@ -167,6 +175,16 @@ public class SettingsView : UserControl
         s.Below(dbCard);
 
         // ═══════════════════════════════════════════════════════
+        //  ROOT-ONLY ACCOUNT / PERMISSION MANAGEMENT
+        // ═══════════════════════════════════════════════════════
+        if (AuthorizationService.IsRoot())
+        {
+            var usersCard = BuildUserManagementCard(cardW);
+            FormKit.Right(this, usersCard, FormKit.PagePad, s.Y, cardW);
+            s.Below(usersCard);
+        }
+
+        // ═══════════════════════════════════════════════════════
         //  STATUS
         // ═══════════════════════════════════════════════════════
         lblStatus = new ModernTextLabel
@@ -177,6 +195,153 @@ public class SettingsView : UserControl
         FormKit.Right(this, lblStatus, FormKit.PagePad, s.Y, 0);
 
         RefreshTemplateLists();
+    }
+
+    /// <summary>
+    /// Builds the root-only account card. Every permission and department is a checkable value:
+    /// an account's role is descriptive, while the selections below are the actual enforcement
+    /// data stored with the user.
+    /// </summary>
+    private Panel BuildUserManagementCard(int width)
+    {
+        var card = MakeSection(width);
+        int contentWidth = width - FormKit.CardPad * 2;
+        var flow = new Stack(card, FormKit.CardPad, FormKit.PagePad);
+        flow.Title(S.UserManagement);
+        flow.Note(S.UserManagementHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+        flow.Section(S.NewUser, contentWidth);
+
+        int fieldWidth = Math.Max(190, Math.Min(300, (contentWidth - FormKit.ColGap * 2) / 3));
+        int[] columns = FormKit.Columns(3, fieldWidth, FormKit.CardPad, FormKit.ColGap);
+        flow.BeginFieldRow();
+        var txtFullName = flow.RowField(S.UserFullName,
+            UIFactory.ModernTextBox(0, 0, fieldWidth), fieldWidth, columns[0], required: true);
+        var txtUsername = flow.RowField(S.Username,
+            UIFactory.ModernTextBox(0, 0, fieldWidth, rtl: false, usePersianDigits: false), fieldWidth, columns[1], required: true);
+        var txtPassword = flow.RowField(S.Password,
+            UIFactory.ModernTextBox(0, 0, fieldWidth, isPassword: true, rtl: false, usePersianDigits: false), fieldWidth, columns[2], required: true);
+        flow.EndFieldRow();
+
+        var cmbRole = flow.Field(S.UserRole, UIFactory.ModernCombo(0, 0, 200), 200);
+        cmbRole.Items.AddRange([S.RestrictedAdmin, S.RegularUser]);
+        cmbRole.SelectedIndex = 1;
+
+        int listWidth = Math.Max(220, (contentWidth - FormKit.ColGap) / 2);
+        int listHeight = 150;
+        int labelsTop = flow.Y;
+        FormKit.Right(card, FormKit.Caption(S.UserPermissions), FormKit.CardPad, labelsTop);
+        FormKit.Right(card, FormKit.Caption(S.DepartmentScope), FormKit.CardPad + listWidth + FormKit.ColGap, labelsTop);
+        int listsTop = labelsTop + FormKit.CaptionH + FormKit.LabelGap;
+
+        var permissions = new CheckedListBox
+        {
+            Size = new Size(listWidth, listHeight),
+            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Small, RightToLeft = RightToLeft.Yes,
+            CheckOnClick = true, BorderStyle = BorderStyle.None, IntegralHeight = false,
+            ItemHeight = TextLayout.LineHeight(ThemeManager.Small) + 6,
+        };
+        foreach (AppPermission permission in AuthorizationService.AssignablePermissions)
+            permissions.Items.Add(AuthorizationService.PermissionLabel(permission), false);
+        UIFactory.StyleInputList(permissions);
+        FormKit.Right(card, permissions, FormKit.CardPad, listsTop, listWidth);
+
+        var departments = new CheckedListBox
+        {
+            Size = new Size(listWidth, listHeight),
+            BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Small, RightToLeft = RightToLeft.Yes,
+            CheckOnClick = true, BorderStyle = BorderStyle.None, IntegralHeight = false,
+            ItemHeight = TextLayout.LineHeight(ThemeManager.Small) + 6,
+        };
+        try
+        {
+            foreach (Department department in EmployeeService.GetDepartments())
+                departments.Items.Add(department.Name, false);
+        }
+        catch { }
+        UIFactory.StyleInputList(departments);
+        FormKit.Right(card, departments, FormKit.CardPad + listWidth + FormKit.ColGap, listsTop, listWidth);
+        flow.Gap(FormKit.CaptionH + FormKit.LabelGap + listHeight + FormKit.RowGap);
+
+        var btnCreate = UIFactory.AccentButton(S.CreateUser, 0, 0, 150, FormKit.ControlH);
+        var btnAllPermissions = UIFactory.GhostButton(S.SelectAllPermissions, 0, 0, 150, FormKit.ControlH);
+        var btnAllDepartments = UIFactory.GhostButton(S.SelectAllDepartments, 0, 0, 160, FormKit.ControlH);
+        var actionRow = new FormKit.Row(card, FormKit.CardPad, flow.Y, FormKit.ControlH);
+        actionRow.Add(btnCreate);
+        actionRow.Add(btnAllPermissions);
+        actionRow.Add(btnAllDepartments);
+        flow.Gap(FormKit.ControlH + FormKit.RowGap);
+
+        flow.Section(S.ExistingUsers, contentWidth);
+        var users = NewList(contentWidth, FormKit.ListH);
+        flow.Add(users, width: contentWidth);
+
+        void RefreshUsers()
+        {
+            users.Items.Clear();
+            try
+            {
+                foreach (AppUser user in AuthService.GetManagedUsers())
+                {
+                    string root = AuthorizationService.IsRoot(user) ? " — مدیر اصلی" : string.Empty;
+                    users.Items.Add($"{user.Username} — {user.FullName} ({user.Role}){root}");
+                }
+            }
+            catch { }
+        }
+
+        btnAllPermissions.Click += (sender, args) =>
+        {
+            for (int index = 0; index < permissions.Items.Count; index++)
+                permissions.SetItemChecked(index, true);
+        };
+        btnAllDepartments.Click += (sender, args) =>
+        {
+            for (int index = 0; index < departments.Items.Count; index++)
+                departments.SetItemChecked(index, true);
+        };
+        btnCreate.Click += (sender, args) =>
+        {
+            AppPermission selectedPermissions = AppPermission.None;
+            for (int index = 0; index < permissions.Items.Count; index++)
+                if (permissions.GetItemChecked(index)) selectedPermissions |= AuthorizationService.AssignablePermissions[index];
+
+            var selectedDepartments = departments.CheckedItems.Cast<object>()
+                .Select(item => item?.ToString() ?? string.Empty)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .ToArray();
+            bool created;
+            try
+            {
+                created = AuthService.CreateManagedUser(new ManagedUserDraft
+                {
+                    FullName = txtFullName.Text.Trim(),
+                    Username = txtUsername.Text.Trim(),
+                    Password = txtPassword.Text,
+                    Role = cmbRole.SelectedIndex == 0 ? "Admin" : "User",
+                    Permissions = selectedPermissions,
+                    DepartmentScopes = selectedDepartments,
+                });
+            }
+            catch { created = false; }
+
+            if (created)
+            {
+                txtFullName.Clear(); txtUsername.Clear(); txtPassword.Clear();
+                RefreshUsers();
+                if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Success; lblStatus.Text = S.UserCreated; }
+            }
+            else if (lblStatus is not null)
+            {
+                lblStatus.ForeColor = ThemeManager.Danger;
+                lblStatus.Text = S.UserCreateFailed;
+            }
+        };
+
+        RefreshUsers();
+        card.Height = flow.Y + FormKit.CardPad;
+        return card;
     }
 
     /// <summary>A list box that looks like the text boxes and combos beside it.</summary>
@@ -196,6 +361,7 @@ public class SettingsView : UserControl
 
     private void BtnBrowseFolder_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageTemplates);
         using var fbd = new FolderBrowserDialog
         {
             Description = "Select template folder",
@@ -207,6 +373,7 @@ public class SettingsView : UserControl
 
     private void BtnGenWord_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageTemplates);
         try
         {
             AppSettings.EnsureTemplateFolderExists();
@@ -221,13 +388,15 @@ public class SettingsView : UserControl
 
     private void BtnGenExcelEmp_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageTemplates);
         try
         {
             AppSettings.EnsureTemplateFolderExists();
             var path = Path.Combine(AppSettings.TemplateFolderPath, "EmployeeTemplate.xlsx");
             string[] headers = ["EmployeeNumber", "FirstName", "LastName", "FatherName",
                 "NationalCode", "Department", "Position", "Phone", "Email",
-                "BankAccount", "CompanyCode", "HireDate", "Status"];
+                "BankAccount", "CompanyCode", "HireDate", "Education", "AcademicDegree",
+                "MilitaryServiceStatus", "MilitaryExemptionType", "MilitaryServiceEndDate", "Status"];
             TemplateExportService.GenerateExcelTemplate(path, headers);
             RefreshTemplateLists();
             lblStatus.ForeColor = ThemeManager.Success;
@@ -238,6 +407,7 @@ public class SettingsView : UserControl
 
     private void BtnGenExcelTime_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ManageTemplates);
         try
         {
             AppSettings.EnsureTemplateFolderExists();

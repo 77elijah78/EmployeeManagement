@@ -4,6 +4,24 @@ using EmployeeManagement.Models;
 namespace EmployeeManagement.Services;
 
 /// <summary>
+/// A source row that can be kept after an import attempt. Keeping the sheet and physical row is
+/// important when a workbook has more than one worksheet: a user can correct a staged row without
+/// having to guess which tab it originally came from.
+/// </summary>
+public sealed class EmployeeImportCandidate
+{
+    /// <summary>
+    /// Stable local identity for a staged row. It is deliberately independent from the visible
+    /// worksheet/row label so two different workbooks can both contain «Sheet1 / row 2» without
+    /// one recovery record replacing the other.
+    /// </summary>
+    public string StageId { get; set; } = string.Empty;
+    public string WorksheetName { get; set; } = string.Empty;
+    public int RowNumber { get; set; }
+    public Employee Employee { get; set; } = new();
+}
+
+/// <summary>
 /// Validates employee data before import.
 /// <para>
 /// Duplicate detection is keyed on the national code and nothing else — no name, phone,
@@ -17,16 +35,30 @@ public static class ImportValidationService
 {
     public class ImportRow
     {
+        /// <summary>Stable local identity used by the persistent recovery queue.</summary>
+        public string StageId { get; set; } = string.Empty;
+        /// <summary>Visible source worksheet. Empty is used only by older callers without a workbook source.</summary>
+        public string WorksheetName { get; set; } = string.Empty;
         public int RowNumber { get; set; }
         public Employee Employee { get; set; } = new();
         public List<string> Errors { get; set; } = [];
         public bool IsDuplicate { get; set; }
         /// <summary>Where the duplicate was found: <see cref="S.DuplicateInSystem"/> or <see cref="S.DuplicateInFile"/>.</summary>
         public string? DuplicateReason { get; set; }
-        /// <summary>Row number of the earlier row in the same file, when the duplicate is inside the file.</summary>
+        /// <summary>Row number of the earlier row in the same workbook, when applicable.</summary>
         public int? DuplicateOfRow { get; set; }
+        /// <summary>Worksheet of the earlier duplicate when the workbook has multiple sheets.</summary>
+        public string? DuplicateOfWorksheet { get; set; }
         public bool IsValid => Errors.Count == 0 && !IsDuplicate;
         public string ErrorSummary => string.Join(" | ", Errors);
+
+        public EmployeeImportCandidate ToCandidate() => new()
+        {
+            StageId = StageId,
+            WorksheetName = WorksheetName,
+            RowNumber = RowNumber,
+            Employee = Employee,
+        };
     }
 
     /// <summary>
@@ -51,17 +83,29 @@ public static class ImportValidationService
     }
 
     /// <summary>
-    /// Validate a list of employees for import.
-    /// Checks: required fields, formats, and duplicates by national code — against the
-    /// system and inside the file itself.
+    /// Backward-compatible validation entry point for a single worksheet/list source.
     /// </summary>
     public static List<ImportRow> ValidateForImport(List<Employee> employees, int startRowNum = 1)
+        => ValidateForImport(employees.Select((employee, index) => new EmployeeImportCandidate
+        {
+            RowNumber = startRowNum + index,
+            Employee = employee,
+        }));
+
+    /// <summary>
+    /// Validate rows from one or more worksheets. National-code duplicate detection spans the
+    /// entire supplied workbook, not just one sheet, and each result retains its own source.
+    /// </summary>
+    public static List<ImportRow> ValidateForImport(IEnumerable<EmployeeImportCandidate> candidates)
     {
-        // National codes already in the system.
+        var sourceRows = candidates?.ToList() ?? [];
+
+        // National codes already in the system. Use an unrestricted internal read so a scoped
+        // operator cannot accidentally add a second national code that exists in another unit.
         var systemNCs = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            foreach (var e in EmployeeService.GetAll())
+            foreach (var e in EmployeeService.GetAllForImportValidation())
             {
                 var nc = NormalizeNationalCode(e.NationalCode);
                 if (nc.Length > 0) systemNCs.Add(nc);
@@ -69,15 +113,20 @@ public static class ImportValidationService
         }
         catch { }
 
-        // National codes seen earlier in this file.
-        var fileNCs = new Dictionary<string, int>(StringComparer.Ordinal);
+        // National codes seen earlier in this workbook.
+        var fileNCs = new Dictionary<string, (int RowNumber, string WorksheetName)>(StringComparer.Ordinal);
+        var results = new List<ImportRow>(sourceRows.Count);
 
-        var results = new List<ImportRow>(employees.Count);
-
-        for (int i = 0; i < employees.Count; i++)
+        foreach (EmployeeImportCandidate candidate in sourceRows)
         {
-            var emp = employees[i];
-            var row = new ImportRow { RowNumber = startRowNum + i, Employee = emp };
+            Employee emp = candidate.Employee ?? new Employee();
+            var row = new ImportRow
+            {
+                StageId = candidate.StageId ?? string.Empty,
+                WorksheetName = candidate.WorksheetName ?? string.Empty,
+                RowNumber = candidate.RowNumber,
+                Employee = emp,
+            };
 
             // ── Required fields ──
             if (string.IsNullOrWhiteSpace(emp.FirstName))
@@ -108,15 +157,16 @@ public static class ImportValidationService
                 row.IsDuplicate = true;
                 row.DuplicateReason = S.DuplicateInSystem;
             }
-            else if (fileNCs.TryGetValue(nc, out int firstRow))
+            else if (fileNCs.TryGetValue(nc, out var first))
             {
                 row.IsDuplicate = true;
-                row.DuplicateOfRow = firstRow;
+                row.DuplicateOfRow = first.RowNumber;
+                row.DuplicateOfWorksheet = first.WorksheetName;
                 row.DuplicateReason = S.DuplicateInFile;
             }
             else
             {
-                fileNCs[nc] = row.RowNumber;
+                fileNCs[nc] = (row.RowNumber, row.WorksheetName);
             }
 
             // ── Bank account format ──
@@ -129,10 +179,15 @@ public static class ImportValidationService
                 row.Errors.Add(S.LabelValue(S.Phone, S.NC10Digits));
 
             // ── Dates ──
-            if (emp.BirthDate > DateTime.Today)
+            // BirthDate is a non-nullable model field because the SQL schema requires it. The
+            // correction grid represents a deliberately cleared value as DateTime.MinValue so it
+            // remains a normal validation error instead of reaching a database write/crash.
+            if (emp.BirthDate == DateTime.MinValue)
+                row.Errors.Add(S.LabelValue(S.BirthDate, S.EnterDate));
+            else if (emp.BirthDate > DateTime.Today)
                 row.Errors.Add(S.LabelValue(S.BirthDate, S.BirthInPast));
 
-            if (emp.ExitDate.HasValue && emp.ExitDate.Value < emp.HireDate)
+            if (emp.ExitDate.HasValue && emp.HireDate.HasValue && emp.ExitDate.Value < emp.HireDate.Value)
                 row.Errors.Add(S.LabelValue(S.ExitDate, S.ExitAfterHire));
 
             results.Add(row);

@@ -8,7 +8,7 @@ namespace EmployeeManagement.Forms;
 public class DepartmentsView : UserControl
 {
     private DataGridView grid = null!;
-    private TextBox txtName = null!, txtHead = null!, txtDeputy = null!, txtManager = null!;
+    private ModernInput txtName = null!, txtHead = null!, txtDeputy = null!, txtManager = null!;
     private ComboBox cmbColor = null!;
     private ModernTextLabel lblMsg = null!;
     private int? editingId;
@@ -32,8 +32,8 @@ public class DepartmentsView : UserControl
     }
 
 
-    /// <summary>Width of the page's content column, capped at the design measure.</summary>
-    private int ContentW => FormKit.ContentWidth(this, FormKit.PagePad, 1000);
+    /// <summary>Width of the full available page column.</summary>
+    private int ContentW => FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
 
     private void BuildUI()
     {
@@ -78,6 +78,9 @@ public class DepartmentsView : UserControl
         var btnClear = UIFactory.GhostButton(S.Clear, 0, 0, 90, FormKit.ControlH);
         btnClear.Click += (s2, e) => ClearForm();
 
+        bool canManageDepartments = AuthorizationService.Can(AppPermission.ManageDepartments);
+        txtName.Enabled = cmbColor.Enabled = txtHead.Enabled = txtDeputy.Enabled = txtManager.Enabled = canManageDepartments;
+        btnSave.Enabled = btnClear.Enabled = canManageDepartments;
         var saveRow = new FormKit.Row(formCard, FormKit.CardPad, f.Y, FormKit.ControlH);
         saveRow.Add(btnSave);
         saveRow.Add(btnClear);
@@ -94,16 +97,26 @@ public class DepartmentsView : UserControl
         s.Below(formCard);
 
         // ── Grid ──
-        s.Section(S.ExistingDepts, ContentW);
+        var section = s.Section(S.ExistingDepts, ContentW);
+        FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
         int y = s.Y;
 
-        var gridBox = new Panel { Size = new Size(ContentW, 300), BackColor = ThemeManager.BackMedium };
-        FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
-        gridBox.Paint += (s2, e) =>
+        var gridBox = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridBox.Width - 1, gridBox.Height - 1);
+            Size = new Size(ContentW, 300), BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderInset),
         };
+        FormKit.Right(this, gridBox, FormKit.PagePad, y, ContentW);
+        FormKit.FitFullWidth(this, gridBox, FormKit.PagePad, 1040);
+        gridBox.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
+
+        void FitGridHeight()
+        {
+            int available = ClientSize.Height - y - FormKit.PagePad;
+            gridBox.Height = available >= 260 ? available : 300;
+        }
+        Resize += (s2, e) => FitGridHeight();
+        FitGridHeight();
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([
@@ -117,12 +130,15 @@ public class DepartmentsView : UserControl
         ]);
         gridBox.Controls.Add(grid);
 
-        var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
-        ctx.Renderer = new DarkMenuRenderer();
-        var miEdit = new ToolStripMenuItem(S.Edit); miEdit.Click += (s2, e) => EditSelected(); ctx.Items.Add(miEdit);
-        ctx.Items.Add(new ToolStripSeparator());
-        var miDel = new ToolStripMenuItem(S.Delete); miDel.Click += (s2, e) => DeleteSelected(); ctx.Items.Add(miDel);
-        grid.ContextMenuStrip = ctx;
+        if (canManageDepartments)
+        {
+            var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
+            ctx.Renderer = new DarkMenuRenderer();
+            var miEdit = new ToolStripMenuItem(S.Edit); miEdit.Click += (s2, e) => EditSelected(); ctx.Items.Add(miEdit);
+            ctx.Items.Add(new ToolStripSeparator());
+            var miDel = new ToolStripMenuItem(S.Delete); miDel.Click += (s2, e) => DeleteSelected(); ctx.Items.Add(miDel);
+            grid.ContextMenuStrip = ctx;
+        }
     }
 
     /// <summary>A transparent card whose content is placed from the right edge.</summary>
@@ -187,7 +203,7 @@ public class DepartmentsView : UserControl
         var id = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
         var name = grid.SelectedRows[0].Cells["Name"].Value?.ToString();
         var cnt = Convert.ToInt32(grid.SelectedRows[0].Cells["Count"].Value);
-        if (cnt > 0) { MessageBox.Show($"Cannot delete '{name}' — {cnt} employee(s) assigned.", S.CannotDelete); return; }
+        if (cnt > 0) { MessageBox.Show(PersianDigits.ToPersian($"Cannot delete '{name}' — {cnt} employee(s) assigned."), S.CannotDelete); return; }
         if (MessageBox.Show($"Delete '{name}'?", S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes)
         { try { DepartmentService.Delete(id); LoadDepartments(); } catch (Exception ex) { MessageBox.Show(ex.Message); } }
     }

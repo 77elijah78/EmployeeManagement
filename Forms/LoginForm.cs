@@ -6,7 +6,10 @@ namespace EmployeeManagement.Forms;
 
 public class LoginForm : Form
 {
-    private TextBox txtUser = null!, txtPass = null!;
+    // Typed as ModernInput rather than TextBox because the outlined host owns the frame while
+    // its compact native child owns the text, cue banner and centred insertion caret. The proxy
+    // properties below must therefore target ModernInput, not an unrelated full-height edit.
+    private ModernInput txtUser = null!, txtPass = null!;
     private RoundedButton btnLogin = null!;
     private Label lblError = null!;
 
@@ -49,12 +52,12 @@ public class LoginForm : Form
         // Fields, captioned and flush right, exactly like every other form in the app.
         var f = new Stack(this, margin, bodyTop);
 
-        txtUser = f.Field(S.Username, UIFactory.ModernTextBox(0, 0, w, rtl: false), w); // LTR for login
+        // Credentials still use LTR bidi shaping, but their text and hints share every other
+        // field's right edge, vertical centre and own-frame inset.
+        txtUser = f.Field(S.Username, UIFactory.ModernTextBox(0, 0, w, rtl: false, usePersianDigits: false), w);
         txtUser.PlaceholderText = S.PlaceholderUsername;
-        txtUser.PlaceholderOnRight = false;
-        txtPass = f.Field(S.Password, UIFactory.ModernTextBox(0, 0, w, isPassword: true, rtl: false), w);
+        txtPass = f.Field(S.Password, UIFactory.ModernTextBox(0, 0, w, isPassword: true, rtl: false, usePersianDigits: false), w);
         txtPass.PlaceholderText = S.PlaceholderPassword;
-        txtPass.PlaceholderOnRight = false;
 
         lblError = new ModernTextLabel
         {

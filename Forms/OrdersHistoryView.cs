@@ -10,7 +10,7 @@ public class OrdersHistoryView : UserControl
 {
     private DataGridView grid = null!;
     private ComboBox cmbStatus = null!;
-private TextBox dtpFrom = null!, dtpTo = null!;
+private ModernInput dtpFrom = null!, dtpTo = null!;
     private readonly List<Control> dateParts = [];
     private ModernTextLabel lblCount = null!;
 
@@ -44,8 +44,15 @@ private TextBox dtpFrom = null!, dtpTo = null!;
             {
                 Text = tabLabels[i], Size = new Size(bw, FormKit.InputH),
                 Font = ThemeManager.SmallBold,
-                BackgroundColor = Color.Transparent, HoverColor = ThemeManager.BackCardHover,
-                TextColor = ThemeManager.TextMuted, Radius = FormKit.Radius,
+                BackgroundColor = Color.Transparent,
+                HoverColor = ThemeManager.ButtonSecondaryHover,
+                PressedColor = ThemeManager.ButtonSecondaryPressed,
+                TextColor = ThemeManager.TextMuted,
+                BorderColor = ThemeManager.InputBorder,
+                HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+                PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+                FocusBorderColor = ThemeManager.InputFocusBorder,
+                Radius = FormKit.Radius,
             };
             btn.Click += (s2, e) => { activeTab = localI; UpdateTabState(); LoadOrders(); };
             tabButtons.Add(btn);
@@ -88,13 +95,10 @@ private TextBox dtpFrom = null!, dtpTo = null!;
         {
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
             BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.BorderInset),
         };
-        gridPanel.Paint += (s2, e) =>
-        {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, gridPanel.Width - 1, gridPanel.Height - 1);
-        };
-        FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.ContentWidth(this, FormKit.PagePad, 1000));
+        gridPanel.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, gridPanel.ClientRectangle);
+        FormKit.Right(this, gridPanel, FormKit.PagePad, s.Y, FormKit.FullContentWidth(this, FormKit.PagePad, 1040));
 
         grid = UIFactory.ModernGrid();
         grid.Columns.AddRange([
@@ -116,18 +120,29 @@ private TextBox dtpFrom = null!, dtpTo = null!;
             Font = ThemeManager.Body, ShowImageMargin = false,
         };
         gridMenu.Renderer = new DarkMenuRenderer();
-        var miPdf = new ToolStripMenuItem(S.GeneratePDF);
-        miPdf.Click += (s, e) => GenerateSelectedOrderPdf();
-        var miComplete = new ToolStripMenuItem(S.MarkCompleted);
-        miComplete.Click += (s, e) => UpdateSelectedStatus(S.Completed);
-        var miInProgress = new ToolStripMenuItem(S.MarkInProgress);
-        miInProgress.Click += (s, e) => UpdateSelectedStatus(S.InProgress);
-        var miCancel = new ToolStripMenuItem(S.CancelOrder);
-        miCancel.Click += (s, e) => UpdateSelectedStatus(S.Cancelled);
-        var miDelete = new ToolStripMenuItem(S.DeleteOrder);
-        miDelete.Click += (s, e) => DeleteSelected();
-        gridMenu.Items.AddRange([miPdf, new ToolStripSeparator(), miComplete, miInProgress, miCancel, new ToolStripSeparator(), miDelete]);
-        grid.ContextMenuStrip = gridMenu;
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            var miPdf = new ToolStripMenuItem(S.GeneratePDF);
+            miPdf.Click += (s, e) => GenerateSelectedOrderPdf();
+            var miTemplate = new ToolStripMenuItem(S.ExportWithTemplate);
+            miTemplate.Click += (s, e) => ExportSelectedOrderWithTemplate();
+            gridMenu.Items.Add(miPdf);
+            gridMenu.Items.Add(miTemplate);
+        }
+        if (AuthorizationService.Can(AppPermission.CreateOrders))
+        {
+            if (gridMenu.Items.Count > 0) gridMenu.Items.Add(new ToolStripSeparator());
+            var miComplete = new ToolStripMenuItem(S.MarkCompleted);
+            miComplete.Click += (s, e) => UpdateSelectedStatus(S.Completed);
+            var miInProgress = new ToolStripMenuItem(S.MarkInProgress);
+            miInProgress.Click += (s, e) => UpdateSelectedStatus(S.InProgress);
+            var miCancel = new ToolStripMenuItem(S.CancelOrder);
+            miCancel.Click += (s, e) => UpdateSelectedStatus(S.Cancelled);
+            var miDelete = new ToolStripMenuItem(S.DeleteOrder);
+            miDelete.Click += (s, e) => DeleteSelected();
+            gridMenu.Items.AddRange([miComplete, miInProgress, miCancel, new ToolStripSeparator(), miDelete]);
+        }
+        if (gridMenu.Items.Count > 0) grid.ContextMenuStrip = gridMenu;
 
         grid.CellFormatting += Grid_CellFormatting;
 
@@ -145,7 +160,7 @@ private TextBox dtpFrom = null!, dtpTo = null!;
     private void FitGrid(Panel gridPanel, int gridTop)
     {
         gridPanel.Size = new Size(
-            FormKit.ContentWidth(this, FormKit.PagePad, 1000),
+            FormKit.FullContentWidth(this, FormKit.PagePad, 1040),
             Math.Max(FormKit.MinContentW / 2, ClientSize.Height - gridTop - FormKit.PagePad));
     }
 
@@ -154,10 +169,18 @@ private void UpdateTabState()
     {
         for (int i = 0; i < tabButtons.Count; i++)
         {
-            tabButtons[i].BackgroundColor = i == activeTab ? ThemeManager.Accent : Color.Transparent;
-            tabButtons[i].HoverColor = i == activeTab ? ThemeManager.AccentHover : ThemeManager.BackCardHover;
-            tabButtons[i].TextColor = i == activeTab ? Color.White : ThemeManager.TextMuted;
-            tabButtons[i].Invalidate();
+            bool active = i == activeTab;
+            var tab = tabButtons[i];
+            // A selected tab owns a navy edge matching its fill. Keeping the old pale frame
+            // around a blue fill was what made its rounded sides look broken when selected.
+            tab.BackgroundColor = active ? ThemeManager.Accent : Color.Transparent;
+            tab.HoverColor = active ? ThemeManager.AccentHover : ThemeManager.ButtonSecondaryHover;
+            tab.PressedColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressed;
+            tab.TextColor = active ? Color.White : ThemeManager.TextMuted;
+            tab.BorderColor = active ? ThemeManager.AccentDeep : ThemeManager.InputBorder;
+            tab.HoverBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryHoverBorder;
+            tab.PressedBorderColor = active ? ThemeManager.AccentDeep : ThemeManager.ButtonSecondaryPressedBorder;
+            tab.FocusBorderColor = ThemeManager.InputFocusBorder;
         }
         foreach (var c in dateParts) c.Visible = activeTab == 5;
     }
@@ -234,8 +257,48 @@ private void UpdateTabState()
         }
     }
 
+    private void ExportSelectedOrderWithTemplate()
+    {
+        AuthorizationService.Demand(AppPermission.ExportData);
+        if (grid.SelectedRows.Count == 0) return;
+        int orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
+        var order = loadedOrders.FirstOrDefault(item => item.Id == orderId);
+        if (order == null) return;
+        var employee = EmployeeService.GetById(order.EmployeeId);
+        if (employee == null) { MessageBox.Show(S.EmpNotFound, S.Error); return; }
+
+        using var designer = new ReportTemplateDialog(
+            ReportTemplateService.OrdersReportKey,
+            S.OrderHistory,
+            ReportTemplateService.OrderFields);
+        if (designer.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportWithTemplate,
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
+            FileName = $"حکم-{order.Id:D5}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (save.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            ReportTemplateService.ExportOrders(designer.SelectedLayout, save.FileName, [employee], order);
+            MessageBox.Show($"{S.Exported} {Path.GetFileName(save.FileName)}", S.Success,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception exception)
+        {
+            MessageBox.Show(exception.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void GenerateSelectedOrderPdf()
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         if (grid.SelectedRows.Count == 0) return;
         var orderId = Convert.ToInt32(grid.SelectedRows[0].Cells["Id"].Value);
         var order = loadedOrders.FirstOrDefault(o => o.Id == orderId);

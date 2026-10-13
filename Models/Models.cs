@@ -7,6 +7,12 @@ public class AppUser
     public string PasswordHash { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
     public string Role { get; set; } = "User";
+    /// <summary>Only the original/root administrator may manage other accounts.</summary>
+    public bool IsRoot { get; set; }
+    /// <summary>Comma-separated <see cref="AppPermission"/> names; stored as text for SQL migration compatibility.</summary>
+    public string Permissions { get; set; } = "";
+    /// <summary>JSON/semicolon-separated department names an account may see and change.</summary>
+    public string DepartmentScopes { get; set; } = "[]";
     public DateTime CreatedAt { get; set; }
 }
 
@@ -27,9 +33,17 @@ public class Employee
     public string Position { get; set; } = string.Empty;
     public string BankAccount { get; set; } = string.Empty;
     public string CompanyCode { get; set; } = string.Empty;
-    public DateTime HireDate { get; set; }
+    // Optional by design: an absent source value must remain blank instead of becoming today.
+    public DateTime? HireDate { get; set; }
     public DateTime? ExitDate { get; set; }
+    public string Education { get; set; } = string.Empty;
+    public string AcademicDegree { get; set; } = string.Empty;
+    public string MilitaryServiceStatus { get; set; } = string.Empty;
+    public string MilitaryExemptionType { get; set; } = string.Empty;
+    public DateTime? MilitaryServiceEndDate { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsDeleted { get; set; }
+    public DateTime? DeletedAt { get; set; }
     public string AvatarColor { get; set; } = "#4A8CDC";
 
     public string FullName => $"{FirstName} {LastName}";

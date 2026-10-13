@@ -37,7 +37,12 @@ public class EmployeesView : UserControl
         int toolbarH = Row2Y + FormKit.InputH + 16;
 
         var toolbarPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = toolbarH, BackColor = ThemeManager.BackMedium };
-        toolbarPanel.Paint += (s, e) => { using var p = new Pen(ThemeManager.Border, 1); e.Graphics.DrawLine(p, 0, toolbarPanel.Height - 1, toolbarPanel.Width, toolbarPanel.Height - 1); };
+        toolbarPanel.Paint += (s, e) =>
+        {
+            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            float y = Math.Max(0F, toolbarPanel.Height - FormKit.BorderWidth / 2F);
+            e.Graphics.DrawLine(p, 0, y, toolbarPanel.Width, y);
+        };
         toolbar = toolbarPanel;
         Controls.Add(toolbarPanel);
 
@@ -55,9 +60,9 @@ public class EmployeesView : UserControl
         btnToggle.Click += (s, e) => { showCards = !showCards; UpdateView(); };
 
         var actionRow = new FormKit.Row(toolbarPanel, FormKit.PagePad, row1y, FormKit.ControlH);
-        actionRow.Add(btnAdd);
-        actionRow.Add(btnExport);
-        actionRow.Add(btnTpl);
+        if (AuthorizationService.Can(AppPermission.ManageEmployees)) actionRow.Add(btnAdd);
+        if (AuthorizationService.Can(AppPermission.ExportData)) actionRow.Add(btnExport);
+        if (AuthorizationService.Can(AppPermission.ManageTemplates)) actionRow.Add(btnTpl);
         actionRow.Add(btnToggle);
         FormKit.WatchRight(toolbarPanel, FormKit.PagePad);
 
@@ -106,22 +111,36 @@ public class EmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "Dept",   HeaderText = S.Department,   FillWeight = 11 },
             new DataGridViewTextBoxColumn { Name = "Pos",    HeaderText = S.Position,     FillWeight = 11 },
             new DataGridViewTextBoxColumn { Name = "Code",   HeaderText = S.CompanyCode,  FillWeight = 9  },
-            new DataGridViewTextBoxColumn { Name = "Phone",  HeaderText = S.Phone,        FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Hired",  HeaderText = S.HireDate,     FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Status", HeaderText = S.Status,       FillWeight = 7  },
+            new DataGridViewTextBoxColumn { Name = "Phone",     HeaderText = S.Phone,          FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Education", HeaderText = S.Education,      FillWeight = 12 },
+            new DataGridViewTextBoxColumn { Name = "Degree",    HeaderText = S.AcademicDegree, FillWeight = 10 },
+            new DataGridViewTextBoxColumn { Name = "Hired",     HeaderText = S.HireDate,       FillWeight = 9  },
+            new DataGridViewTextBoxColumn { Name = "Status",    HeaderText = S.Status,         FillWeight = 7  },
         ]);
 
         // Right-click menu
         var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
         ctx.Renderer = new DarkMenuRenderer();
-        AddCtx(ctx, S.NavCreateOrder, () => { var emp = SelEmp(); if (emp != null) mainForm.NavigateToCreateOrder(emp.Id); });
-        AddCtx(ctx, S.ExportPDF, () => { var emp = SelEmp(); if (emp != null) { using var d = new ExportDialog([emp]); d.ShowDialog(); } });
-        AddCtx(ctx, S.ExportWord, () => { var emp = SelEmp(); if (emp != null) ExportWordTpl(emp); });
-        ctx.Items.Add(new ToolStripSeparator());
-        AddCtx(ctx, S.Edit, () => { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } });
-        AddCtx(ctx, S.Delete, () => { var emp = SelEmp(); if (emp != null && MessageBox.Show(S.ConfirmDelete, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes) { try { EmployeeService.Delete(emp.Id); LoadEmployees(); } catch (Exception ex) { MessageBox.Show(ex.Message); } } });
-        grid.ContextMenuStrip = ctx;
-        grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } } };
+        if (AuthorizationService.Can(AppPermission.CreateOrders))
+            AddCtx(ctx, S.NavCreateOrder, () => { var emp = SelEmp(); if (emp != null) mainForm.NavigateToCreateOrder(emp.Id); });
+        if (AuthorizationService.Can(AppPermission.ExportData))
+        {
+            AddCtx(ctx, S.ExportPDF, () => { var emp = SelEmp(); if (emp != null) { using var d = new ExportDialog([emp]); d.ShowDialog(); } });
+            AddCtx(ctx, S.ExportWord, () => { var emp = SelEmp(); if (emp != null) ExportWordTpl(emp); });
+        }
+        if (AuthorizationService.Can(AppPermission.ManageEmployees) || AuthorizationService.Can(AppPermission.DeleteEmployees))
+            ctx.Items.Add(new ToolStripSeparator());
+        if (AuthorizationService.Can(AppPermission.ManageEmployees))
+            AddCtx(ctx, S.Edit, () => { var emp = SelEmp(); if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); } });
+        if (AuthorizationService.Can(AppPermission.DeleteEmployees))
+            AddCtx(ctx, S.Delete, () => { var emp = SelEmp(); if (emp != null && MessageBox.Show(S.ConfirmDelete, S.Confirm, MessageBoxButtons.YesNo) == DialogResult.Yes) { try { EmployeeService.Delete(emp.Id); mainForm.RefreshEmployees(); LoadEmployees(); } catch (Exception ex) { MessageBox.Show(ex.Message); } } });
+        if (ctx.Items.Count > 0) grid.ContextMenuStrip = ctx;
+        grid.CellDoubleClick += (s, e) =>
+        {
+            if (!AuthorizationService.Can(AppPermission.ManageEmployees) || e.RowIndex < 0) return;
+            var emp = SelEmp();
+            if (emp != null) { using var d = new EmployeeDialog(emp); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); }
+        };
         grid.CellFormatting += (s, e) => { if (grid.Columns[e.ColumnIndex].Name == "Status") e.CellStyle!.ForeColor = e.Value?.ToString() == S.Active ? ThemeManager.Success : ThemeManager.Danger; };
 
         var gridInner = new Panel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackMedium };
@@ -186,7 +205,8 @@ public class EmployeesView : UserControl
     private void BuildSearchField()
     {
         int hint = TextLayout.MeasureOneLine(S.PlaceholderSearch, ThemeManager.Body).Width;
-        int width = Math.Min(380, Math.Max(300, hint + ModernInput.PadX * 2 + 40));
+        int inputInset = ModernInput.PadX + FormKit.BorderInset;
+        int width = Math.Min(380, Math.Max(300, hint + inputInset * 2 + 40));
 
         txtSearch = UIFactory.ModernTextBox(0, 0, width);
         txtSearch.PlaceholderText = S.PlaceholderSearch;
@@ -202,8 +222,8 @@ public class EmployeesView : UserControl
     private Employee? SelEmp()
     {
         if (grid.SelectedCells.Count == 0) return null;
-        int idx = grid.SelectedCells[0].RowIndex;
-        return idx >= 0 && idx < currentEmployees.Count ? currentEmployees[idx] : null;
+        int rowIndex = grid.SelectedCells[0].RowIndex;
+        return rowIndex >= 0 && rowIndex < grid.Rows.Count ? grid.Rows[rowIndex].Tag as Employee : null;
     }
 
     private void UpdateView()
@@ -220,10 +240,17 @@ public class EmployeesView : UserControl
     /// </summary>
     private static RoundedButton MakeBtn(string text, Color? bg = null, Color? hover = null, Color? fg = null)
     {
+        bool isOutlined = !bg.HasValue || bg.Value.A == 0;
         var btn = new RoundedButton
         {
-            Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover,
-            TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = bg == null ? ThemeManager.InputBorder : null,
+            Text = text, BackgroundColor = bg ?? Color.Transparent,
+            HoverColor = hover ?? ThemeManager.ButtonSecondaryHover,
+            PressedColor = isOutlined ? ThemeManager.ButtonSecondaryPressed : null,
+            TextColor = fg ?? ThemeManager.TextSecondary,
+            BorderColor = isOutlined ? ThemeManager.InputBorder : null,
+            HoverBorderColor = isOutlined ? ThemeManager.ButtonSecondaryHoverBorder : null,
+            PressedBorderColor = isOutlined ? ThemeManager.ButtonSecondaryPressedBorder : null,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
         };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
         btn.Size = new Size(Math.Max(FormKit.IconBtnW, sz.Width + FormKit.CellPadX * 3), FormKit.ControlH);
@@ -243,8 +270,11 @@ public class EmployeesView : UserControl
         var btn = new RoundedButton
         {
             Text = text, Font = ThemeManager.IconFont, BackgroundColor = Color.Transparent,
-            HoverColor = ThemeManager.BackCardHover, TextColor = ThemeManager.TextSecondary,
-            BorderColor = ThemeManager.InputBorder,
+            HoverColor = ThemeManager.ButtonSecondaryHover, PressedColor = ThemeManager.ButtonSecondaryPressed,
+            TextColor = ThemeManager.TextSecondary, BorderColor = ThemeManager.InputBorder,
+            HoverBorderColor = ThemeManager.ButtonSecondaryHoverBorder,
+            PressedBorderColor = ThemeManager.ButtonSecondaryPressedBorder,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
         };
         btn.Size = new Size(FormKit.IconBtnW, FormKit.ControlH);
         return btn;
@@ -255,8 +285,15 @@ public class EmployeesView : UserControl
     private void FilterEmployees()
     {
         var list = currentEmployees.AsEnumerable();
-        var s = txtSearch.Text.Trim();
-        if (s.Length > 0) list = list.Where(e => e.FullName.Contains(s, StringComparison.OrdinalIgnoreCase) || e.NationalCode.Contains(s) || e.EmployeeNumber.ToString().Contains(s) || e.Department.Contains(s, StringComparison.OrdinalIgnoreCase));
+        // ModernInput displays Persian digits, while persisted identifiers stay canonical Latin.
+        var s = PersianDigits.ToLatin(txtSearch.Text.Trim());
+        if (s.Length > 0)
+            list = list.Where(e => e.FullName.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                                   PersianDigits.Contains(e.NationalCode, s) ||
+                                   e.EmployeeNumber.ToString().Contains(s) ||
+                                   e.Department.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                                   e.Education.Contains(s, StringComparison.OrdinalIgnoreCase) ||
+                                   e.AcademicDegree.Contains(s, StringComparison.OrdinalIgnoreCase));
         if (cmbDept.SelectedIndex > 0) list = list.Where(e => e.Department == cmbDept.Text);
         if (cmbStatus.SelectedIndex == 1) list = list.Where(e => e.IsActive);
         else if (cmbStatus.SelectedIndex == 2) list = list.Where(e => !e.IsActive);
@@ -270,9 +307,12 @@ public class EmployeesView : UserControl
     {
         grid.Rows.Clear();
         foreach (var e in emps)
-            grid.Rows.Add(e.EmployeeNumber, e.FirstName, e.LastName, e.FatherName, e.NationalCode,
-                e.Department, e.Position, e.CompanyCode, e.Phone,
-                ShamsiDate.ToShamsi(e.HireDate), e.IsActive ? S.Active : S.Inactive);
+        {
+            int row = grid.Rows.Add(e.EmployeeNumber, e.FirstName, e.LastName, e.FatherName, e.NationalCode,
+                e.Department, e.Position, e.CompanyCode, e.Phone, e.Education, e.AcademicDegree,
+                ShamsiDate.ToShamsi(e.HireDate, ""), e.IsActive ? S.Active : S.Inactive);
+            grid.Rows[row].Tag = e;
+        }
     }
 
     private void RenderCards(List<Employee> emps)
@@ -289,7 +329,9 @@ public class EmployeesView : UserControl
             card.Paint += (s2, e2) =>
             {
                 var g = e2.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                using var lp = new Pen(ThemeManager.Border, 1); g.DrawLine(lp, 0, card.Height - 1, card.Width, card.Height - 1);
+                using var lp = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+                float dividerY = Math.Max(0F, card.Height - FormKit.BorderWidth / 2F);
+                g.DrawLine(lp, 0, dividerY, card.Width, dividerY);
                 if (hov) { using var ab = new SolidBrush(ThemeManager.Accent); g.FillRectangle(ab, card.Width - 3, 0, 3, card.Height); }
                 // RTL parent mirrors Paint coordinates: x=14 = 14px from RIGHT edge
                 int py = 12;
@@ -299,7 +341,8 @@ public class EmployeesView : UserControl
                 if (!string.IsNullOrEmpty(le.CompanyCode))
                     PaintHelper.DrawRight(g, $"{S.CardCode} {le.CompanyCode}", ThemeManager.Small, ThemeManager.TextMuted, card.Width, 14, py);
             };
-            card.DoubleClick += (s2, e2) => { using var d = new EmployeeDialog(le); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); };
+            if (AuthorizationService.Can(AppPermission.ManageEmployees))
+                card.DoubleClick += (s2, e2) => { using var d = new EmployeeDialog(le); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); };
             cardsPanel.Controls.Add(card);
         }
         cardsPanel.ResumeLayout();
@@ -309,10 +352,17 @@ public class EmployeesView : UserControl
 
     private void BtnTemplates_Click(object? sender, EventArgs e)
     {
+        if (!AuthorizationService.Can(AppPermission.ManageTemplates)) return;
         var menu = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
         menu.Renderer = new DarkMenuRenderer();
+        AddCtx(menu, S.ConfigureTemplate, () =>
+        {
+            using var designer = new ReportTemplateDialog(ReportTemplateService.EmployeesReportKey, S.Employees, ReportTemplateService.EmployeeFields);
+            designer.ShowDialog(FindForm());
+        });
+        menu.Items.Add(new ToolStripSeparator());
         AddCtx(menu, S.DownloadWordTpl, () => SaveTpl("docx", f => TemplateExportService.GenerateWordTemplate(f)));
-        AddCtx(menu, S.DownloadExcelEmpTpl, () => SaveTpl("xlsx", f => TemplateExportService.GenerateExcelTemplate(f, ["EmployeeNumber", "FirstName", "LastName", "FatherName", "NationalCode", "Department", "Position", "Phone", "HireDate"])));
+        AddCtx(menu, S.DownloadExcelEmpTpl, () => SaveTpl("xlsx", f => TemplateExportService.GenerateExcelTemplate(f, ["EmployeeNumber", "FirstName", "LastName", "FatherName", "NationalCode", "Department", "Position", "Phone", "HireDate", "Education", "AcademicDegree", "MilitaryServiceStatus", "MilitaryExemptionType", "MilitaryServiceEndDate"])));
         AddCtx(menu, S.DownloadExcelTimeTpl, () => SaveTpl("xlsx", f => TemplateExportService.GenerateExcelTemplate(f, ["Employee", "Department", "Type", "Date", "Days", "Notes"])));
         if (sender is Control c) menu.Show(c, new Point(0, c.Height));
     }
@@ -322,8 +372,18 @@ public class EmployeesView : UserControl
 
     private static void ExportWordTpl(Employee emp)
     {
-        using var ofd = new OpenFileDialog { Title = S.SelectWordTemplate, Filter = "Word (*.docx)|*.docx" }; if (ofd.ShowDialog() != DialogResult.OK) return;
-        using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Export_{emp.LastName}.docx" }; if (sfd.ShowDialog() != DialogResult.OK) return;
+        AuthorizationService.Demand(AppPermission.ExportData);
+        using var ofd = new OpenFileDialog { Title = S.SelectWordTemplate, Filter = "Word (*.doc;*.docx)|*.doc;*.docx" };
+        if (ofd.ShowDialog() != DialogResult.OK) return;
+        string extension = ReportTemplateService.GetOutputExtension(ofd.FileName);
+        using var sfd = new SaveFileDialog
+        {
+            Filter = ReportTemplateService.GetOutputFilter(ofd.FileName),
+            FileName = $"Export_{emp.LastName}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (sfd.ShowDialog() != DialogResult.OK) return;
         try { TemplateExportService.ExportWordFromTemplate(ofd.FileName, sfd.FileName, emp); MessageBox.Show(S.Exported, S.Success); } catch (Exception ex) { MessageBox.Show(ex.Message); }
     }
 }

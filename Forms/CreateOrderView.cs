@@ -9,7 +9,7 @@ public class CreateOrderView : UserControl
 {
     private CheckedListBox chkEmployees = null!;
     private ComboBox cmbPriority = null!;
-    private TextBox txtTitle = null!, txtDescription = null!, txtSearch = null!, dtpDue = null!;
+    private ModernInput txtTitle = null!, txtDescription = null!, txtSearch = null!, dtpDue = null!;
     private CheckBox chkHasDue = null!;
     private Label lblError = null!, lblSuccess = null!, lblSelected = null!;
     private Panel? orderCard;
@@ -67,7 +67,7 @@ public class CreateOrderView : UserControl
             {
                 var dept = cmbDept.Text;
                 for (int i = 0; i < chkEmployees.Items.Count; i++)
-                    if (chkEmployees.Items[i].ToString()?.Contains($"({dept})") == true) chkEmployees.SetItemChecked(i, true);
+                    if (PersianDigits.Contains(chkEmployees.Items[i]?.ToString(), $"({dept})")) chkEmployees.SetItemChecked(i, true);
             }
             else
             {
@@ -91,9 +91,10 @@ public class CreateOrderView : UserControl
             Size = new Size(500, 100),
             RightToLeft = RightToLeft.Yes,
             BackColor = ThemeManager.BackInput, ForeColor = ThemeManager.TextPrimary,
-            Font = ThemeManager.Body, BorderStyle = BorderStyle.FixedSingle,
+            Font = ThemeManager.Body, BorderStyle = BorderStyle.None,
             CheckOnClick = true,
         };
+        UIFactory.StyleInputList(chkEmployees);
         PopulateEmployeeList();
         if (preselectedEmployeeId.HasValue)
             for (int i = 0; i < employees.Count; i++)
@@ -135,19 +136,26 @@ public class CreateOrderView : UserControl
         lblError = Status(card, ThemeManager.Danger, FormKit.CardPad + 300, f.Y);
         f.Gap(FormKit.SectionGap);
 
-        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.BackCardHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
+        var btnClear = MakeBtn(S.Clear, Color.Transparent, ThemeManager.ButtonSecondaryHover, ThemeManager.TextSecondary, ThemeManager.InputBorder);
         btnClear.Click += (s2, e) => ClearForm();
-        var btnMulti = MakeBtn("Multi Export", ThemeManager.CatPurple, Color.FromArgb(120, 80, 200), Color.White);
+        var btnMulti = MakeBtn("Multi Export", ThemeManager.CatPurple, Color.FromArgb(91, 43, 130), Color.White);
         btnMulti.Click += BtnMultiExport_Click;
-        var btnExport = MakeBtn(S.CreateAndExport, ThemeManager.Success, Color.FromArgb(45, 155, 85), Color.White);
+        var btnTemplate = MakeBtn(S.ExportWithTemplate, ThemeManager.BackCard, ThemeManager.ButtonSecondaryHover, ThemeManager.TextPrimary, ThemeManager.InputBorder);
+        btnTemplate.Click += BtnConfiguredTemplateExport_Click;
+        var btnExport = MakeBtn(S.CreateAndExport, ThemeManager.Success, Color.FromArgb(62, 120, 46), Color.White);
         btnExport.Click += BtnCreateExport_Click;
         var btnCreate = MakeBtn(S.CreateOrder, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
         btnCreate.Click += BtnCreate_Click;
 
+        bool canExport = AuthorizationService.Can(AppPermission.ExportData);
         var btnRow = new FormKit.Row(card, FormKit.CardPad, f.Y, FormKit.ControlH);
         btnRow.Add(btnCreate);
-        btnRow.Add(btnExport);
-        btnRow.Add(btnMulti);
+        if (canExport)
+        {
+            btnRow.Add(btnExport);
+            btnRow.Add(btnMulti);
+            btnRow.Add(btnTemplate);
+        }
         btnRow.Add(btnClear);
         f.Gap(FormKit.ControlH);
 
@@ -157,8 +165,10 @@ public class CreateOrderView : UserControl
         var sb = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         sb.Title(S.OrderTemplates);
 
-        var tpls = AppSettings.GetWordTemplates();
-        if (tpls.Length == 0)
+        var tpls = canExport ? AppSettings.GetWordTemplates() : [];
+        if (!canExport)
+            sb.Note("خروجی حکم برای این حساب مجاز نیست.", lines: 2);
+        else if (tpls.Length == 0)
             sb.Note($"{S.NoTemplates}\n→ {S.NavSettings}", lines: 2);
         else
         {
@@ -170,8 +180,8 @@ public class CreateOrderView : UserControl
                 tplCard.Paint += (s2, e2) =>
                 {
                     e2.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    using var p = ThemeManager.RoundRect(new Rectangle(0, 0, tplCard.Width - 1, tplCard.Height - 1), 6);
-                    using var pen = new Pen(ThemeManager.Border, 1);
+                    using var p = ThemeManager.RoundRect(FormKit.FrameBounds(tplCard.ClientRectangle), 6);
+                    using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
                     e2.Graphics.DrawPath(pen, p);
                     using var brush = new SolidBrush(ThemeManager.TextSecondary);
                     TextLayout.DrawCentered(e2.Graphics, ln, ThemeManager.Small, ThemeManager.TextSecondary,
@@ -194,11 +204,13 @@ public class CreateOrderView : UserControl
         };
     }
 
-    /// <summary>A multi-line description box: same padding and margins as every other input.</summary>
-    private static TextBox NewDescription()
+    /// <summary>A genuine multi-line description box: it keeps the shared outline and inset but starts text at the top.</summary>
+    private static ModernInput NewDescription()
     {
         var tb = UIFactory.ModernTextBox(0, 0, 100);
+        tb.UseSingleLineLayout = false;
         tb.Multiline = true;
+        tb.WordWrap = true;
         tb.ScrollBars = ScrollBars.Vertical;
         tb.TextAlign = HorizontalAlignment.Right;
         return tb;
@@ -217,24 +229,39 @@ public class CreateOrderView : UserControl
 
     private static RoundedButton MakeBtn(string text, Color? bg = null, Color? hover = null, Color? fg = null, Color? border = null)
     {
-        var btn = new RoundedButton { Text = text, BackgroundColor = bg ?? Color.Transparent, HoverColor = hover ?? ThemeManager.BackCardHover, TextColor = fg ?? ThemeManager.TextSecondary, BorderColor = border ?? (bg == null ? ThemeManager.InputBorder : null), Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0) };
+        bool isOutlined = !bg.HasValue || bg.Value.A == 0;
+        var btn = new RoundedButton
+        {
+            Text = text, BackgroundColor = bg ?? Color.Transparent,
+            HoverColor = hover ?? ThemeManager.ButtonSecondaryHover,
+            PressedColor = isOutlined ? ThemeManager.ButtonSecondaryPressed : null,
+            TextColor = fg ?? ThemeManager.TextSecondary,
+            BorderColor = border ?? (isOutlined ? ThemeManager.InputBorder : null),
+            HoverBorderColor = isOutlined ? ThemeManager.ButtonSecondaryHoverBorder : null,
+            PressedBorderColor = isOutlined ? ThemeManager.ButtonSecondaryPressedBorder : null,
+            FocusBorderColor = ThemeManager.InputFocusBorder,
+            Radius = FormKit.Radius, Margin = new Padding(0, 0, 10, 0),
+        };
         var sz = TextRenderer.MeasureText(text, ThemeManager.BodyBold);
-        btn.Size = new Size(Math.Max(68, sz.Width + 36), 40);
+        btn.Size = new Size(Math.Max(68, sz.Width + 36), FormKit.ControlH);
         return btn;
     }
 
     private void PopulateEmployeeList()
     {
         chkEmployees.Items.Clear();
-        foreach (var emp in employees) chkEmployees.Items.Add($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})");
+        foreach (var emp in employees)
+            chkEmployees.Items.Add(PersianDigits.ToPersian($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})"));
     }
 
     private void FilterEmployeeList()
     {
-        var q = txtSearch.Text.Trim().ToLower();
+        // Search codes with either keyboard digit set while keeping names case-insensitive.
+        var q = PersianDigits.ToLatin(txtSearch.Text.Trim()).ToLowerInvariant();
         chkEmployees.Items.Clear();
-        var list = string.IsNullOrEmpty(q) ? employees : employees.Where(e => e.FullName.ToLower().Contains(q) || e.NationalCode.Contains(q) || e.Department.ToLower().Contains(q)).ToList();
-        foreach (var emp in list) chkEmployees.Items.Add($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})");
+        var list = string.IsNullOrEmpty(q) ? employees : employees.Where(e => e.FullName.ToLowerInvariant().Contains(q) || PersianDigits.Contains(e.NationalCode, q) || e.Department.ToLowerInvariant().Contains(q)).ToList();
+        foreach (var emp in list)
+            chkEmployees.Items.Add(PersianDigits.ToPersian($"{emp.EmployeeNumber} - {emp.FullName}  ({emp.Department})"));
     }
 
     private void UpdateSelectedCount() { lblSelected.Text = $"{chkEmployees.CheckedItems.Count} {S.Employees}"; }
@@ -246,7 +273,7 @@ public class CreateOrderView : UserControl
             if (chkEmployees.GetItemChecked(i))
             {
                 var text = chkEmployees.Items[i].ToString() ?? "";
-                var emp = employees.FirstOrDefault(e => text.Contains(e.NationalCode) || text.Contains(e.FullName));
+                var emp = employees.FirstOrDefault(e => PersianDigits.Contains(text, e.NationalCode) || text.Contains(e.FullName));
                 if (emp != null && !selected.Contains(emp)) selected.Add(emp);
             }
         return selected;
@@ -260,18 +287,32 @@ public class CreateOrderView : UserControl
 
     private void QuickExportSingle(string tplPath, string tplName)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
         var order = MakeOrder();
+        string extension = ReportTemplateService.GetOutputExtension(tplPath);
         if (selected.Count == 1)
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"{tplName}_{selected[0].LastName}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(tplPath),
+                FileName = $"{tplName}_{selected[0].LastName}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordFromTemplate(tplPath, sfd.FileName, selected[0], order); lblSuccess.Text = S.Exported; } catch (Exception ex) { lblError.Text = ex.Message; }
         }
         else
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"{tplName}_multi_{selected.Count}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(tplPath),
+                FileName = $"{tplName}_multi_{selected.Count}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordMultiEmployee(tplPath, sfd.FileName, selected, order); lblSuccess.Text = $"{S.Exported} ({selected.Count})"; } catch (Exception ex) { lblError.Text = ex.Message; }
         }
@@ -294,6 +335,7 @@ public class CreateOrderView : UserControl
 
     private void BtnCreateExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
@@ -303,22 +345,75 @@ public class CreateOrderView : UserControl
         if (tpls.Length == 0) { lblSuccess.Text = $"{S.OrderCreated}. {S.NoTemplates}"; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);
         if (picker.ShowDialog() != DialogResult.OK || picker.SelectedTemplate == null) { lblSuccess.Text = S.OrderCreated; return; }
+        string extension = ReportTemplateService.GetOutputExtension(picker.SelectedTemplate);
         if (selected.Count == 1)
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_{selected[0].LastName}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+                FileName = $"Order_{selected[0].LastName}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordFromTemplate(picker.SelectedTemplate, sfd.FileName, selected[0], MakeOrder()); lblSuccess.Text = S.Exported; ClearForm(); } catch (Exception ex) { lblError.Text = ex.Message; }
         }
         else
         {
-            using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_multi_{selected.Count}.docx" };
+            using var sfd = new SaveFileDialog
+            {
+                Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+                FileName = $"Order_multi_{selected.Count}{extension}",
+                AddExtension = true,
+                DefaultExt = extension.TrimStart('.'),
+            };
             if (sfd.ShowDialog() != DialogResult.OK) return;
             try { TemplateExportService.ExportWordMultiEmployee(picker.SelectedTemplate, sfd.FileName, selected, MakeOrder()); lblSuccess.Text = $"{S.Exported} ({selected.Count})"; ClearForm(); } catch (Exception ex) { lblError.Text = ex.Message; }
         }
     }
 
+    private void BtnConfiguredTemplateExport_Click(object? sender, EventArgs e)
+    {
+        AuthorizationService.Demand(AppPermission.ExportData);
+        lblError.Text = "";
+        lblSuccess.Text = "";
+        var selected = GetSelectedEmployees();
+        if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
+        if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
+
+        var order = MakeOrder();
+        order.Status = "Pending";
+        using var designer = new ReportTemplateDialog(
+            ReportTemplateService.OrdersReportKey,
+            S.OrderTemplates,
+            ReportTemplateService.OrderFields);
+        if (designer.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        string extension = ReportTemplateService.GetOutputExtension(designer.SelectedLayout.TemplatePath);
+        using var save = new SaveFileDialog
+        {
+            Title = S.ExportWithTemplate,
+            Filter = ReportTemplateService.GetOutputFilter(designer.SelectedLayout.TemplatePath),
+            FileName = $"حکم-{DateTime.Now:yyyyMMdd}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
+        if (save.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            ReportTemplateService.ExportOrders(designer.SelectedLayout, save.FileName, selected, order);
+            lblSuccess.Text = $"{S.Exported} ({selected.Count} {S.EmployeeCount})";
+        }
+        catch (Exception exception)
+        {
+            lblError.Text = exception.Message;
+        }
+    }
+
     private void BtnMultiExport_Click(object? sender, EventArgs e)
     {
+        AuthorizationService.Demand(AppPermission.ExportData);
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
@@ -326,7 +421,14 @@ public class CreateOrderView : UserControl
         if (tpls.Length == 0) { lblError.Text = S.NoTemplates; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);
         if (picker.ShowDialog() != DialogResult.OK || picker.SelectedTemplate == null) return;
-        using var sfd = new SaveFileDialog { Filter = "Word (*.docx)|*.docx", FileName = $"Order_multi_{selected.Count}.docx" };
+        string extension = ReportTemplateService.GetOutputExtension(picker.SelectedTemplate);
+        using var sfd = new SaveFileDialog
+        {
+            Filter = ReportTemplateService.GetOutputFilter(picker.SelectedTemplate),
+            FileName = $"Order_multi_{selected.Count}{extension}",
+            AddExtension = true,
+            DefaultExt = extension.TrimStart('.'),
+        };
         if (sfd.ShowDialog() != DialogResult.OK) return;
         try { TemplateExportService.ExportWordTableTemplate(picker.SelectedTemplate, sfd.FileName, selected, MakeOrder()); lblSuccess.Text = $"{S.Exported} ({selected.Count} {S.EmployeeCount})"; } catch (Exception ex) { lblError.Text = ex.Message; }
     }

@@ -13,7 +13,10 @@ CREATE TABLE dbo.Users (
     Username     NVARCHAR(100) NOT NULL UNIQUE,
     PasswordHash NVARCHAR(500) NOT NULL,
     FullName     NVARCHAR(200) NOT NULL,
-    Role         NVARCHAR(50)  NOT NULL DEFAULT 'User',   -- Admin | User
+    Role         NVARCHAR(50)  NOT NULL DEFAULT 'User',   -- Root | Admin | User (role text does not grant permissions)
+    IsRoot       BIT           NOT NULL DEFAULT 0,         -- only the original/main administrator
+    Permissions  NVARCHAR(MAX) NOT NULL DEFAULT '',        -- comma-separated AppPermission names
+    DepartmentScopes NVARCHAR(MAX) NOT NULL DEFAULT '[]',  -- JSON array of allowed department names
     CreatedAt    DATETIME2     NOT NULL DEFAULT GETDATE()
 );
 GO
@@ -48,10 +51,17 @@ CREATE TABLE dbo.Employees (
     Position        NVARCHAR(200)  NOT NULL DEFAULT '',       -- سمت
     BankAccount     NVARCHAR(50)   NOT NULL DEFAULT '',       -- شماره حساب بانکی
     CompanyCode     NVARCHAR(30)   NOT NULL DEFAULT '',       -- کد شرکت
-    HireDate        DATE           NOT NULL DEFAULT GETDATE(),-- تاریخ شروع کار
+    HireDate        DATE           NULL,                      -- تاریخ شروع کار (اختیاری)
     ExitDate        DATE           NULL,                      -- تاریخ خروج از شرکت
+    Education       NVARCHAR(500)  NOT NULL DEFAULT '',       -- آموزش / دوره‌های گذرانده‌شده
+    AcademicDegree  NVARCHAR(200)  NOT NULL DEFAULT '',       -- مدرک تحصیلی
+    MilitaryServiceStatus NVARCHAR(100) NOT NULL DEFAULT '',  -- وضعیت خدمت سربازی
+    MilitaryExemptionType NVARCHAR(200) NOT NULL DEFAULT '',  -- نوع معافیت
+    MilitaryServiceEndDate DATE    NULL,                      -- تاریخ پایان خدمت
     Salary          DECIMAL(18,2)  NOT NULL DEFAULT 0,
     IsActive        BIT            NOT NULL DEFAULT 1,
+    IsDeleted       BIT            NOT NULL DEFAULT 0,        -- حذف نرم
+    DeletedAt       DATETIME2      NULL,                      -- زمان انتقال به حذف‌شده‌ها
     AvatarColor     NVARCHAR(10)   NOT NULL DEFAULT '#3778DC'
 );
 GO

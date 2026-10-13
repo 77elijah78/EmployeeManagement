@@ -1,170 +1,485 @@
-using System.Runtime.InteropServices;
-using System.Text;
-
 namespace EmployeeManagement.Helpers;
 
 /// <summary>
-/// The app's text input: a flat 1px frame, a focus ring, and a placeholder that sits exactly
-/// where the text it stands in for will appear.
+/// A real outlined input surface with a compact native editor placed inside it.
 /// <para>
-/// The built-in <see cref="TextBox.PlaceholderText"/> is the OS cue banner: its colour is
-/// whatever the system theme picked, it disappears the moment the box takes focus, and its
-/// position is decided by the edit control rather than by this app's metrics — which is why
-/// placeholders drifted away from the text baseline in the RTL forms. Drawing the hint here,
-/// with <see cref="TextLayout"/> and the same insets the edit control uses for real text, makes
-/// the two identical by construction.
-/// </para>
-/// <para>
-/// The frame is painted too, so <see cref="BorderStyle"/> is <see cref="System.Windows.Forms.BorderStyle.None"/>
-/// and the control looks like the hand-drawn combo next to it instead of carrying a sunken
-/// 3D edge the flat theme does not have.
-/// </para>
-/// <para>
-/// Painting happens after the native control has painted (WM_PAINT is forwarded first), which
-/// is why the text, caret and IME composition stay untouched. Text insets are
-/// <see cref="PadX"/> plus the 1px frame, applied through the same EM_SETMARGINS call the
-/// rest of the app uses, so a click also puts the caret where the glyphs are.
+/// WinForms' stock <see cref="TextBox"/> owns both the outer control height and its caret
+/// metrics. For B Yekan this makes a tall, borderless edit paint its insertion caret close to
+/// the top edge; <c>EM_SETRECT</c> is not a reliable remedy, and is ignored by a secure
+/// single-line password edit. This control separates those responsibilities: the outer surface
+/// paints the 1.5px outlined field, while the real Windows edit is given only a tight line-height
+/// rectangle that is physically centred inside it. The caret, selection, IME and password mask
+/// remain native, but their visual position is no longer dictated by the field's full height.
 /// </para>
 /// </summary>
-public class ModernInput : TextBox
+public class ModernInput : UserControl
 {
-    private const int WM_PAINT = 0x000F;
-    private const int WM_LBUTTONDOWN = 0x0201;
-    private const int WM_LBUTTONDBLCLK = 0x0203;
+    /// <summary>Padding between an input's own outline and its editable content, in pixels.</summary>
+    public const int PadX = FormKit.InputPadX;
 
-    private const uint GCS_COMPSTR = 0x0000;
+    private const int MultiLineTopPad = 6;
 
-    [DllImport("imm32.dll")] private static extern nint ImmGetContext(nint hWnd);
-    [DllImport("imm32.dll", CharSet = CharSet.Unicode, EntryPoint = "ImmGetCompositionStringW")]
-    private static extern int ImmGetCompositionString(nint hIMC, uint index, StringBuilder buf, int len);
-    [DllImport("imm32.dll")] private static extern bool ImmReleaseContext(nint hWnd, nint hIMC);
-
-    /// <summary>Padding between the frame and the text, in pixels.</summary>
-    public const int PadX = FormKit.CellPadX;
-
+    private readonly TextBox _editor;
     private string _placeholder = "";
     private Color _placeholderColor = ThemeManager.TextSecondary;
+    private bool _convertingDigits;
+    private bool _useSingleLineLayout = true;
+    private bool _usePersianDigits = true;
+    private bool _readOnly;
+    // Keep the app-facing alignment physical. WinForms otherwise treats Left/Right as
+    // logical Near/Far and reverses the native EDIT style when RightToLeft is Yes.
+    private HorizontalAlignment _textAlign = HorizontalAlignment.Center;
 
-    /// <summary>
-    /// Whether the placeholder is right-aligned rather than following the input's direction.
-    /// <para>
-    /// Defaults to true whatever the box's own direction is. The hint is interface text in
-    /// Persian, sitting under a right-aligned Persian caption; it stays inset from the right
-    /// frame by the shared input padding even in fields that contain LTR digits. The typed value
-    /// keeps the box's own direction — that is what makes digits and codes readable — only the
-    /// hint alignment follows this setting.
-    /// </para>
-    /// </summary>
+    /// <summary>True while the native child editor owns the keyboard focus.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool PlaceholderOnRight { get; set; } = true;
+    public bool IsEditorFocused => _editor.Focused;
 
-    /// <summary>Hint shown while the box is empty. Shadows the OS cue banner.</summary>
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public new string PlaceholderText
+    /// <summary>Returns or changes the value in the actual native edit control.</summary>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
+    public override string Text
     {
-        get => _placeholder;
-        set { _placeholder = value ?? ""; InvalidateDecorations(); }
+        get => _editor.Text;
+        set
+        {
+            string next = value ?? string.Empty;
+            if (!string.Equals(_editor.Text, next, StringComparison.Ordinal)) _editor.Text = next;
+        }
     }
 
+    /// <summary>
+    /// True for normal fields and search boxes. Their compact native edit is centred vertically.
+    /// Set false for a genuine multi-line editor; it then fills the input interior from the top.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool UseSingleLineLayout
+    {
+        get => _useSingleLineLayout;
+        set
+        {
+            if (_useSingleLineLayout == value) return;
+            _useSingleLineLayout = value;
+            _editor.Multiline = !value;
+            if (value)
+            {
+                _editor.WordWrap = false;
+                _editor.ScrollBars = System.Windows.Forms.ScrollBars.None;
+            }
+            LayoutEditor();
+        }
+    }
+
+    /// <summary>Whether the native child is a genuine multi-line editor.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Multiline
+    {
+        get => _editor.Multiline;
+        set
+        {
+            if (_editor.Multiline == value) return;
+            _editor.Multiline = value;
+            _useSingleLineLayout = !value;
+            LayoutEditor();
+        }
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool WordWrap
+    {
+        get => _editor.WordWrap;
+        set => _editor.WordWrap = value;
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public ScrollBars ScrollBars
+    {
+        get => _editor.ScrollBars;
+        set => _editor.ScrollBars = value;
+    }
+
+    /// <summary>
+    /// Physical horizontal placement inside the input's own editable rectangle. In particular,
+    /// <see cref="HorizontalAlignment.Right"/> always paints at the visible right edge, even
+    /// when the editor uses RTL shaping.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public HorizontalAlignment TextAlign
+    {
+        get => _textAlign;
+        set
+        {
+            if (_textAlign == value) return;
+            if (value is not HorizontalAlignment.Left and not HorizontalAlignment.Center and not HorizontalAlignment.Right)
+                throw new System.ComponentModel.InvalidEnumArgumentException(nameof(value), (int)value, typeof(HorizontalAlignment));
+
+            // Store first: setting TextBox.TextAlign can recreate its HWND synchronously, and
+            // that recreation re-applies the requested physical alignment below.
+            _textAlign = value;
+            _editor.TextAlign = NativeTextAlignment(value);
+        }
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int MaxLength
+    {
+        get => _editor.MaxLength;
+        set => _editor.MaxLength = Math.Max(0, value);
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int SelectionStart
+    {
+        get => _editor.SelectionStart;
+        set => _editor.SelectionStart = Math.Clamp(value, 0, _editor.TextLength);
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int SelectionLength
+    {
+        get => _editor.SelectionLength;
+        set => _editor.SelectionLength = Math.Clamp(value, 0, _editor.TextLength - _editor.SelectionStart);
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string SelectedText
+    {
+        get => _editor.SelectedText;
+        set => _editor.SelectedText = value ?? string.Empty;
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int TextLength => _editor.TextLength;
+
+    /// <summary>
+    /// Retained for compatibility with the earlier input API. The app now centres hints with the
+    /// same <see cref="TextAlign"/> as real text, which is the requested default.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool PlaceholderOnRight { get; set; }
+
+    /// <summary>Hint shown by the native editor while its value is empty.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string PlaceholderText
+    {
+        get => _placeholder;
+        set
+        {
+            _placeholder = value ?? "";
+            ApplyPlaceholderText();
+            Invalidate();
+        }
+    }
+
+    /// <summary>
+    /// The requested hint colour. Windows' native cue banner does not expose a colour hook, so
+    /// this is retained as a theme-facing property while the OS draws the appropriately muted
+    /// placeholder in the compact native editor.
+    /// </summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color PlaceholderColor
     {
         get => _placeholderColor;
-        set { _placeholderColor = value; InvalidateDecorations(); }
+        set { _placeholderColor = value; Invalidate(); }
     }
 
-    /// <summary>Frame colour. Defaults to the theme's input border; the focus ring replaces it.</summary>
+    /// <summary>Unfocused outline colour. Defaults to the theme's formal slate-blue input border.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public Color BorderColor { get; set; } = ThemeManager.InputBorder;
 
+    /// <summary>Focused outline colour, matching the formal navy outlined-field cue.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Color FocusBorderColor { get; set; } = ThemeManager.InputFocusBorder;
+
+    /// <summary>
+    /// Converts typed and programmatic Latin/Arabic-Indic digits to Persian glyphs while keeping
+    /// the rest of the value untouched. Turn this off only for technical values such as a path,
+    /// connection string, username, or password.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool UsePersianDigits
+    {
+        get => _usePersianDigits;
+        set
+        {
+            if (_usePersianDigits == value) return;
+            _usePersianDigits = value;
+            ApplyPlaceholderText();
+        }
+    }
+
+    /// <summary>Whether the native editor draws password bullets instead of its value.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool UseSystemPasswordChar
+    {
+        get => _editor.UseSystemPasswordChar;
+        set
+        {
+            _editor.UseSystemPasswordChar = value;
+            if (value) UsePersianDigits = false;
+        }
+    }
+
+    /// <summary>Whether the native editor can be changed by the user.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ReadOnly
+    {
+        get => _readOnly;
+        set
+        {
+            if (_readOnly == value) return;
+            _readOnly = value;
+            _editor.ReadOnly = value;
+            Invalidate();
+        }
+    }
+
     public ModernInput()
     {
-        // A single-line TextBox is AutoSize by default, so the moment its handle exists the
-        // control shrinks itself to the font's line box (26px for the theme font) and every
-        // row built around a 36px box ends up with mismatched heights.
         AutoSize = false;
-        BorderStyle = BorderStyle.None;
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                 ControlStyles.Selectable, true);
+
+        // Assign the child before changing inherited colours: those changes synchronise to the
+        // editor in the overridden colour handlers below.
+        _editor = new TextBox
+        {
+            AutoSize = false,
+            BorderStyle = BorderStyle.None,
+            Multiline = false,
+            WordWrap = false,
+            ScrollBars = System.Windows.Forms.ScrollBars.None,
+            TextAlign = HorizontalAlignment.Center,
+            TabStop = false,
+        };
+
         BackColor = ThemeManager.BackInput;
-        UIFactory.SetTextMargins(this, PadX + 1);
+        ForeColor = ThemeManager.TextPrimary;
+        _editor.Font = Font;
+        _editor.RightToLeft = RightToLeft;
+        TabStop = true;
+
+        _editor.TextChanged += EditorTextChanged;
+        _editor.GotFocus += EditorGotFocus;
+        _editor.LostFocus += EditorLostFocus;
+        _editor.Leave += EditorLeave;
+        _editor.KeyDown += EditorKeyDown;
+        _editor.KeyPress += EditorKeyPress;
+        _editor.HandleCreated += (s, e) =>
+        {
+            // TextBox recreates its HWND for some formatting changes; restore the physical
+            // alignment mapping after each recreation before applying its bounds.
+            ApplyTextAlignment();
+            LayoutEditor();
+        };
+        Controls.Add(_editor);
+        LayoutEditor();
+    }
+
+    private HorizontalAlignment NativeTextAlignment(HorizontalAlignment requested)
+        => RightToLeft == RightToLeft.Yes
+            ? requested switch
+            {
+                HorizontalAlignment.Left => HorizontalAlignment.Right,
+                HorizontalAlignment.Right => HorizontalAlignment.Left,
+                _ => HorizontalAlignment.Center,
+            }
+            : requested;
+
+    private void ApplyTextAlignment()
+    {
+        if (_editor is null) return;
+        _editor.TextAlign = NativeTextAlignment(_textAlign);
+    }
+
+    /// <summary>Enables secure, native password masking without losing centred caret geometry.</summary>
+    public void EnablePasswordMasking()
+    {
+        UsePersianDigits = false;
+        UseSystemPasswordChar = true;
+    }
+
+    /// <summary>Clears the actual editable value.</summary>
+    public void Clear() => Text = string.Empty;
+
+    /// <summary>Focuses the compact native editor instead of the decorative outlined host.</summary>
+    public new bool Focus() => _editor.Focus();
+
+    /// <summary>Appends text to the real native editor.</summary>
+    public void AppendText(string? text) => _editor.AppendText(text);
+
+    private void ApplyPlaceholderText()
+    {
+        if (_editor is null) return;
+        _editor.PlaceholderText = _usePersianDigits
+            ? PersianDigits.ToPersian(_placeholder)
+            : _placeholder;
+    }
+
+    private void EditorTextChanged(object? sender, EventArgs e)
+    {
+        if (UsePersianDigits && !_editor.UseSystemPasswordChar && !_convertingDigits)
+        {
+            string persian = PersianDigits.ToPersian(_editor.Text);
+            if (!string.Equals(persian, _editor.Text, StringComparison.Ordinal))
+            {
+                int start = _editor.SelectionStart;
+                int length = _editor.SelectionLength;
+                _convertingDigits = true;
+                try
+                {
+                    _editor.Text = persian;
+                    _editor.SelectionStart = Math.Min(start, _editor.TextLength);
+                    _editor.SelectionLength = Math.Min(length, _editor.TextLength - _editor.SelectionStart);
+                }
+                finally { _convertingDigits = false; }
+                return; // The nested event publishes the converted value once.
+            }
+        }
+
+        OnTextChanged(EventArgs.Empty);
+        Invalidate();
+    }
+
+    private void EditorGotFocus(object? sender, EventArgs e)
+    {
+        // Bubble focus to consumers such as the floating-caption helper.
+        OnGotFocus(EventArgs.Empty);
+        Invalidate();
+    }
+
+    private void EditorLostFocus(object? sender, EventArgs e)
+    {
+        OnLostFocus(EventArgs.Empty);
+        Invalidate();
+    }
+
+    private void EditorLeave(object? sender, EventArgs e) => OnLeave(EventArgs.Empty);
+    private void EditorKeyDown(object? sender, KeyEventArgs e) => OnKeyDown(e);
+    private void EditorKeyPress(object? sender, KeyPressEventArgs e) => OnKeyPress(e);
+
+    /// <summary>
+    /// Gives the real native editor a tight rectangle around one line, then centres that
+    /// rectangle in the outer input. It is the physical separation that keeps the caret clear
+    /// of the outlined frame at every focus state.
+    /// </summary>
+    private void LayoutEditor()
+    {
+        // A base Control constructor may raise a layout-related virtual callback before this
+        // derived constructor has created its editor. There is nothing to lay out yet.
+        if (_editor is null) return;
+
+        int insetX = FormKit.BorderInset + PadX;
+        int width = Math.Max(1, ClientSize.Width - insetX * 2);
+
+        if (!_useSingleLineLayout || _editor.Multiline)
+        {
+            int top = Math.Min(Math.Max(FormKit.BorderInset + MultiLineTopPad, FormKit.BorderInset),
+                Math.Max(FormKit.BorderInset, ClientSize.Height - FormKit.BorderInset - 1));
+            _editor.Bounds = new Rectangle(insetX, top, width,
+                Math.Max(1, ClientSize.Height - top - FormKit.BorderInset));
+            return;
+        }
+
+        int availableHeight = Math.Max(1, ClientSize.Height - FormKit.BorderInset * 2);
+        // Use the native edit's own preferred one-line height, not a generic font measurement.
+        // That keeps its internal text/caret metrics at the height Windows actually centres.
+        int preferredHeight = Math.Max(1, _editor.PreferredHeight);
+        int height = Math.Min(preferredHeight, availableHeight);
+        int y = FormKit.BorderInset + Math.Max(0, (availableHeight - height) / 2);
+        _editor.Bounds = new Rectangle(insetX, y, width, height);
+        _editor.BringToFront();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using (var background = new SolidBrush(Enabled ? BackColor : ThemeManager.BackSurface))
+            e.Graphics.FillRectangle(background, ClientRectangle);
+
+        Color frame = !Enabled || ReadOnly
+            ? ThemeManager.Border
+            : IsEditorFocused ? FocusBorderColor : BorderColor;
+        FormKit.DrawInputFrame(e.Graphics, frame, ClientRectangle);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        LayoutEditor();
+    }
+
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        if (_editor is null) return;
+        _editor.Font = Font;
+        LayoutEditor();
+    }
+
+    protected override void OnForeColorChanged(EventArgs e)
+    {
+        base.OnForeColorChanged(e);
+        if (_editor is null) return;
+        _editor.ForeColor = ForeColor;
+    }
+
+    protected override void OnBackColorChanged(EventArgs e)
+    {
+        base.OnBackColorChanged(e);
+        if (_editor is null) return;
+        _editor.BackColor = BackColor;
+        Invalidate();
+    }
+
+    protected override void OnRightToLeftChanged(EventArgs e)
+    {
+        base.OnRightToLeftChanged(e);
+        if (_editor is null) return;
+        _editor.RightToLeft = RightToLeft;
+        ApplyTextAlignment();
     }
 
     protected override void OnEnabledChanged(EventArgs e)
     {
         base.OnEnabledChanged(e);
-        BackColor = Enabled ? ThemeManager.BackInput : ThemeManager.BackSurface;
-        ForeColor = Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted;
+        if (_editor is null) return;
+        _editor.Enabled = Enabled;
+        _editor.BackColor = Enabled ? BackColor : ThemeManager.BackSurface;
+        _editor.ForeColor = Enabled ? ForeColor : ThemeManager.TextMuted;
+        Invalidate();
     }
 
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); InvalidateDecorations(); }
-    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); InvalidateDecorations(); }
-    protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); InvalidateDecorations(); }
-
-    protected override void WndProc(ref Message m)
+    protected override void OnEnter(EventArgs e)
     {
-        // The 1px frame is not part of the text area, so a click on it must not place the
-        // caret one pixel outside the padding the text is drawn with.
-        if (m.Msg == WM_LBUTTONDOWN || m.Msg == WM_LBUTTONDBLCLK)
-        {
-            long lp = m.LParam;
-            int x = (int)(short)((lp >> 16) & 0xFFFF);
-            int cx = RightToLeft == RightToLeft.Yes ? x + 1 : x - 1;
-            if (cx < 0) cx = 0;
-            m.LParam = (nint)((lp & 0xFFFF) | (long)(ushort)(short)cx << 16);
-        }
-
-        base.WndProc(ref m);
-
-        if (m.Msg == WM_PAINT) PaintDecorations();
+        base.OnEnter(e);
+        if (!_editor.Focused) _editor.Focus();
     }
 
-    private void InvalidateDecorations()
+    protected override void OnMouseDown(MouseEventArgs e)
     {
-        if (IsHandleCreated) Invalidate();
+        if (!_editor.Focused) _editor.Focus();
+        base.OnMouseDown(e);
     }
 
-    /// <summary>Paints the frame and, when the box is empty, the placeholder.</summary>
-    private void PaintDecorations()
+    protected override void OnKeyDown(KeyEventArgs e)
     {
-        using var g = CreateGraphics();
-
-        Color frame = !Enabled ? ThemeManager.Border
-                   : ReadOnly ? ThemeManager.Border
-                   : Focused ? ThemeManager.Accent
-                   : BorderColor;
-        using (var pen = new Pen(frame)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-
-        if (string.IsNullOrEmpty(_placeholder)) return;
-        if (!string.IsNullOrEmpty(Text)) return;
-        if (Composing) return; // an IME candidate window is open — its text is not ours to cover
-
-        bool rtl = PlaceholderOnRight;
-        var area = new Rectangle(1 + PadX, 1, Math.Max(1, Width - (PadX + 1) * 2), Math.Max(1, Height - 2));
-
-        if (Multiline)
+        // Existing forms use Enter on login fields to advance/submit rather than insert text.
+        base.OnKeyDown(e);
+        if (UseSingleLineLayout && e.KeyCode == Keys.Enter)
         {
-            var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis
-                      | (rtl ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.VerticalCenter
-                      | TextFormatFlags.WordBreak;
-            TextRenderer.DrawText(g, _placeholder, Font, area, _placeholderColor, flags);
-        }
-        else
-        {
-            TextLayout.DrawCentered(g, _placeholder, Font, _placeholderColor, area,
-                rtl ? TextFormatFlags.Right : TextFormatFlags.Left);
+            e.SuppressKeyPress = true;
+            e.Handled = true;
         }
     }
 
-    /// <summary>True while an IME composition string is being edited in this control.</summary>
-    private bool Composing
+    protected override void OnKeyPress(KeyPressEventArgs e)
     {
-        get
+        if (UseSingleLineLayout && (e.KeyChar == '\r' || e.KeyChar == '\n'))
         {
-            nint h = Handle;
-            if (h == 0) return false;
-            nint ctx = ImmGetContext(h);
-            if (ctx == 0) return false;
-            try { return ImmGetCompositionString(ctx, GCS_COMPSTR, new StringBuilder(32), 32) > 0; }
-            finally { ImmReleaseContext(h, ctx); }
+            e.Handled = true;
+            return;
         }
+        base.OnKeyPress(e);
     }
 }

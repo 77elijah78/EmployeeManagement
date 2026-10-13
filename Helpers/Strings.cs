@@ -10,7 +10,9 @@ public static class S
     // when the value that follows is numeric, Latin, or an exception message.
     private const string RtlColon = "\u200F:";
     public static string WithColon(string label) => string.Concat(label, RtlColon);
-    public static string LabelValue(string label, object? value) => $"{WithColon(label)} {value}";
+    /// <summary>Formats a label/value pair for the Persian UI, including Persian digit glyphs.</summary>
+    public static string LabelValue(string label, object? value)
+        => $"{WithColon(label)} {PersianDigits.ToPersian(value?.ToString())}";
 
     // ═══════════════════════════════════════════════════════════
     //  APP / GENERAL
@@ -33,6 +35,7 @@ public static class S
     public const string Success             = "موفق";
     public const string Confirm             = "تأیید";
     public const string Cancel              = "انصراف";
+    public const string Close               = "بستن";
     public const string Save                = "ذخیره";
     public const string Clear               = "پاک کردن";
     public const string Delete              = "حذف";
@@ -56,11 +59,13 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     public const string NavDashboard        = "داشبورد";
     public const string NavEmployees        = "کارکنان";
+    public const string NavDeletedEmployees = "کارکنان حذف‌شده";
     public const string NavDepartments      = "دپارتمان‌ها";
     public const string NavCreateOrder      = "ایجاد حکم";
     public const string NavOrderHistory     = "تاریخچه احکام";
     public const string NavTimeTracking     = "حضور و غیاب";
     public const string NavImport           = "ورود اطلاعات";
+    public const string NavImportCorrections = "اصلاح ردیف‌های ذخیره‌شده";
     public const string NavSettings         = "تنظیمات";
     public const string NavMenu             = "منو";
     public const string NavBackup           = "پشتیبان‌گیری";
@@ -99,11 +104,13 @@ public static class S
     public const string EmpNumber           = "شماره پرسنلی";
     public const string FirstName           = "نام";
     public const string LastName            = "نام خانوادگی";
+    public const string FullName            = "نام و نام خانوادگی";
     public const string FatherName          = "نام پدر";
     public const string NationalCode        = "کد ملی";
     public const string Passport            = "شماره شناسنامه";
     public const string BirthDate           = "تاریخ تولد";
     public const string Phone               = "تلفن";
+    public const string Email               = "ایمیل";
     public const string BankAccount         = "شماره حساب بانکی";
     public const string Address             = "آدرس";
     public const string Department          = "دپارتمان";
@@ -112,7 +119,17 @@ public static class S
     public const string HireDate            = "تاریخ استخدام";
     public const string ExitDate            = "تاریخ خروج";
     public const string Salary              = "حقوق";
-    public const string SearchNameNC        = "جستجو نام، کد ملی...";
+    public const string Education           = "آموزش";
+    public const string AcademicDegree      = "مدرک تحصیلی";
+    public const string MilitaryService     = "خدمت سربازی";
+    public const string MilitaryStatus      = "وضعیت خدمت";
+    public const string MilitaryExemptionType = "نوع معافیت";
+    public const string MilitaryServiceEndDate = "تاریخ اتمام خدمت";
+    public const string MilitaryCompleted   = "پایان خدمت";
+    public const string MilitaryExempt      = "معاف";
+    public const string MilitaryServing     = "در حال خدمت";
+    public const string MilitaryNotApplicable = "مشمول نیست";
+    public const string SearchNameNC        = "جستجو نام، کد ملی، آموزش...";
     public const string Status              = "وضعیت";
     public const string Father              = "پدر";
     public const string NC                  = "کد ملی";
@@ -128,7 +145,18 @@ public static class S
     public const string SelectDepartment    = "لطفاً دپارتمان را انتخاب کنید";
     public const string BirthInPast         = "تاریخ تولد باید در گذشته باشد";
     public const string ExitAfterHire       = "تاریخ خروج باید بعد از استخدام باشد";
-    public const string ConfirmDelete       = "آیا از حذف مطمئن هستید؟";
+    public const string EnterDate           = "تاریخ معتبر وارد کنید";
+    public const string ConfirmDelete       = "کارمند به بخش حذف‌شده‌ها منتقل می‌شود و تا پاک‌سازی دائمی قابل بازگردانی است. ادامه می‌دهید؟";
+    public const string DeletedEmployees    = "کارکنان حذف‌شده";
+    public const string Restore             = "بازگردانی";
+    public const string RestoreEmployee     = "بازگردانی کارمند";
+    public const string PermanentlyDelete   = "حذف دائمی";
+    public const string ClearDeletedEmployees = "پاک‌سازی حذف‌شده‌ها";
+    public const string DeletedAt           = "تاریخ حذف";
+    public const string ConfirmPermanentDelete = "این کارمند و سوابق وابستهٔ او برای همیشه پاک می‌شود. ادامه می‌دهید؟";
+    public const string ConfirmClearDeleted = "همهٔ کارکنان حذف‌شده و سوابق وابستهٔ آن‌ها برای همیشه پاک می‌شوند. ادامه می‌دهید؟";
+    public const string NoDeletedEmployees  = "کارمند حذف‌شده‌ای وجود ندارد";
+    public const string DeletedEmployeesHint = "این فهرست تا زمان پاک‌سازی دائمی، اطلاعات کارمند و سوابق وابسته را نگه می‌دارد.";
 
     // ═══════════════════════════════════════════════════════════
     //  EMPLOYEE CARD (only these 5 shown)
@@ -143,6 +171,8 @@ public static class S
     public const string SectionIdentity     = "اطلاعات هویتی";
     public const string SectionContact      = "اطلاعات تماس";
     public const string SectionEmployment   = "اطلاعات شغلی";
+    public const string SectionEducation    = "آموزش و تحصیلات";
+    public const string SectionMilitary     = "وضعیت خدمت سربازی";
     public const string SectionAssignment   = "تخصیص";
     public const string SectionOrderDetails = "جزئیات حکم";
 
@@ -170,9 +200,13 @@ public static class S
     public const string NewOrder            = "حکم جدید";
     public const string CreateOrder         = "ایجاد حکم";
     public const string CreateAndExport     = "ایجاد و خروجی";
+    public const string OrderNumber         = "شماره حکم";
     public const string OrderTitle          = "عنوان";
+    public const string OrderType           = "نوع حکم";
     public const string OrderDescription    = "شرح";
     public const string OrderPriority       = "اولویت";
+    public const string OrderStatus         = "وضعیت حکم";
+    public const string OrderCreatedAt      = "تاریخ ایجاد حکم";
     public const string DueDate             = "مهلت";
     public const string SelectEmployee      = "کارمند را انتخاب کنید";
     public const string EnterTitle          = "عنوان را وارد کنید";
@@ -209,6 +243,11 @@ public static class S
     // ═══════════════════════════════════════════════════════════
     public const string TimeTracking        = "حضور و غیاب";
     public const string AttendanceRecords   = "سوابق حضور و غیاب";
+    public const string ManualAttendance    = "ثبت دستی";
+    public const string ManualAttendanceTitle = "ثبت دستی حضور و غیاب";
+    public const string ManualAttendanceHint = "کارمند، نوع حضور، تاریخ و تعداد روز را وارد کنید";
+    public const string AttendanceSaved     = "رکورد حضور و غیاب ثبت شد";
+    public const string CurrentMonthAttendance = "جمع حضور ماه جاری";
     public const string ImportExcel         = "ورود از اکسل";
     public const string UseTemplate         = "استفاده از قالب";
     public const string Period              = "دوره";
@@ -217,7 +256,84 @@ public static class S
     public const string ImportedRecords     = "رکورد وارد شد";
     public const string Remote              = "دورکاری";
     public const string InCompany           = "حضوری";
+    public const string AttendanceRemoteMark = "د";
+    public const string AttendanceInCompanyMark = "ح";
     public const string TotalDays           = "مجموع روزها";
+    public const string AttendanceType      = "نوع حضور";
+    public const string AttendanceCategory  = "دسته حضور";
+    public const string AttendanceDate      = "تاریخ";
+    public const string RecordDate          = "تاریخ ثبت حضور";
+    public const string AttendanceNotes     = "توضیحات";
+    public const string EmployeeName        = "نام کارمند";
+    public const string EmployeeDepartment  = "دپارتمان کارمند";
+    public const string AttendanceDetails   = "ریز سوابق";
+    public const string EmployeeDaySummary  = "خلاصه روزهای هر کارمند";
+    public const string ReportScope         = "محدوده گزارش";
+    public const string ReportPeriod        = "بازه گزارش";
+    public const string FilterMethod        = "روش انتخاب بازه";
+    public const string DateRange           = "بازه تاریخی (از / تا)";
+    public const string LastNDays           = "آخرین تعداد روز";
+    public const string CurrentShamsiMonth  = "ماه جاری";
+    public const string CurrentShamsiYear   = "سال جاری";
+    public const string FirstFifteenDays    = "۱۵ روز اول ماه جاری";
+    public const string LastTwoMonths       = "دو ماه اخیر";
+    public const string AttendanceDaysFilter = "فیلتر مجموع روزهای حضور";
+    public const string NoAttendanceDaysFilter = "بدون فیلتر تعداد روز";
+    public const string AtLeastAttendanceDays = "حداقل تعداد روز";
+    public const string ExactlyAttendanceDays = "دقیقاً این تعداد روز";
+    public const string AtMostAttendanceDays = "حداکثر تعداد روز";
+    public const string NumberOfDays        = "تعداد روز";
+    public const string Day                 = "روز";
+    public const string SelectedEmployees   = "کارکنان انتخاب‌شده";
+    public const string SelectEmployees     = "انتخاب کارکنان";
+    public const string EmployeeSelection   = "انتخاب کارکنان برای گزارش";
+    public const string ExportFormat        = "فرمت خروجی";
+    public const string ExportToWord        = "خروجی ورد";
+    public const string ReportCreatedAt     = "تاریخ تهیه گزارش";
+    public const string RecordCount         = "تعداد رکورد";
+    public const string InvalidDateRange    = "تاریخ «از» باید پیش از یا برابر تاریخ «تا» باشد";
+    public const string EnterValidDayCount  = "تعداد روز معتبر وارد کنید";
+    public const string EnterValidAttendanceDays = "تعداد روز حضور را به‌صورت عددی بزرگ‌تر از صفر وارد کنید";
+    public const string SelectEmployeesFirst= "حداقل یک کارمند را انتخاب کنید";
+    public const string NoEmployeesAvailable= "کارمندی برای انتخاب وجود ندارد";
+    public const string AttendanceDetailView = "خلاصه کارکنان";
+    public const string AttendanceMonthlyView = "نمای ماهانه";
+    public const string AttendanceView       = "نمایش حضور و غیاب";
+    public const string AttendanceEmployeeSummary = "خلاصه حضور کارکنان";
+    public const string AttendanceMonth      = "ماه حضور و غیاب";
+    public const string SelectedMonthAttendance = "جمع حضور ماه انتخاب‌شده";
+    public const string SearchNationalCode   = "جست‌وجوی کد ملی";
+    public const string ViewEmployeeAttendanceHistory = "مشاهده سوابق حضور و غیاب";
+    public const string EmployeeAttendanceHistory = "سوابق حضور و غیاب کارمند";
+    public const string AttendanceYear       = "سال حضور و غیاب";
+    public const string AllMonths            = "همه ماه‌ها";
+    public const string DayName              = "نام روز";
+    public const string ExportAnnualAttendanceTemplate = "خروجی سالانه با قالب";
+    public const string ExportMonthlyAttendanceTemplate = "خروجی ماهانه با قالب";
+    public const string ExportMonthlyAttendance = "خروجی ماهانه";
+    public const string MonthlyAttendanceExcelExport = "خروجی اکسل ماهانه حضور و غیاب";
+    public const string MonthlyAttendanceExcelImport = "ورود اکسل ماهانه حضور و غیاب";
+    public const string MonthlyAttendanceDefaultSheet = "حضور و غیاب";
+    public const string MonthlyAttendanceStandardTemplate = "قالب استاندارد";
+    public const string MonthlyAttendanceLayoutHint = "فایل قالب شخصی اختیاری است؛ اگر انتخاب نشود، فایل استاندارد با نام، نام خانوادگی، کد ملی و روزهای ۱ تا ۳۱ ساخته می‌شود. فقط همین ستون‌ها در قالب تغییر می‌کنند.";
+    public static string MonthlyAttendanceImportHint
+        => $"ماه مربوط به ستون‌های روز را انتخاب کنید. {AttendanceInCompanyMark} = حضوری، {AttendanceRemoteMark} = دورکاری و خانه خالی = بدون ثبت.";
+    public const string MonthlyAttendanceDataEndRow = "آخرین ردیف کارکنان (اختیاری)";
+    public const string MonthlyAttendanceMarksImported = "علامت حضور و غیاب وارد شد";
+    public const string MonthlyAttendanceImportErrors = "خطا در فایل";
+    public const string MonthlyAttendanceNationalCodeRequired = "ستون «کد ملی» در سرستون‌ها پیدا نشد";
+    public const string MonthlyAttendanceDayHeadersRequired = "هیچ سرستون روزی از ۱ تا ۳۱ پیدا نشد";
+    public const string MonthlyAttendanceIdentityHeadersRequired = "حداقل ستون نام و نام خانوادگی، نام کامل یا کد ملی لازم است";
+    public const string MonthlyAttendanceNationalCodeMissing = "کد ملی این ردیف خالی است";
+    public const string MonthlyAttendanceEmployeeNotFound = "کد ملی این کارمند در پایگاه داده پیدا نشد";
+    public const string MonthlyAttendanceInvalidMonthDay = "این روز در ماه انتخاب‌شده وجود ندارد";
+    public static string MonthlyAttendanceInvalidMark
+        => $"فقط «{AttendanceInCompanyMark}» برای حضوری یا «{AttendanceRemoteMark}» برای دورکاری مجاز است";
+    public const string MonthlyAttendanceTemplateRequired = "یک فایل قالب اکسل با پسوند .xlsx انتخاب کنید";
+    public const string MonthlyAttendanceInvalidRows = "ردیف شروع داده باید بعد از ردیف سرستون باشد";
+    public const string MonthlyAttendanceInvalidEndRow = "آخرین ردیف کارکنان باید برابر یا بعد از ردیف شروع داده باشد";
+    public const string MonthlyAttendanceTemplateCapacity = "ناحیه تعیین‌شده برای همه کارکنان جا ندارد";
+    public const string MonthlyAttendanceExported = "خروجی ماهانه حضور و غیاب آماده شد";
 
     // ═══════════════════════════════════════════════════════════
     //  TEMPLATES & EXPORT
@@ -239,6 +355,40 @@ public static class S
     public const string OpenFolder          = "باز کردن پوشه";
     public const string SelectWordTemplate  = "انتخاب قالب ورد";
     public const string TemplateFolder      = "پوشه قالب‌ها";
+    public const string ConfigureTemplate   = "تنظیم قالب خروجی";
+    public const string ExportWithTemplate  = "خروجی با قالب";
+    public const string TemplateFile        = "فایل قالب";
+    public const string TemplateSheet       = "شیت قالب";
+    public const string DataStartRow        = "ردیف شروع داده";
+    public const string DataStartColumn     = "ستون شروع داده";
+    public const string TemplateFieldRow    = "ردیف سرستون / جای‌نگهدار";
+    public const string DataEndRow          = "آخرین ردیف ناحیه داده";
+    public const string DataEndRowHint      = "ردیف سرستون/جای‌نگهدار فقط برای تشخیص فیلد است و تغییر نمی‌کند؛ خالی = تشخیص خودکار. برای حفظ شماره‌گذاری یا مقادیر ثابت هر ردیف، آخرین ردیف ناحیه داده را تعیین کنید؛ پاورقی از ردیف بعد شروع می‌شود.";
+    public const string MinimumRowsPerSheet = "حداقل ردیف هر شیت";
+    public const string MaximumRowsPerSheet = "حداکثر ردیف هر شیت";
+    public const string TemplateFields      = "فیلدهای قابل استفاده";
+    public const string TemplateFieldSearch = "جست‌وجوی نام فیلد";
+    public const string SelectTemplateField = "فیلد انتخابی";
+    public const string SelectedTemplateToken = "نام فیلد انتخاب‌شده";
+    public const string CopyTemplateField   = "کپی نام فیلد";
+    public const string OpenTemplateEditor  = "باز کردن و ویرایش فایل";
+    public const string LoadTemplateSheets  = "خواندن فهرست شیت‌ها";
+    public const string TemplateWorkflowHint = "فایل را در Excel یا Word باز کنید، نام فارسی فیلد را از این صفحه کپی و مستقیماً در خود فایل جای‌گذاری کنید.";
+    public const string TemplateLayoutHint  = "در Excel ظاهر فایل را ویرایش کنید؛ برای نگه‌داشتن سرستون‌ها، ردیف سرستون/جای‌نگهدار را پیش از ردیف شروع داده تعیین کنید.";
+    public const string WordTemplateLayoutHint = "فایل را در Word باز کنید و نام فارسی فیلد را در یک پاراگراف یا خانهٔ جدول قرار دهید؛ سپس فایل را ذخیره کنید.";
+    public const string TemplateSheetHint   = "برای خواندن نام شیت‌ها فقط این دکمه را بزنید؛ محتوای کامل فایل در این صفحه بارگذاری نمی‌شود.";
+    public const string TemplateOpenedInEditor = "فایل قالب در برنامه اصلی باز شد";
+    public const string TemplateFieldCopied = "نام فیلد به‌صورت متن ساده در حافظه موقت کپی شد؛ آن را در فایل بازشده جای‌گذاری کنید";
+    public const string InvalidTemplateFieldRow = "ردیف سرستون باید عددی بزرگ‌تر از صفر باشد";
+    public const string TemplateFieldRowBeforeData = "ردیف سرستون باید پیش از ردیف شروع داده باشد";
+    public const string InvalidTemplateDataEnd = "آخرین ردیف ناحیه داده باید برابر یا بعد از ردیف شروع داده باشد";
+    public const string DataRegionTooSmall = "ناحیه داده برای حداقل ردیف انتخاب‌شده جا ندارد";
+    public const string CompanyNameField    = "نام شرکت";
+    public const string CurrentTime         = "زمان فعلی";
+    public const string EmployeeCountField  = "تعداد کارکنان";
+    public const string SaveAndUseTemplate  = "ذخیره و استفاده از قالب";
+    public const string TemplateFileRequired = "یک فایل قالب اکسل یا ورد با پسوند .xlsx، .doc یا .docx انتخاب کنید";
+    public const string InvalidTemplateRows = "حداکثر ردیف باید بزرگ‌تر یا برابر حداقل ردیف باشد";
 
     // ═══════════════════════════════════════════════════════════
     //  IMPORT
@@ -248,6 +398,17 @@ public static class S
     public const string BrowseFile          = "انتخاب فایل";
     public const string NoFileSelected      = "فایلی انتخاب نشده";
     public const string ImportAllValid      = "ورود همه ردیف‌های معتبر";
+    public const string ImportIssuesSaved   = "ردیف مشکل‌دار برای اصلاح ذخیره شد:";
+    public const string CorrectionsPageTitle = "اصلاح ردیف‌های ذخیره‌شدهٔ اکسل";
+    public const string CorrectionsPageHint = "این ردیف‌ها حتی پس از بستن برنامه باقی می‌مانند. خانه‌ها را می‌توانید خالی بگذارید؛ تا زمانی که خطا دارند وارد پایگاه داده نمی‌شوند.";
+    public const string SavedRowsEmpty      = "ردیف ذخیره‌شده‌ای برای اصلاح وجود ندارد";
+    public const string SaveCorrections     = "ذخیره تغییرات";
+    public const string CorrectionsSaved    = "تغییرات در صف اصلاح ذخیره شد";
+    public const string ImportCorrectedRows = "ورود ردیف‌های اصلاح‌شده";
+    public const string DeleteSavedRow      = "حذف ردیف انتخاب‌شده";
+    public const string DeleteSavedRowConfirm = "این ردیف از صف اصلاح حذف شود؟";
+    public const string CorrectionsPageHintShort = "برای ورود، فقط ردیف‌های معتبر را انتخاب کنید.";
+    public const string Worksheet           = "شیت";
     public const string DownloadTemplate    = "دانلود قالب";
     public const string AddToSystem         = "افزودن به سیستم";
     public const string ImportPageNote      = "افزودن کارمند به‌صورت تکی، یا ورود گروهی از فایل اکسل.";
@@ -261,17 +422,61 @@ public static class S
     public const string ParseError          = "خطا در خواندن فایل";
     public const string SaveTemplateError   = "ذخیره قالب انجام نشد";
 
-    // ── The sample row the downloaded template is filled with ──
-    // One place for the names a template ships with, so changing them is a one-line edit here
-    // rather than hunting the literals inside the writer.
-    public const string SampleFirstName     = "زهرا";
-    public const string SampleLastName      = "محمدی";
-    public const string SampleFatherName    = "حسن";
-    public const string SampleNationalCode  = "0012345678";
-    public const string SamplePhone         = "09123456789";
-    public const string SamplePosition      = "کارشناس اداری";
-    public const string SampleCompanyCode   = "N1001";
-    public const string SampleBankAccount   = "000000000000000000000000";
+    // ── Employee-import template placeholders ──
+    // Keep every token here rather than in an Excel writer. The text inside braces is derived
+    // from the exact Persian caption that the import preview uses, so one edit here keeps the
+    // downloaded template and the preview in lockstep.
+    public const string ImportTemplatePlaceholderRow          = "{" + RowNum + "}";
+    public const string ImportTemplatePlaceholderFirstName    = "{" + FirstName + "}";
+    public const string ImportTemplatePlaceholderLastName     = "{" + LastName + "}";
+    public const string ImportTemplatePlaceholderFatherName   = "{" + FatherName + "}";
+    public const string ImportTemplatePlaceholderNationalCode = "{" + NationalCode + "}";
+    public const string ImportTemplatePlaceholderPassport     = "{" + Passport + "}";
+    public const string ImportTemplatePlaceholderBirthDate    = "{" + BirthDate + "}";
+    public const string ImportTemplatePlaceholderPhone        = "{" + Phone + "}";
+    public const string ImportTemplatePlaceholderDepartment   = "{" + Department + "}";
+    public const string ImportTemplatePlaceholderPosition     = "{" + Position + "}";
+    public const string ImportTemplatePlaceholderCompanyCode  = "{" + CompanyCode + "}";
+    public const string ImportTemplatePlaceholderBankAccount  = "{" + BankAccount + "}";
+    public const string ImportTemplatePlaceholderHireDate     = "{" + HireDate + "}";
+    public const string ImportTemplatePlaceholderExitDate     = "{" + ExitDate + "}";
+    public const string ImportTemplatePlaceholderEducation    = "{" + Education + "}";
+    public const string ImportTemplatePlaceholderAcademicDegree = "{" + AcademicDegree + "}";
+    public const string ImportTemplatePlaceholderMilitaryStatus = "{" + MilitaryStatus + "}";
+    public const string ImportTemplatePlaceholderMilitaryExemption = "{" + MilitaryExemptionType + "}";
+    public const string ImportTemplatePlaceholderMilitaryEnd  = "{" + MilitaryServiceEndDate + "}";
+    public const string ImportTemplatePlaceholderAddress      = "{" + Address + "}";
+    public const string ImportTemplatePlaceholderStatus       = "{" + Status + "}";
+
+    /// <summary>
+    /// Canonical columns for every employee-import template. Change the Persian labels or the
+    /// placeholder tokens above in this file; both the downloadable template and the placeholder
+    /// reader consume this one definition.
+    /// </summary>
+    public static readonly (string Field, string Label, string Placeholder)[] ImportTemplateColumns =
+    [
+        ("Row", RowNum, ImportTemplatePlaceholderRow),
+        ("FirstName", FirstName, ImportTemplatePlaceholderFirstName),
+        ("LastName", LastName, ImportTemplatePlaceholderLastName),
+        ("FatherName", FatherName, ImportTemplatePlaceholderFatherName),
+        ("NationalCode", NationalCode, ImportTemplatePlaceholderNationalCode),
+        ("PassportNumber", Passport, ImportTemplatePlaceholderPassport),
+        ("BirthDate", BirthDate, ImportTemplatePlaceholderBirthDate),
+        ("Phone", Phone, ImportTemplatePlaceholderPhone),
+        ("Department", Department, ImportTemplatePlaceholderDepartment),
+        ("Position", Position, ImportTemplatePlaceholderPosition),
+        ("CompanyCode", CompanyCode, ImportTemplatePlaceholderCompanyCode),
+        ("BankAccount", BankAccount, ImportTemplatePlaceholderBankAccount),
+        ("HireDate", HireDate, ImportTemplatePlaceholderHireDate),
+        ("ExitDate", ExitDate, ImportTemplatePlaceholderExitDate),
+        ("Education", Education, ImportTemplatePlaceholderEducation),
+        ("AcademicDegree", AcademicDegree, ImportTemplatePlaceholderAcademicDegree),
+        ("MilitaryServiceStatus", MilitaryStatus, ImportTemplatePlaceholderMilitaryStatus),
+        ("MilitaryExemptionType", MilitaryExemptionType, ImportTemplatePlaceholderMilitaryExemption),
+        ("MilitaryServiceEndDate", MilitaryServiceEndDate, ImportTemplatePlaceholderMilitaryEnd),
+        ("Address", Address, ImportTemplatePlaceholderAddress),
+        ("IsActive", Status, ImportTemplatePlaceholderStatus),
+    ];
 
     // ═══════════════════════════════════════════════════════════
     //  SETTINGS
@@ -288,13 +493,30 @@ public static class S
     public const string ConnectionFailed    = "اتصال ناموفق";
     public const string DemoMode            = "حالت آزمایشی (داده‌های حافظه)";
     public const string SqlMode             = "متصل به SQL Server";
-    public const string WordTemplates       = "قالب‌های ورد (.docx)";
+    public const string WordTemplates       = "قالب‌های ورد (.doc و .docx)";
     public const string ExcelTemplates      = "قالب‌های اکسل (.xlsx)";
     public const string GenerateWordTpl     = "ساخت قالب ورد";
     public const string GenerateExcelEmpTpl = "ساخت قالب اکسل کارکنان";
     public const string GenerateExcelTimeTpl= "ساخت قالب اکسل حضور";
     public const string Refresh             = "بروزرسانی";
     public const string FolderUpdated       = "پوشه قالب‌ها تغییر کرد";
+
+    // ── Root-only account administration ──
+    public const string UserManagement       = "مدیریت کاربران و دسترسی‌ها";
+    public const string UserManagementHint   = "فقط مدیر اصلی می‌تواند حساب محدود بسازد. نقش «مدیر» به‌تنهایی دسترسی کامل یا مدیریت کاربران نمی‌دهد.";
+    public const string NewUser              = "کاربر جدید";
+    public const string UserFullName         = "نام کامل کاربر";
+    public const string UserRole             = "نقش حساب";
+    public const string RestrictedAdmin      = "مدیر محدود";
+    public const string RegularUser          = "کاربر";
+    public const string UserPermissions      = "دسترسی‌های مجاز";
+    public const string DepartmentScope      = "دپارتمان‌های مجاز";
+    public const string CreateUser           = "ساخت کاربر";
+    public const string ExistingUsers        = "کاربران موجود";
+    public const string UserCreated          = "کاربر با دسترسی انتخاب‌شده ساخته شد";
+    public const string UserCreateFailed     = "ساخت کاربر انجام نشد؛ نام کاربری یکتا و اطلاعات الزامی را بررسی کنید";
+    public const string SelectAllPermissions = "همه دسترسی‌ها";
+    public const string SelectAllDepartments = "همه دپارتمان‌ها";
 
     // ═══════════════════════════════════════════════════════════
     //  BACKUP

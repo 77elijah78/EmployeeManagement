@@ -7,25 +7,28 @@ public class BackupView : UserControl
 {
     private ListBox lstBackups = null!;
     private Label lblMsg = null!;
-    private TextBox txtFolder = null!;
+    private ModernInput txtFolder = null!;
 
     public BackupView() { DoubleBuffered = true; BackColor = ThemeManager.BackDark; AutoScroll = true; BuildUI(); FormKit.WatchRight(this, FormKit.PagePad); }
 
     private void BuildUI()
     {
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
-        // Capped at the window's own width so a narrow window narrows the card instead of
-        // clipping its left edge.
-        int cardW = FormKit.ContentWidth(this, FormKit.PagePad, 700);
+        // Use the full page width while still falling back to a practical size before the view
+        // receives its final docked bounds.
+        int cardW = FormKit.FullContentWidth(this, FormKit.PagePad, 1040);
         int cw = cardW - FormKit.CardPad * 2;
 
         // ── Backup actions card ──
         var card = new Panel { Size = new Size(cardW, 10), BackColor = Color.Transparent };
         FormKit.Right(this, card, FormKit.PagePad, s.Y, cardW);
+        FormKit.FitFullWidth(this, card, FormKit.PagePad, 1040);
         var c = new Stack(card, FormKit.CardPad, 18);
 
         c.Title(S.Backup);
-        txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400), 400, FormKit.CardPad);
+        // A filesystem path is technical text: keep its digits and LTR ordering intact while the
+        // control itself still uses the standard right-aligned, padded input treatment.
+        txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400, rtl: false, usePersianDigits: false), 400, FormKit.CardPad);
         txtFolder.Text = BackupService.GetDefaultBackupFolder();
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 90, FormKit.ControlH);
@@ -68,16 +71,19 @@ public class BackupView : UserControl
         s.Below(card);
 
         // ── Backup history ──
-        s.Section(S.BackupHistory, cardW);
+        var section = s.Section(S.BackupHistory, cardW);
+        FormKit.FitFullWidth(this, section, FormKit.PagePad, 1040);
         int y = s.Y;
 
-        var listHost = new Panel { Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium };
-        listHost.Paint += (s2, e) =>
+        var listHost = new Panel
         {
-            using var pen = new Pen(ThemeManager.Border, 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, listHost.Width - 1, listHost.Height - 1);
+            Size = new Size(cardW, 300), BackColor = ThemeManager.BackMedium,
+            // Keep the docked native list inside the 1.5px outline instead of painting over it.
+            Padding = new Padding(FormKit.BorderInset),
         };
+        listHost.Paint += (s2, e) => FormKit.DrawFrame(e.Graphics, ThemeManager.Border, listHost.ClientRectangle);
         FormKit.Right(this, listHost, FormKit.PagePad, y, cardW);
+        FormKit.FitFullWidth(this, listHost, FormKit.PagePad, 1040);
 
         lstBackups = new ListBox
         {
@@ -102,7 +108,7 @@ public class BackupView : UserControl
         foreach (var f in files)
         {
             var info = new FileInfo(f);
-            lstBackups.Items.Add($"{info.Name}    |    {info.CreationTime:yyyy-MM-dd HH:mm}    |    {info.Length / 1024:N0} KB");
+            lstBackups.Items.Add(PersianDigits.ToPersian($"{info.Name}    |    {info.CreationTime:yyyy-MM-dd HH:mm}    |    {info.Length / 1024:N0} KB"));
         }
     }
 

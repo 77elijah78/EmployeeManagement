@@ -30,6 +30,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Employees_CompanyCode'
     ON dbo.Employees(CompanyCode);
 GO
 
+-- Active/recycle-bin employee lists
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Employees_IsDeleted')
+    CREATE NONCLUSTERED INDEX IX_Employees_IsDeleted
+    ON dbo.Employees(IsDeleted, DeletedAt DESC);
+GO
+
 -- Orders by employee
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Orders_EmployeeId')
     CREATE NONCLUSTERED INDEX IX_Orders_EmployeeId 

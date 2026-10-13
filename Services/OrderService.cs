@@ -6,14 +6,91 @@ namespace EmployeeManagement.Services;
 
 public static class OrderService
 {
-    public static List<Order> GetAll() => AppSettings.UseMockData ? MockGetAll() : SqlGetAll();
-    public static List<Order> GetByEmployee(int empId) => AppSettings.UseMockData ? MockGetByEmp(empId) : SqlGetByEmp(empId);
-    public static List<Order> GetByDateRange(DateTime from, DateTime to) => AppSettings.UseMockData ? MockGetByRange(from, to) : SqlGetByRange(from, to);
-    public static List<Order> GetByStatus(string status) => AppSettings.UseMockData ? MockGetByStatus(status) : SqlGetByStatus(status);
-    public static int Create(Order order) => AppSettings.UseMockData ? MockCreate(order) : SqlCreate(order);
-    public static void UpdateStatus(int id, string status) { if (AppSettings.UseMockData) MockUpdateStatus(id, status); else SqlUpdateStatus(id, status); }
-    public static void Delete(int id) { if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id); }
-    public static DashboardStats GetDashboardStats() => AppSettings.UseMockData ? MockStats() : SqlStats();
+    public static List<Order> GetAll()
+    {
+        AuthorizationService.Demand(AppPermission.ViewOrders);
+        return FilterByScope(AppSettings.UseMockData ? MockGetAll() : SqlGetAll());
+    }
+
+    public static List<Order> GetByEmployee(int empId)
+    {
+        AuthorizationService.Demand(AppPermission.ViewOrders);
+        return FilterByScope(AppSettings.UseMockData ? MockGetByEmp(empId) : SqlGetByEmp(empId));
+    }
+
+    public static List<Order> GetByDateRange(DateTime from, DateTime to)
+    {
+        AuthorizationService.Demand(AppPermission.ViewOrders);
+        return FilterByScope(AppSettings.UseMockData ? MockGetByRange(from, to) : SqlGetByRange(from, to));
+    }
+
+    public static List<Order> GetByStatus(string status)
+    {
+        AuthorizationService.Demand(AppPermission.ViewOrders);
+        return FilterByScope(AppSettings.UseMockData ? MockGetByStatus(status) : SqlGetByStatus(status));
+    }
+
+    public static int Create(Order order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        AuthorizationService.Demand(AppPermission.CreateOrders);
+        DemandOrderEmployeeScope(order.EmployeeId);
+        return AppSettings.UseMockData ? MockCreate(order) : SqlCreate(order);
+    }
+
+    public static void UpdateStatus(int id, string status)
+    {
+        AuthorizationService.Demand(AppPermission.CreateOrders);
+        DemandOrderScope(id);
+        if (AppSettings.UseMockData) MockUpdateStatus(id, status); else SqlUpdateStatus(id, status);
+    }
+
+    public static void Delete(int id)
+    {
+        AuthorizationService.Demand(AppPermission.CreateOrders);
+        DemandOrderScope(id);
+        if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
+    }
+
+    /// <summary>Returns dashboard counts without allowing a scoped account to infer other departments' data.</summary>
+    public static DashboardStats GetDashboardStats()
+    {
+        AuthorizationService.Demand(AppPermission.ViewDashboard);
+        if (AuthService.CurrentUser is null || AuthorizationService.IsRoot())
+            return AppSettings.UseMockData ? MockStats() : SqlStats();
+
+        var scopedEmployees = AuthorizationService.FilterEmployees(EmployeeService.GetAllForImportValidation()).ToList();
+        var scopedOrders = FilterByScope(AppSettings.UseMockData ? MockGetAll() : SqlGetAll());
+        DateTime now = DateTime.Now;
+        var (remote, inCompany) = TimeRecordService.GetSummary(
+            from: new DateTime(now.Year, now.Month, 1), to: now);
+        return new DashboardStats
+        {
+            TotalEmployees = scopedEmployees.Count(employee => employee.IsActive && !employee.IsDeleted),
+            ActiveOrders = scopedOrders.Count(order => order.Status is "Pending" or "InProgress"),
+            CompletedOrders = scopedOrders.Count(order => order.Status == "Completed"),
+            RemoteDaysThisMonth = remote,
+            InCompanyDaysThisMonth = inCompany,
+            DepartmentCount = EmployeeService.GetDepartments().Count,
+        };
+    }
+
+    private static List<Order> FilterByScope(IEnumerable<Order> orders)
+        => orders.Where(order => AuthorizationService.CanAccessDepartment(order.EmployeeDepartment)).ToList();
+
+    private static void DemandOrderEmployeeScope(int employeeId)
+    {
+        Employee? employee = EmployeeService.GetAllForImportValidation().FirstOrDefault(item => item.Id == employeeId);
+        if (employee is null || !AuthorizationService.CanAccessDepartment(employee.Department))
+            throw new UnauthorizedAccessException("به کارمند انتخاب‌شده دسترسی ندارید.");
+    }
+
+    private static void DemandOrderScope(int orderId)
+    {
+        Order? order = (AppSettings.UseMockData ? MockGetAll() : SqlGetAll()).FirstOrDefault(item => item.Id == orderId);
+        if (order is null || !AuthorizationService.CanAccessDepartment(order.EmployeeDepartment))
+            throw new UnauthorizedAccessException("به این حکم دسترسی ندارید.");
+    }
 
     // ════════════════════ MOCK ════════════════════
     private static List<Order> MockGetAll() => MockDataStore.Orders.OrderByDescending(o => o.CreatedAt).ToList();
@@ -52,7 +129,7 @@ public static class OrderService
             from: new DateTime(now.Year, now.Month, 1), to: now);
         return new DashboardStats
         {
-            TotalEmployees = MockDataStore.Employees.Count(e => e.IsActive),
+            TotalEmployees = MockDataStore.Employees.Count(e => e.IsActive && !e.IsDeleted),
             ActiveOrders = MockDataStore.Orders.Count(o => o.Status is "Pending" or "InProgress"),
             CompletedOrders = MockDataStore.Orders.Count(o => o.Status == "Completed"),
             RemoteDaysThisMonth = remote,
@@ -78,7 +155,7 @@ public static class OrderService
         using var c = DatabaseHelper.GetConnection(); c.Open();
         return new DashboardStats
         {
-            TotalEmployees = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Employees WHERE IsActive=1"),
+            TotalEmployees = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Employees WHERE IsActive=1 AND IsDeleted=0"),
             ActiveOrders = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Orders WHERE Status IN('Pending','InProgress')"),
             CompletedOrders = c.ExecuteScalar<int>("SELECT COUNT(*) FROM dbo.Orders WHERE Status='Completed'"),
             RemoteDaysThisMonth = c.ExecuteScalar<double>("SELECT ISNULL(SUM(Hours),0) FROM dbo.TimeLogs WHERE Category='Remote' AND MONTH(LogDate)=MONTH(GETDATE()) AND YEAR(LogDate)=YEAR(GETDATE())"),
