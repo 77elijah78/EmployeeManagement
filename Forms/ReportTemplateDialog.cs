@@ -5,25 +5,56 @@ using EmployeeManagement.Services;
 namespace EmployeeManagement.Forms;
 
 /// <summary>
-/// Lets a user choose a Word/Excel report template, inspect the real source layout, and define a
-/// precise repeating Excel data region. Excel mappings are stored beside the layout rather than
-/// rewriting the user's original file; Word/Excel can be opened in their native application for
-/// pixel-accurate graphical personalisation.
+/// Lightweight configuration for a user-owned report template. The document is deliberately not
+/// rendered in this dialog: Excel and Word remain the authoring surface for all visual design,
+/// while this form only stores the small set of export settings and provides copyable Persian
+/// tokens.
 /// </summary>
 public class ReportTemplateDialog : Form
 {
     private readonly string reportKey;
     private readonly IReadOnlyList<string> fields;
+    private readonly List<TemplateFieldOption> fieldOptions;
     private ReportTemplateLayout layout;
 
-    private Panel top = null!, previewPanel = null!;
-    private ModernInput txtTemplatePath = null!, txtStartRow = null!, txtStartColumn = null!, txtMinimumRows = null!, txtMaximumRows = null!;
-    private ComboBox cmbSheet = null!, cmbField = null!;
-    private ModernTextLabel lblHint = null!, lblPreviewInfo = null!, lblStatus = null!, lblSelectedCell = null!;
-    private Label lblSheet = null!, lblStart = null!, lblStartColumn = null!, lblMinimum = null!, lblMaximum = null!, lblField = null!;
-    private RoundedButton btnOpenEditor = null!, btnReload = null!, btnPlaceField = null!, btnRemoveField = null!, btnCopyField = null!;
-    private DataGridView excelPreview = null!;
-    private RichTextBox wordPreview = null!;
+    private Panel setupPanel = null!;
+    private Panel tokenPanel = null!;
+    private Panel bottomPanel = null!;
+
+    private ModernInput txtTemplatePath = null!;
+    private ModernInput txtStartRow = null!;
+    private ModernInput txtStartColumn = null!;
+    private ModernInput txtEndRow = null!;
+    private ModernInput txtMinimumRows = null!;
+    private ModernInput txtMaximumRows = null!;
+    private ModernInput txtFieldSearch = null!;
+    private ModernInput txtSelectedToken = null!;
+
+    private ComboBox cmbSheet = null!;
+    private ListBox lstFields = null!;
+
+    private ModernTextLabel lblTitle = null!;
+    private ModernTextLabel lblHint = null!;
+    private ModernTextLabel lblPath = null!;
+    private ModernTextLabel lblSheet = null!;
+    private ModernTextLabel lblStartRow = null!;
+    private ModernTextLabel lblStartColumn = null!;
+    private ModernTextLabel lblEndRow = null!;
+    private ModernTextLabel lblMinimumRows = null!;
+    private ModernTextLabel lblMaximumRows = null!;
+    private ModernTextLabel lblSheetHint = null!;
+    private ModernTextLabel lblFields = null!;
+    private ModernTextLabel lblFieldsHint = null!;
+    private ModernTextLabel lblFieldSearch = null!;
+    private ModernTextLabel lblSelectedToken = null!;
+    private ModernTextLabel lblStatus = null!;
+
+    private RoundedButton btnBrowse = null!;
+    private RoundedButton btnOpenEditor = null!;
+    private RoundedButton btnLoadSheets = null!;
+    private RoundedButton btnCopyField = null!;
+    private RoundedButton btnSave = null!;
+    private RoundedButton btnCancel = null!;
 
     /// <summary>Set only after the user confirms a valid template layout.</summary>
     public ReportTemplateLayout SelectedLayout { get; private set; } = new();
@@ -34,225 +65,205 @@ public class ReportTemplateDialog : Form
         this.fields = fields
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        fieldOptions = this.fields
+            .Concat(ReportTemplateService.GeneralFields)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(field => new TemplateFieldOption(field))
+            .ToList();
+
         layout = ReportTemplateLayoutStore.Load(reportKey);
         layout.FieldPlacements ??= [];
 
         Text = $"{S.ConfigureTemplate} — {reportTitle}";
         StartPosition = FormStartPosition.CenterParent;
-        MinimumSize = new Size(840, 620);
-        Size = new Size(1100, 780);
+        MinimumSize = new Size(820, 620);
+        Size = new Size(960, 720);
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
+
         BuildUI(reportTitle);
         ApplyLayoutToInputs();
-        if (File.Exists(layout.TemplatePath)) LoadTemplatePreview();
     }
 
     private void BuildUI(string reportTitle)
     {
-        top = new Panel { Dock = DockStyle.Top, Height = 370, BackColor = ThemeManager.BackDark };
-        Controls.Add(top);
+        // Add the fill region first. The top and bottom regions are then laid out around it by
+        // WinForms without loading, parsing, or drawing any part of the selected document.
+        tokenPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(FormKit.PagePad),
+            BackColor = ThemeManager.BackCard,
+        };
+        tokenPanel.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, tokenPanel.ClientRectangle);
+        Controls.Add(tokenPanel);
 
-        var title = FormKit.Title($"{S.ConfigureTemplate} — {reportTitle}");
-        title.Name = "Title";
-        top.Controls.Add(title);
+        bottomPanel = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = FormKit.ControlH + FormKit.PagePad * 2,
+            BackColor = ThemeManager.BackDark,
+        };
+        Controls.Add(bottomPanel);
+
+        setupPanel = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 332,
+            BackColor = ThemeManager.BackDark,
+        };
+        Controls.Add(setupPanel);
+
+        BuildSetupPanel(reportTitle);
+        BuildTokenPanel();
+        BuildBottomPanel();
+
+        // Docking can raise Resize while a panel is being created. Subscribe only once every
+        // referenced child exists, which makes opening the dialog deterministic and immediate.
+        setupPanel.Resize += (sender, args) => LayoutSetupPanel();
+        tokenPanel.Resize += (sender, args) => LayoutTokenPanel();
+        bottomPanel.Resize += (sender, args) => LayoutBottomPanel();
+        LayoutSetupPanel();
+        LayoutTokenPanel();
+        LayoutBottomPanel();
+    }
+
+    private void BuildSetupPanel(string reportTitle)
+    {
+        lblTitle = FormKit.Title($"{S.ConfigureTemplate} — {reportTitle}");
+        setupPanel.Controls.Add(lblTitle);
 
         lblHint = new ModernTextLabel
         {
-            Name = "Hint",
             Font = ThemeManager.Small,
             ForeColor = ThemeManager.TextSecondary,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
         };
-        top.Controls.Add(lblHint);
+        setupPanel.Controls.Add(lblHint);
 
-        var pathCaption = FormKit.Caption(S.TemplateFile);
-        pathCaption.Name = "PathCaption";
-        top.Controls.Add(pathCaption);
-
+        lblPath = FormKit.Caption(S.TemplateFile);
+        setupPanel.Controls.Add(lblPath);
         txtTemplatePath = UIFactory.ModernTextBox(0, 0, 300, rtl: false, usePersianDigits: false);
-        txtTemplatePath.Name = "TemplatePath";
         txtTemplatePath.PlaceholderText = "C:\\Templates\\Report.xlsx";
-        txtTemplatePath.Leave += (sender, args) => LoadTemplatePreview();
-        top.Controls.Add(txtTemplatePath);
+        txtTemplatePath.Leave += (sender, args) => RefreshTemplateKind();
+        setupPanel.Controls.Add(txtTemplatePath);
 
-        var browse = UIFactory.GhostButton(S.BrowseFile, 0, 0, 108, FormKit.InputH);
-        browse.Name = "Browse";
-        browse.Click += BtnBrowse_Click;
-        top.Controls.Add(browse);
+        btnBrowse = UIFactory.GhostButton(S.BrowseFile, 0, 0, 112, FormKit.InputH);
+        btnBrowse.Click += BtnBrowse_Click;
+        setupPanel.Controls.Add(btnBrowse);
 
-        btnOpenEditor = UIFactory.GhostButton(S.OpenTemplateEditor, 0, 0, 154, FormKit.InputH);
-        btnOpenEditor.Name = "OpenEditor";
+        btnOpenEditor = UIFactory.GhostButton(S.OpenTemplateEditor, 0, 0, 174, FormKit.InputH);
         btnOpenEditor.Click += BtnOpenEditor_Click;
-        top.Controls.Add(btnOpenEditor);
-
-        btnReload = UIFactory.GhostButton(S.RefreshPreview, 0, 0, 128, FormKit.InputH);
-        btnReload.Name = "Reload";
-        btnReload.Click += (sender, args) => LoadTemplatePreview();
-        top.Controls.Add(btnReload);
+        setupPanel.Controls.Add(btnOpenEditor);
 
         lblSheet = FormKit.Caption(S.TemplateSheet);
-        lblSheet.Name = "SheetCaption";
-        top.Controls.Add(lblSheet);
+        setupPanel.Controls.Add(lblSheet);
         cmbSheet = UIFactory.ModernCombo(0, 0, 180);
-        cmbSheet.Name = "Sheet";
-        cmbSheet.SelectedIndexChanged += CmbSheet_SelectedIndexChanged;
-        top.Controls.Add(cmbSheet);
+        setupPanel.Controls.Add(cmbSheet);
+        btnLoadSheets = UIFactory.GhostButton(S.LoadTemplateSheets, 0, 0, 138, FormKit.InputH);
+        btnLoadSheets.Click += BtnLoadSheets_Click;
+        setupPanel.Controls.Add(btnLoadSheets);
 
-        lblStart = FormKit.Caption(S.DataStartRow);
-        lblStart.Name = "StartCaption";
-        top.Controls.Add(lblStart);
+        lblStartRow = FormKit.Caption(S.DataStartRow);
+        setupPanel.Controls.Add(lblStartRow);
         txtStartRow = NumericInput();
-        txtStartRow.Name = "Start";
-        txtStartRow.TextChanged += (sender, args) => HighlightConfiguredRegion();
-        top.Controls.Add(txtStartRow);
+        setupPanel.Controls.Add(txtStartRow);
 
         lblStartColumn = FormKit.Caption(S.DataStartColumn);
-        lblStartColumn.Name = "StartColumnCaption";
-        top.Controls.Add(lblStartColumn);
+        setupPanel.Controls.Add(lblStartColumn);
         txtStartColumn = ColumnInput();
-        txtStartColumn.Name = "StartColumn";
-        txtStartColumn.TextChanged += (sender, args) => HighlightConfiguredRegion();
-        top.Controls.Add(txtStartColumn);
+        setupPanel.Controls.Add(txtStartColumn);
 
-        lblMinimum = FormKit.Caption(S.MinimumRowsPerSheet);
-        lblMinimum.Name = "MinimumCaption";
-        top.Controls.Add(lblMinimum);
+        lblEndRow = FormKit.Caption(S.DataEndRow);
+        setupPanel.Controls.Add(lblEndRow);
+        txtEndRow = NumericInput();
+        setupPanel.Controls.Add(txtEndRow);
+
+        lblMinimumRows = FormKit.Caption(S.MinimumRowsPerSheet);
+        setupPanel.Controls.Add(lblMinimumRows);
         txtMinimumRows = NumericInput();
-        txtMinimumRows.Name = "Minimum";
-        top.Controls.Add(txtMinimumRows);
+        setupPanel.Controls.Add(txtMinimumRows);
 
-        lblMaximum = FormKit.Caption(S.MaximumRowsPerSheet);
-        lblMaximum.Name = "MaximumCaption";
-        top.Controls.Add(lblMaximum);
+        lblMaximumRows = FormKit.Caption(S.MaximumRowsPerSheet);
+        setupPanel.Controls.Add(lblMaximumRows);
         txtMaximumRows = NumericInput();
-        txtMaximumRows.Name = "Maximum";
-        top.Controls.Add(txtMaximumRows);
+        setupPanel.Controls.Add(txtMaximumRows);
 
-        lblField = FormKit.Caption(S.SelectTemplateField, color: ThemeManager.TextMuted, font: ThemeManager.SmallBold);
-        lblField.Name = "FieldCaption";
-        top.Controls.Add(lblField);
-        cmbField = UIFactory.ModernCombo(0, 0, 280);
-        cmbField.Name = "Field";
-        foreach (string field in this.fields.Concat(ReportTemplateService.GeneralFields)
-            .Distinct(StringComparer.OrdinalIgnoreCase))
-            cmbField.Items.Add(new TemplateFieldOption(field));
-        if (cmbField.Items.Count > 0) cmbField.SelectedIndex = 0;
-        top.Controls.Add(cmbField);
-
-        btnPlaceField = UIFactory.AccentButton(S.PlaceTemplateField, 0, 0, 134, FormKit.InputH);
-        btnPlaceField.Name = "PlaceField";
-        btnPlaceField.Click += BtnPlaceField_Click;
-        top.Controls.Add(btnPlaceField);
-
-        btnRemoveField = UIFactory.GhostButton(S.RemoveTemplateField, 0, 0, 132, FormKit.InputH);
-        btnRemoveField.Name = "RemoveField";
-        btnRemoveField.Click += BtnRemoveField_Click;
-        top.Controls.Add(btnRemoveField);
-
-        btnCopyField = UIFactory.GhostButton(S.CopyTemplateField, 0, 0, 108, FormKit.InputH);
-        btnCopyField.Name = "CopyField";
-        btnCopyField.Click += BtnCopyField_Click;
-        top.Controls.Add(btnCopyField);
-
-        lblSelectedCell = new ModernTextLabel
+        lblSheetHint = new ModernTextLabel
         {
-            Name = "SelectedCell",
-            Font = ThemeManager.Tiny,
-            ForeColor = ThemeManager.TextMuted,
-            BackColor = Color.Transparent,
-            TextAlign = ContentAlignment.MiddleLeft,
-        };
-        top.Controls.Add(lblSelectedCell);
-
-        // Subscribe only after every control used by LayoutTopControls exists. Docking the panel
-        // can raise Resize immediately, before the form has finished creating its children.
-        top.Resize += (sender, args) => LayoutTopControls();
-
-        previewPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(FormKit.PagePad), BackColor = ThemeManager.BackDark };
-        Controls.Add(previewPanel);
-        var previewTitle = FormKit.Caption(S.TemplatePreview, color: ThemeManager.TextPrimary, font: ThemeManager.BodyBold);
-        previewTitle.Dock = DockStyle.Top;
-        previewTitle.Height = FormKit.CaptionH + 4;
-        previewPanel.Controls.Add(previewTitle);
-
-        lblPreviewInfo = new ModernTextLabel
-        {
-            Dock = DockStyle.Top,
-            Height = FormKit.CaptionH + 4,
+            Text = S.DataEndRowHint,
             Font = ThemeManager.Tiny,
             ForeColor = ThemeManager.TextMuted,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
         };
-        previewPanel.Controls.Add(lblPreviewInfo);
+        setupPanel.Controls.Add(lblSheetHint);
+    }
 
-        var previewFrame = new Panel
+    private void BuildTokenPanel()
+    {
+        lblFields = FormKit.Caption(S.TemplateFields, color: ThemeManager.TextPrimary, font: ThemeManager.BodyBold);
+        tokenPanel.Controls.Add(lblFields);
+
+        lblFieldsHint = new ModernTextLabel
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(FormKit.BorderInset),
-            BackColor = ThemeManager.BackMedium,
+            Text = S.TemplateWorkflowHint,
+            Font = ThemeManager.Tiny,
+            ForeColor = ThemeManager.TextMuted,
+            BackColor = Color.Transparent,
+            TextAlign = ContentAlignment.MiddleRight,
         };
-        previewFrame.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, previewFrame.ClientRectangle);
-        previewPanel.Controls.Add(previewFrame);
+        tokenPanel.Controls.Add(lblFieldsHint);
 
-        excelPreview = UIFactory.ModernGrid();
-        excelPreview.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        excelPreview.RowHeadersVisible = true;
-        excelPreview.RowHeadersWidth = 54;
-        excelPreview.ReadOnly = true;
-        excelPreview.MultiSelect = false;
-        excelPreview.SelectionMode = DataGridViewSelectionMode.CellSelect;
-        excelPreview.Visible = false;
-        excelPreview.SelectionChanged += (sender, args) => UpdateSelectedCellLabel();
-        previewFrame.Controls.Add(excelPreview);
+        lblFieldSearch = FormKit.Caption(S.TemplateFieldSearch);
+        tokenPanel.Controls.Add(lblFieldSearch);
+        txtFieldSearch = UIFactory.ModernTextBox(0, 0, 300);
+        txtFieldSearch.PlaceholderText = S.TemplateFieldSearch;
+        txtFieldSearch.TextChanged += (sender, args) => PopulateFieldList();
+        tokenPanel.Controls.Add(txtFieldSearch);
 
-        // The native editor button is intentionally offered alongside this bounded structural
-        // preview. Word's floating shapes, section geometry, headers and other drawing features
-        // can then be seen and edited exactly rather than approximated by a plain text control.
-        wordPreview = new RichTextBox
-        {
-            Dock = DockStyle.Fill,
-            ReadOnly = true,
-            BorderStyle = BorderStyle.None,
-            BackColor = Color.FromArgb(252, 252, 250),
-            ForeColor = Color.FromArgb(32, 39, 52),
-            Font = ThemeManager.Body,
-            RightToLeft = RightToLeft.Yes,
-            ScrollBars = RichTextBoxScrollBars.Vertical,
-            WordWrap = true,
-            DetectUrls = false,
-            Visible = false,
-        };
-        previewFrame.Controls.Add(wordPreview);
+        lstFields = UIFactory.ModernList(300, FormKit.ListH);
+        lstFields.SelectedIndexChanged += (sender, args) => UpdateSelectedToken();
+        tokenPanel.Controls.Add(lstFields);
 
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = FormKit.ControlH + FormKit.PagePad * 2, BackColor = ThemeManager.BackDark };
-        Controls.Add(bottom);
+        lblSelectedToken = FormKit.Caption(S.SelectedTemplateToken);
+        tokenPanel.Controls.Add(lblSelectedToken);
+        txtSelectedToken = UIFactory.ModernTextBox(0, 0, 300);
+        txtSelectedToken.ReadOnly = true;
+        txtSelectedToken.TabStop = false;
+        tokenPanel.Controls.Add(txtSelectedToken);
+
+        btnCopyField = UIFactory.AccentButton(S.CopyTemplateField, 0, 0, 126, FormKit.InputH);
+        btnCopyField.Click += BtnCopyField_Click;
+        tokenPanel.Controls.Add(btnCopyField);
+
+        PopulateFieldList();
+    }
+
+    private void BuildBottomPanel()
+    {
         lblStatus = new ModernTextLabel
         {
-            Name = "Status",
             Font = ThemeManager.Small,
             ForeColor = ThemeManager.Danger,
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
         };
-        bottom.Controls.Add(lblStatus);
-        var save = UIFactory.AccentButton(S.SaveAndUseTemplate, 0, 0, 190, FormKit.ControlH);
-        save.Name = "Save";
-        save.Click += BtnSave_Click;
-        bottom.Controls.Add(save);
-        var cancel = UIFactory.GhostButton(S.Cancel, 0, 0, 115, FormKit.ControlH);
-        cancel.Name = "Cancel";
-        cancel.Click += (sender, args) => Close();
-        bottom.Controls.Add(cancel);
-        // The bottom panel can also resize as soon as it is docked, so attach after Save/Cancel
-        // have been created and lay it out once explicitly.
-        bottom.Resize += (sender, args) => LayoutBottomControls(bottom);
+        bottomPanel.Controls.Add(lblStatus);
 
-        LayoutTopControls();
-        LayoutBottomControls(bottom);
+        btnSave = UIFactory.AccentButton(S.SaveAndUseTemplate, 0, 0, 190, FormKit.ControlH);
+        btnSave.Click += BtnSave_Click;
+        bottomPanel.Controls.Add(btnSave);
+
+        btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 115, FormKit.ControlH);
+        btnCancel.Click += (sender, args) =>
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        };
+        bottomPanel.Controls.Add(btnCancel);
     }
 
     private static ModernInput NumericInput()
@@ -269,77 +280,98 @@ public class ReportTemplateDialog : Form
         return input;
     }
 
-    private void LayoutTopControls()
+    private void LayoutSetupPanel()
     {
         const int margin = FormKit.PagePad;
         const int gap = FormKit.ColGap;
-        int width = Math.Max(1, top.ClientSize.Width);
+        int width = Math.Max(1, setupPanel.ClientSize.Width);
         int contentWidth = Math.Max(1, width - margin * 2);
-        if (top.Controls["Title"] is not Control title ||
-            top.Controls["PathCaption"] is not Control pathCaption ||
-            top.Controls["Browse"] is not Control browse ||
-            top.Controls["OpenEditor"] is not Control openEditor ||
-            top.Controls["Reload"] is not Control reload)
-            return;
 
-        title.Location = new Point(width - margin - title.Width, 12);
+        lblTitle.Location = new Point(width - margin - lblTitle.Width, 12);
+        lblHint.MaximumSize = new Size(contentWidth, 44);
+        lblHint.Location = new Point(margin, 40);
+        lblHint.Size = new Size(contentWidth, 44);
 
-        lblHint.Location = new Point(margin, 39);
-        lblHint.Size = new Size(contentWidth, 39);
-
-        pathCaption.Location = new Point(width - margin - pathCaption.Width, 82);
+        lblPath.Location = new Point(width - margin - lblPath.Width, 91);
+        int pathTop = 112;
         int right = width - margin;
-        browse.Location = new Point(right - browse.Width, 104);
-        right = browse.Left - gap;
-        openEditor.Location = new Point(right - openEditor.Width, 104);
-        right = openEditor.Left - gap;
-        reload.Location = new Point(right - reload.Width, 104);
-        txtTemplatePath.Location = new Point(margin, 104);
-        txtTemplatePath.Width = Math.Max(150, reload.Left - gap - margin);
+        btnBrowse.Location = new Point(right - btnBrowse.Width, pathTop);
+        right = btnBrowse.Left - gap;
+        btnOpenEditor.Location = new Point(right - btnOpenEditor.Width, pathTop);
+        txtTemplatePath.Location = new Point(margin, pathTop);
+        txtTemplatePath.Width = Math.Max(160, btnOpenEditor.Left - gap - margin);
 
-        const int firstRowTop = 157;
-        int fieldWidth = Math.Max(130, (contentWidth - gap * 2) / 3);
-        PlaceField(lblSheet, cmbSheet, 0, fieldWidth, firstRowTop, width, margin, gap);
-        PlaceField(lblStart, txtStartRow, 1, fieldWidth, firstRowTop, width, margin, gap);
-        PlaceField(lblStartColumn, txtStartColumn, 2, fieldWidth, firstRowTop, width, margin, gap);
+        if (!txtStartRow.Visible) return;
 
-        const int secondRowTop = 226;
-        PlaceField(lblMinimum, txtMinimumRows, 0, fieldWidth, secondRowTop, width, margin, gap);
-        PlaceField(lblMaximum, txtMaximumRows, 1, fieldWidth, secondRowTop, width, margin, gap);
+        int fieldWidth = Math.Max(150, (contentWidth - gap * 2) / 3);
+        const int firstCaptionTop = 173;
+        LayoutSheetField(fieldWidth, firstCaptionTop, width, margin, gap);
+        LayoutField(lblStartRow, txtStartRow, 1, fieldWidth, firstCaptionTop, width, margin, gap);
+        LayoutField(lblStartColumn, txtStartColumn, 2, fieldWidth, firstCaptionTop, width, margin, gap);
 
-        const int fieldTop = 295;
-        lblField.Location = new Point(width - margin - lblField.Width, fieldTop);
-        lblSelectedCell.Location = new Point(margin, fieldTop);
-        lblSelectedCell.Size = new Size(Math.Max(1, width - margin - lblField.Width - gap - margin), FormKit.CaptionH);
+        const int secondCaptionTop = 245;
+        LayoutField(lblEndRow, txtEndRow, 0, fieldWidth, secondCaptionTop, width, margin, gap);
+        LayoutField(lblMinimumRows, txtMinimumRows, 1, fieldWidth, secondCaptionTop, width, margin, gap);
+        LayoutField(lblMaximumRows, txtMaximumRows, 2, fieldWidth, secondCaptionTop, width, margin, gap);
 
-        right = width - margin;
-        btnCopyField.Location = new Point(right - btnCopyField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
-        right = btnCopyField.Left - gap;
-        btnRemoveField.Location = new Point(right - btnRemoveField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
-        right = btnRemoveField.Left - gap;
-        btnPlaceField.Location = new Point(right - btnPlaceField.Width, fieldTop + lblField.Height + FormKit.LabelGap);
-        cmbField.Location = new Point(margin, fieldTop + lblField.Height + FormKit.LabelGap);
-        cmbField.Width = Math.Max(150, btnPlaceField.Left - gap - margin);
+        lblSheetHint.MaximumSize = new Size(contentWidth, 32);
+        lblSheetHint.Location = new Point(margin, 315);
+        lblSheetHint.Size = new Size(contentWidth, 32);
     }
 
-    private static void PlaceField(Control label, Control input, int index, int fieldWidth, int top, int panelWidth, int margin, int gap)
+    private void LayoutSheetField(int fieldWidth, int captionTop, int panelWidth, int margin, int gap)
+    {
+        int right = panelWidth - margin;
+        lblSheet.Location = new Point(right - lblSheet.Width, captionTop);
+
+        int inputTop = captionTop + lblSheet.Height + FormKit.LabelGap;
+        btnLoadSheets.Location = new Point(right - btnLoadSheets.Width, inputTop);
+        cmbSheet.Location = new Point(right - fieldWidth, inputTop);
+        cmbSheet.Width = Math.Max(80, btnLoadSheets.Left - gap - cmbSheet.Left);
+    }
+
+    private static void LayoutField(Control caption, Control input, int index, int fieldWidth,
+        int captionTop, int panelWidth, int margin, int gap)
     {
         int right = panelWidth - margin - index * (fieldWidth + gap);
-        label.Location = new Point(right - label.Width, top);
-        input.Location = new Point(right - fieldWidth, top + label.Height + FormKit.LabelGap);
+        caption.Location = new Point(right - caption.Width, captionTop);
+        input.Location = new Point(right - fieldWidth, captionTop + caption.Height + FormKit.LabelGap);
         input.Width = fieldWidth;
     }
 
-    private void LayoutBottomControls(Panel bottom)
+    private void LayoutTokenPanel()
     {
         const int margin = FormKit.PagePad;
-        if (bottom.Controls["Save"] is not Control save || bottom.Controls["Cancel"] is not Control cancel)
-            return;
+        int width = Math.Max(1, tokenPanel.ClientSize.Width);
+        int height = Math.Max(1, tokenPanel.ClientSize.Height);
+        int contentWidth = Math.Max(1, width - margin * 2);
 
-        save.Location = new Point(bottom.ClientSize.Width - margin - save.Width, margin);
-        cancel.Location = new Point(save.Left - FormKit.ItemGap - cancel.Width, margin);
+        lblFields.Location = new Point(width - margin - lblFields.Width, 12);
+        lblFieldsHint.Location = new Point(margin, 39);
+        lblFieldsHint.Size = new Size(contentWidth, 28);
+
+        lblFieldSearch.Location = new Point(width - margin - lblFieldSearch.Width, 74);
+        txtFieldSearch.Location = new Point(margin, 95);
+        txtFieldSearch.Width = contentWidth;
+
+        int tokenCaptionTop = height - margin - FormKit.ControlH - FormKit.LabelGap - lblSelectedToken.Height;
+        lblSelectedToken.Location = new Point(width - margin - lblSelectedToken.Width, tokenCaptionTop);
+        btnCopyField.Location = new Point(width - margin - btnCopyField.Width, tokenCaptionTop + lblSelectedToken.Height + FormKit.LabelGap);
+        txtSelectedToken.Location = new Point(margin, btnCopyField.Top);
+        txtSelectedToken.Width = Math.Max(160, btnCopyField.Left - FormKit.ColGap - margin);
+
+        int listTop = txtFieldSearch.Bottom + FormKit.RowGapSm;
+        lstFields.Location = new Point(margin, listTop);
+        lstFields.Size = new Size(contentWidth, Math.Max(64, lblSelectedToken.Top - FormKit.RowGapSm - listTop));
+    }
+
+    private void LayoutBottomPanel()
+    {
+        const int margin = FormKit.PagePad;
+        btnSave.Location = new Point(bottomPanel.ClientSize.Width - margin - btnSave.Width, margin);
+        btnCancel.Location = new Point(btnSave.Left - FormKit.ItemGap - btnCancel.Width, margin);
         lblStatus.Location = new Point(margin, margin);
-        lblStatus.Size = new Size(Math.Max(1, cancel.Left - FormKit.ItemGap - margin), FormKit.ControlH);
+        lblStatus.Size = new Size(Math.Max(1, btnCancel.Left - FormKit.ItemGap - margin), FormKit.ControlH);
     }
 
     private void ApplyLayoutToInputs()
@@ -347,8 +379,76 @@ public class ReportTemplateDialog : Form
         txtTemplatePath.Text = layout.TemplatePath;
         txtStartRow.Text = PersianDigits.ToPersian(layout.DataStartRow.ToString());
         txtStartColumn.Text = ExcelColumnName(Math.Max(1, layout.DataStartColumn));
+        txtEndRow.Text = layout.DataEndRow > 0 ? PersianDigits.ToPersian(layout.DataEndRow.ToString()) : string.Empty;
         txtMinimumRows.Text = PersianDigits.ToPersian(layout.MinimumRowsPerSheet.ToString());
         txtMaximumRows.Text = PersianDigits.ToPersian(layout.MaximumRowsPerSheet.ToString());
+
+        if (!string.IsNullOrWhiteSpace(layout.SheetName))
+        {
+            cmbSheet.Items.Add(layout.SheetName);
+            cmbSheet.SelectedIndex = 0;
+        }
+        RefreshTemplateKind();
+    }
+
+    private void RefreshTemplateKind()
+    {
+        string path = txtTemplatePath.Text.Trim();
+        bool isExcel = ReportTemplateService.IsExcelTemplate(path);
+        bool isWord = WordTemplateSupport.IsWordTemplate(path);
+
+        lblHint.Text = isExcel
+            ? S.TemplateLayoutHint
+            : isWord
+                ? S.WordTemplateLayoutHint
+                : S.TemplateWorkflowHint;
+        UpdateFormatVisibility(isExcel);
+    }
+
+    private void UpdateFormatVisibility(bool isExcel)
+    {
+        lblSheet.Visible = cmbSheet.Visible = btnLoadSheets.Visible = isExcel;
+        lblStartRow.Visible = txtStartRow.Visible = isExcel;
+        lblStartColumn.Visible = txtStartColumn.Visible = isExcel;
+        lblEndRow.Visible = txtEndRow.Visible = isExcel;
+        lblMinimumRows.Visible = txtMinimumRows.Visible = isExcel;
+        lblMaximumRows.Visible = txtMaximumRows.Visible = isExcel;
+        lblSheetHint.Visible = isExcel;
+
+        int wantedHeight = isExcel ? 352 : 170;
+        if (setupPanel.Height != wantedHeight) setupPanel.Height = wantedHeight;
+        LayoutSetupPanel();
+    }
+
+    private void PopulateFieldList()
+    {
+        if (lstFields is null) return;
+
+        string selectedField = (lstFields.SelectedItem as TemplateFieldOption)?.Field ?? string.Empty;
+        string query = txtFieldSearch?.Text.Trim() ?? string.Empty;
+        var matches = fieldOptions.Where(option => option.Matches(query)).ToList();
+
+        lstFields.BeginUpdate();
+        try
+        {
+            lstFields.Items.Clear();
+            foreach (var option in matches) lstFields.Items.Add(option);
+
+            int preferredIndex = matches.FindIndex(option => string.Equals(option.Field, selectedField, StringComparison.OrdinalIgnoreCase));
+            lstFields.SelectedIndex = preferredIndex >= 0 ? preferredIndex : (matches.Count > 0 ? 0 : -1);
+        }
+        finally
+        {
+            lstFields.EndUpdate();
+        }
+        UpdateSelectedToken();
+    }
+
+    private void UpdateSelectedToken()
+    {
+        txtSelectedToken.Text = lstFields.SelectedItem is TemplateFieldOption option
+            ? ReportTemplateService.DisplayToken(option.Field)
+            : string.Empty;
     }
 
     private void BtnBrowse_Click(object? sender, EventArgs e)
@@ -357,17 +457,21 @@ public class ReportTemplateDialog : Form
         {
             Title = S.TemplateFile,
             Filter = "Excel (*.xlsx)|*.xlsx|Word (*.doc;*.docx)|*.doc;*.docx",
-            InitialDirectory = File.Exists(txtTemplatePath.Text) ? Path.GetDirectoryName(txtTemplatePath.Text) : AppSettings.TemplateFolderPath,
+            InitialDirectory = AppSettings.TemplateFolderPath,
         };
         if (picker.ShowDialog() != DialogResult.OK) return;
-        if (!PathsEqual(picker.FileName, layout.TemplatePath))
+
+        if (!PathsEqual(picker.FileName, txtTemplatePath.Text))
         {
-            layout.TemplatePath = picker.FileName;
-            layout.SheetName = string.Empty;
+            // A legacy visual mapping points at coordinates in a particular workbook. Keep it
+            // when the same file is reselected, but never apply it to a newly selected template.
             layout.FieldPlacements.Clear();
+            layout.SheetName = string.Empty;
+            cmbSheet.Items.Clear();
         }
+
         txtTemplatePath.Text = picker.FileName;
-        LoadTemplatePreview();
+        RefreshTemplateKind();
     }
 
     private void BtnOpenEditor_Click(object? sender, EventArgs e)
@@ -390,275 +494,54 @@ public class ReportTemplateDialog : Form
         }
     }
 
-    private void LoadTemplatePreview()
+    private void BtnLoadSheets_Click(object? sender, EventArgs e)
     {
-        lblStatus.Text = string.Empty;
         string path = txtTemplatePath.Text.Trim();
-        if (!File.Exists(path))
+        if (!File.Exists(path) || !ReportTemplateService.IsExcelTemplate(path))
         {
-            excelPreview.Visible = false;
-            wordPreview.Visible = false;
-            lblPreviewInfo.Text = string.Empty;
+            SetStatus(S.TemplateFileRequired);
             return;
-        }
-
-        if (!PathsEqual(layout.TemplatePath, path))
-        {
-            layout.TemplatePath = path;
-            layout.SheetName = string.Empty;
-            layout.FieldPlacements.Clear();
         }
 
         try
         {
-            if (ReportTemplateService.IsExcelTemplate(path))
+            string wanted = cmbSheet.Text;
+            if (string.IsNullOrWhiteSpace(wanted)) wanted = layout.SheetName;
+            var sheets = ReportTemplateService.GetExcelSheetNames(path);
+
+            cmbSheet.BeginUpdate();
+            try
             {
-                lblHint.Text = S.TemplateLayoutHint;
-                PopulateSheets(path);
-                UpdateFormatVisibility(isExcel: true);
-                LoadExcelPreview();
-            }
-            else if (WordTemplateSupport.IsWordTemplate(path))
-            {
-                lblHint.Text = S.WordTemplateLayoutHint;
                 cmbSheet.Items.Clear();
-                UpdateFormatVisibility(isExcel: false);
-                wordPreview.Text = LocalizeTemplateText(ReportTemplateService.ReadWordPreview(path));
-                wordPreview.Visible = true;
-                excelPreview.Visible = false;
-                lblPreviewInfo.Text = Path.GetFileName(path);
+                foreach (string sheet in sheets) cmbSheet.Items.Add(sheet);
+                int selected = sheets.Select((sheet, index) => new { sheet, index })
+                    .FirstOrDefault(item => string.Equals(item.sheet, wanted, StringComparison.OrdinalIgnoreCase))?.index ?? -1;
+                cmbSheet.SelectedIndex = selected >= 0 ? selected : 0;
             }
-            else
+            finally
             {
-                throw new InvalidOperationException(S.TemplateFileRequired);
+                cmbSheet.EndUpdate();
             }
+            ShowStatus(S.TemplateSheetHint, ThemeManager.Success);
         }
         catch (Exception exception)
         {
             SetStatus(exception.Message);
         }
-    }
-
-    private void PopulateSheets(string path)
-    {
-        string current = cmbSheet.Text;
-        var sheets = ReportTemplateService.GetExcelSheetNames(path);
-        cmbSheet.SelectedIndexChanged -= CmbSheet_SelectedIndexChanged;
-        cmbSheet.Items.Clear();
-        foreach (var sheet in sheets) cmbSheet.Items.Add(sheet);
-        string wanted = string.IsNullOrWhiteSpace(current) ? layout.SheetName : current;
-        int selected = sheets.Select((sheet, index) => new { sheet, index })
-            .FirstOrDefault(item => string.Equals(item.sheet, wanted, StringComparison.OrdinalIgnoreCase))?.index ?? -1;
-        cmbSheet.SelectedIndex = selected >= 0 ? selected : 0;
-        cmbSheet.SelectedIndexChanged += CmbSheet_SelectedIndexChanged;
-    }
-
-    private void CmbSheet_SelectedIndexChanged(object? sender, EventArgs e) => LoadExcelPreview();
-
-    private void LoadExcelPreview()
-    {
-        string path = txtTemplatePath.Text.Trim();
-        if (!File.Exists(path) || !ReportTemplateService.IsExcelTemplate(path)) return;
-        try
-        {
-            var preview = ReportTemplateService.ReadExcelPreview(path, cmbSheet.Text);
-            excelPreview.SuspendLayout();
-            excelPreview.Columns.Clear();
-            excelPreview.Rows.Clear();
-            int columns = Math.Max(1, preview.ColumnWidths.Count);
-            for (int column = 0; column < columns; column++)
-            {
-                int width = column < preview.ColumnWidths.Count ? preview.ColumnWidths[column] : 130;
-                excelPreview.Columns.Add(new DataGridViewTextBoxColumn
-                {
-                    Name = "C" + column,
-                    HeaderText = ExcelColumnName(column + 1),
-                    Width = width,
-                });
-            }
-            for (int row = 0; row < preview.Rows.Count; row++)
-            {
-                object[] values = new object[columns];
-                for (int column = 0; column < preview.Rows[row].Count; column++)
-                {
-                    string text = preview.Rows[row][column].Text;
-                    string? mappedField = GetPlacement(cmbSheet.Text, row + 1, column + 1);
-                    values[column] = mappedField is null
-                        ? LocalizeTemplateText(text)
-                        : ReportTemplateService.DisplayToken(mappedField);
-                }
-                int index = excelPreview.Rows.Add(values);
-                var previewRow = excelPreview.Rows[index];
-                previewRow.Height = row < preview.RowHeights.Count ? preview.RowHeights[row] : FormKit.InputH - 4;
-                previewRow.HeaderCell.Value = PersianDigits.ToPersian((row + 1).ToString());
-                for (int column = 0; column < preview.Rows[row].Count; column++)
-                {
-                    var sourceCell = preview.Rows[row][column];
-                    var targetCell = previewRow.Cells[column];
-                    targetCell.Style.BackColor = sourceCell.BackgroundColor ?? ThemeManager.BackInput;
-                    targetCell.Style.ForeColor = sourceCell.ForegroundColor ?? ThemeManager.TextSecondary;
-                    if (sourceCell.Bold) targetCell.Style.Font = ThemeManager.BodyBold;
-                    string? mappedField = GetPlacement(cmbSheet.Text, row + 1, column + 1);
-                    if (mappedField is not null)
-                    {
-                        targetCell.Style.BackColor = ThemeManager.BackCardHover;
-                        targetCell.Style.ForeColor = ThemeManager.Accent;
-                        targetCell.Style.Font = ThemeManager.BodyBold;
-                        targetCell.ToolTipText = $"{S.SelectTemplateField}: {ReportTemplateService.DisplayToken(mappedField)}";
-                    }
-                }
-            }
-            excelPreview.ResumeLayout();
-            HighlightConfiguredRegion();
-            excelPreview.Visible = true;
-            wordPreview.Visible = false;
-            lblPreviewInfo.Text = $"{Path.GetFileName(path)}  ·  {S.TemplateSheet}: {cmbSheet.Text}";
-            UpdateSelectedCellLabel();
-        }
-        catch (Exception exception)
-        {
-            SetStatus(exception.Message);
-        }
-    }
-
-    private void HighlightConfiguredRegion()
-    {
-        if (excelPreview is null || !excelPreview.Visible) return;
-        int startRow = ParsePositive(txtStartRow.Text, 2);
-        int startColumn = ParseColumn(txtStartColumn.Text, 1);
-        foreach (DataGridViewRow row in excelPreview.Rows)
-        {
-            bool isStart = row.Index == startRow - 1;
-            // Keep the actual Excel fills visible. The coloured row-number gutter identifies the
-            // configured data row without washing out a carefully designed template.
-            row.HeaderCell.Value = PersianDigits.ToPersian((row.Index + 1).ToString());
-            row.HeaderCell.Style.BackColor = isStart ? ThemeManager.Accent : ThemeManager.BackMedium;
-            row.HeaderCell.Style.ForeColor = isStart ? Color.White : ThemeManager.TextMuted;
-        }
-        foreach (DataGridViewColumn column in excelPreview.Columns)
-        {
-            bool isStart = column.Index == startColumn - 1;
-            column.HeaderCell.Style.BackColor = isStart ? ThemeManager.Accent : ThemeManager.BackMedium;
-            column.HeaderCell.Style.ForeColor = isStart ? Color.White : ThemeManager.TextMuted;
-        }
-    }
-
-    private void UpdateSelectedCellLabel()
-    {
-        if (excelPreview is null || !excelPreview.Visible || excelPreview.CurrentCell is null)
-        {
-            lblSelectedCell.Text = string.Empty;
-            return;
-        }
-
-        int row = excelPreview.CurrentCell.RowIndex + 1;
-        int column = excelPreview.CurrentCell.ColumnIndex + 1;
-        lblSelectedCell.Text = $"{S.SelectedTemplateCell}: {ExcelColumnName(column)}{PersianDigits.ToPersian(row.ToString())}";
-    }
-
-    private void BtnPlaceField_Click(object? sender, EventArgs e)
-    {
-        if (excelPreview.CurrentCell is null)
-        {
-            SetStatus(S.TemplateCellRequired);
-            return;
-        }
-        if (cmbField.SelectedItem is not TemplateFieldOption option) return;
-
-        int row = excelPreview.CurrentCell.RowIndex + 1;
-        int column = excelPreview.CurrentCell.ColumnIndex + 1;
-        int startRow = ParsePositive(txtStartRow.Text, 2);
-        int startColumn = ParseColumn(txtStartColumn.Text, 1);
-        if (row != startRow)
-        {
-            SetStatus(S.TemplateCellMustBeInDataRow);
-            return;
-        }
-        if (column < startColumn)
-        {
-            SetStatus(S.TemplateCellMustBeInDataRegion);
-            return;
-        }
-
-        layout.FieldPlacements.RemoveAll(placement => placement.Row == row
-            && placement.Column == column
-            && string.Equals(placement.SheetName, cmbSheet.Text, StringComparison.OrdinalIgnoreCase));
-        layout.FieldPlacements.Add(new ReportTemplateFieldPlacement
-        {
-            SheetName = cmbSheet.Text,
-            Row = row,
-            Column = column,
-            Field = option.Field,
-        });
-        LoadExcelPreview();
-    }
-
-    private void BtnRemoveField_Click(object? sender, EventArgs e)
-    {
-        if (excelPreview.CurrentCell is null)
-        {
-            SetStatus(S.TemplateCellRequired);
-            return;
-        }
-
-        int row = excelPreview.CurrentCell.RowIndex + 1;
-        int column = excelPreview.CurrentCell.ColumnIndex + 1;
-        int removed = layout.FieldPlacements.RemoveAll(placement => placement.Row == row
-            && placement.Column == column
-            && string.Equals(placement.SheetName, cmbSheet.Text, StringComparison.OrdinalIgnoreCase));
-        if (removed > 0) LoadExcelPreview();
     }
 
     private void BtnCopyField_Click(object? sender, EventArgs e)
     {
-        if (cmbField.SelectedItem is not TemplateFieldOption option) return;
+        if (string.IsNullOrWhiteSpace(txtSelectedToken.Text)) return;
         try
         {
-            Clipboard.SetText(ReportTemplateService.DisplayToken(option.Field));
+            Clipboard.SetText(txtSelectedToken.Text);
             ShowStatus(S.TemplateFieldCopied, ThemeManager.Success);
         }
         catch (Exception exception)
         {
             SetStatus(exception.Message);
         }
-    }
-
-    private string? GetPlacement(string sheetName, int row, int column)
-        => layout.FieldPlacements
-            .LastOrDefault(placement => placement.Row == row
-                && placement.Column == column
-                && (string.IsNullOrWhiteSpace(placement.SheetName)
-                    || string.Equals(placement.SheetName, sheetName, StringComparison.OrdinalIgnoreCase)))
-            ?.Field;
-
-    private static string LocalizeTemplateText(string text)
-    {
-        string localized = text;
-        foreach (string field in ReportTemplateService.EmployeeFields
-            .Concat(ReportTemplateService.AttendanceFields)
-            .Concat(ReportTemplateService.OrderFields)
-            .Concat(ReportTemplateService.GeneralFields)
-            .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            localized = localized.Replace("{" + field + "}", ReportTemplateService.DisplayToken(field), StringComparison.OrdinalIgnoreCase);
-            if (string.Equals(localized.Trim(), field, StringComparison.OrdinalIgnoreCase))
-                localized = ReportTemplateService.FriendlyFieldName(field);
-        }
-        return localized;
-    }
-
-    private void UpdateFormatVisibility(bool isExcel)
-    {
-        lblSheet.Visible = cmbSheet.Visible = isExcel;
-        lblStart.Visible = txtStartRow.Visible = isExcel;
-        lblStartColumn.Visible = txtStartColumn.Visible = isExcel;
-        lblMinimum.Visible = txtMinimumRows.Visible = isExcel;
-        lblMaximum.Visible = txtMaximumRows.Visible = isExcel;
-        btnPlaceField.Visible = isExcel;
-        btnRemoveField.Visible = isExcel;
-        lblSelectedCell.Visible = isExcel;
-        lblField.Text = isExcel ? S.SelectTemplateField : S.TemplateFields;
-        LayoutTopControls();
     }
 
     private void BtnSave_Click(object? sender, EventArgs e)
@@ -671,28 +554,50 @@ public class ReportTemplateDialog : Form
         }
 
         bool isExcel = ReportTemplateService.IsExcelTemplate(path);
-        int start = ParsePositive(txtStartRow.Text, 2);
+        int startRow = ParsePositive(txtStartRow.Text, 2);
         int startColumn = ParseColumn(txtStartColumn.Text, 1);
         int minimum = ParsePositive(txtMinimumRows.Text, 1);
         int maximum = ParsePositive(txtMaximumRows.Text, 50);
+        int endRow = 0;
+
+        if (isExcel && !TryParseOptionalPositive(txtEndRow.Text, out endRow))
+        {
+            SetStatus(S.InvalidTemplateDataEnd);
+            return;
+        }
+        if (isExcel && endRow > 0 && endRow < startRow)
+        {
+            SetStatus(S.InvalidTemplateDataEnd);
+            return;
+        }
         if (isExcel && maximum < minimum)
         {
             SetStatus(S.InvalidTemplateRows);
             return;
         }
+        if (isExcel && endRow > 0 && minimum > endRow - startRow + 1)
+        {
+            SetStatus(S.DataRegionTooSmall);
+            return;
+        }
 
+        bool pathChanged = !PathsEqual(path, layout.TemplatePath);
         layout = new ReportTemplateLayout
         {
             TemplatePath = path,
             SheetName = isExcel ? cmbSheet.Text : string.Empty,
-            DataStartRow = start,
+            DataStartRow = startRow,
             DataStartColumn = startColumn,
+            DataEndRow = isExcel ? endRow : 0,
             MinimumRowsPerSheet = minimum,
             MaximumRowsPerSheet = maximum,
-            FieldPlacements = isExcel
+            // Mappings made by the former visual editor remain export-compatible. New templates
+            // use the token workflow above and intentionally do not require a cell map.
+            FieldPlacements = isExcel && !pathChanged
                 ? layout.FieldPlacements.Select(placement => placement.Clone()).ToList()
                 : [],
         };
+
         try
         {
             ReportTemplateLayoutStore.Save(reportKey, layout);
@@ -716,6 +621,17 @@ public class ReportTemplateDialog : Form
 
     private static int ParsePositive(string? text, int fallback)
         => int.TryParse(PersianDigits.ToLatin(text).Trim(), out int value) && value > 0 ? value : fallback;
+
+    private static bool TryParseOptionalPositive(string? text, out int value)
+    {
+        string raw = PersianDigits.ToLatin(text).Trim();
+        if (raw.Length == 0)
+        {
+            value = 0;
+            return true;
+        }
+        return int.TryParse(raw, out value) && value > 0;
+    }
 
     private static int ParseColumn(string? text, int fallback)
     {
@@ -760,6 +676,13 @@ public class ReportTemplateDialog : Form
         public TemplateFieldOption(string field) => Field = field;
 
         public string Field { get; }
+
+        public bool Matches(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return true;
+            return ReportTemplateService.FriendlyFieldName(Field).Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || ReportTemplateService.DisplayToken(Field).Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        }
 
         public override string ToString()
             => $"{ReportTemplateService.FriendlyFieldName(Field)} — {ReportTemplateService.DisplayToken(Field)}";

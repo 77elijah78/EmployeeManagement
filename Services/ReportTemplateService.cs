@@ -1,6 +1,7 @@
-using System.Drawing;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using ClosedXML.Excel;
 using EmployeeManagement.Helpers;
 using EmployeeManagement.Models;
@@ -10,9 +11,9 @@ using Xceed.Words.NET;
 namespace EmployeeManagement.Services;
 
 /// <summary>
-/// Persisted layout choices for a report template. Excel uses the row/column and sheet values;
-/// Word keeps the selected template and ignores the sheet-only values while repeating the document for each
-/// record.
+/// Persisted layout choices for a report template. Excel uses the sheet, data start, and optional
+/// data-end boundary; Word keeps the selected template and ignores Excel-only values while
+/// repeating the document for each record.
 /// </summary>
 public sealed class ReportTemplateLayout
 {
@@ -21,11 +22,17 @@ public sealed class ReportTemplateLayout
     public int DataStartRow { get; set; } = 2;
     /// <summary>First column that belongs to the repeating data region (one-based).</summary>
     public int DataStartColumn { get; set; } = 1;
+    /// <summary>
+    /// Last row reserved for the repeating Excel data region (one-based). Zero keeps the
+    /// historical expandable-row behaviour; a positive value keeps the footer beginning at the
+    /// following row fixed in the user's original workbook.
+    /// </summary>
+    public int DataEndRow { get; set; }
     public int MinimumRowsPerSheet { get; set; } = 1;
     public int MaximumRowsPerSheet { get; set; } = 50;
     /// <summary>
-    /// Explicit cell-to-field links created from the Excel visual editor. They supplement tokens
-    /// already present in the source file, so the original template is never rewritten.
+    /// Legacy explicit cell-to-field links from the former Excel visual editor. They supplement
+    /// tokens already present in the source file, so the original template is never rewritten.
     /// </summary>
     public List<ReportTemplateFieldPlacement> FieldPlacements { get; set; } = [];
 
@@ -35,13 +42,14 @@ public sealed class ReportTemplateLayout
         SheetName = SheetName,
         DataStartRow = DataStartRow,
         DataStartColumn = DataStartColumn,
+        DataEndRow = DataEndRow,
         MinimumRowsPerSheet = MinimumRowsPerSheet,
         MaximumRowsPerSheet = MaximumRowsPerSheet,
         FieldPlacements = FieldPlacements?.Select(placement => placement.Clone()).ToList() ?? [],
     };
 }
 
-/// <summary>A graphical Excel mapping from one template cell to one report field.</summary>
+/// <summary>A legacy Excel cell-to-field mapping retained for existing saved layouts.</summary>
 public sealed class ReportTemplateFieldPlacement
 {
     public string SheetName { get; set; } = string.Empty;
@@ -105,28 +113,12 @@ public static class ReportTemplateLayoutStore
     }
 }
 
-/// <summary>One cell in the bounded Excel preview, including the most useful visual style cues.</summary>
-public sealed class ExcelTemplatePreviewCell
-{
-    public string Text { get; init; } = string.Empty;
-    public Color? BackgroundColor { get; init; }
-    public Color? ForegroundColor { get; init; }
-    public bool Bold { get; init; }
-}
-
-/// <summary>A bounded Excel preview with cell values, widths, row heights, and basic style information.</summary>
-public sealed class ExcelTemplatePreview
-{
-    public List<List<ExcelTemplatePreviewCell>> Rows { get; } = [];
-    public List<int> ColumnWidths { get; } = [];
-    public List<int> RowHeights { get; } = [];
-}
-
 /// <summary>
-/// Visual-preview and export engine for user supplied Excel/Word report templates. A data row in
-/// Excel can use braces such as <c>{FullName}</c>; alternatively the row immediately above the
-/// configured data start can contain field names as headers. Excel preserves the template sheet,
-/// repeats its formatted data row, and copies the sheet whenever the configured maximum is met.
+/// Export engine for user supplied Excel/Word report templates. A data row in Excel can use
+/// Persian brace tokens such as <c>{نام و نام خانوادگی}</c>; alternatively the row immediately
+/// above the configured data start can contain field names as headers. Excel preserves the
+/// template sheet, repeats its formatted data row, and copies the sheet whenever the configured
+/// maximum is met.
 /// </summary>
 public static class ReportTemplateService
 {
@@ -187,95 +179,36 @@ public static class ReportTemplateService
     /// <summary>Returns a Persian brace token suitable for display and insertion in a template.</summary>
     public static string DisplayToken(string field) => "{" + FriendlyFieldName(field) + "}";
 
+    /// <summary>
+    /// Reads only the workbook manifest from an .xlsx package. Configuration must stay quick even
+    /// for a workbook with a large used range, formulas, images, or many styled cells, so this
+    /// intentionally avoids constructing a <see cref="XLWorkbook"/> until an export is requested.
+    /// </summary>
     public static IReadOnlyList<string> GetExcelSheetNames(string templatePath)
     {
-        using var workbook = new XLWorkbook(templatePath);
-        return workbook.Worksheets.Select(sheet => sheet.Name).ToList();
-    }
+        if (!IsExcelTemplate(templatePath))
+            throw new InvalidOperationException("فایل قالب اکسل باید پسوند .xlsx داشته باشد.");
 
-    /// <summary>
-    /// Returns a bounded graphical Excel preview. Cell text, fills, foreground colours, boldness,
-    /// widths, and heights are captured so the dialog looks recognisably like the supplied sheet
-    /// rather than merely showing a detached data table.
-    /// </summary>
-    public static ExcelTemplatePreview ReadExcelPreview(string templatePath, string? sheetName, int maxRows = 80, int maxColumns = 48)
-    {
-        using var workbook = new XLWorkbook(templatePath);
-        var sheet = SelectWorksheet(workbook, sheetName);
-        int lastRow = Math.Min(maxRows, sheet.LastRowUsed()?.RowNumber() ?? 1);
-        int lastColumn = Math.Min(maxColumns, sheet.LastColumnUsed()?.ColumnNumber() ?? 1);
-        var preview = new ExcelTemplatePreview();
-        for (int column = 1; column <= lastColumn; column++)
-        {
-            double width = sheet.Column(column).Width;
-            preview.ColumnWidths.Add(Math.Clamp((int)Math.Round(width * 7D + 12D), 76, 300));
-        }
+        using var source = new FileStream(templatePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: false);
+        ZipArchiveEntry? workbookEntry = archive.GetEntry("xl/workbook.xml");
+        if (workbookEntry is null)
+            throw new InvalidOperationException("فایل انتخاب‌شده یک قالب اکسل معتبر نیست.");
 
-        for (int row = 1; row <= lastRow; row++)
-        {
-            double height = sheet.Row(row).Height;
-            preview.RowHeights.Add(Math.Clamp((int)Math.Round(height * 96D / 72D), FormKit.InputH - 4, 96));
-            var cells = new List<ExcelTemplatePreviewCell>();
-            for (int column = 1; column <= lastColumn; column++)
-            {
-                var cell = sheet.Cell(row, column);
-                cells.Add(new ExcelTemplatePreviewCell
-                {
-                    Text = cell.GetFormattedString(),
-                    BackgroundColor = ToDrawingColor(cell.Style.Fill.BackgroundColor),
-                    ForegroundColor = ToDrawingColor(cell.Style.Font.FontColor),
-                    Bold = cell.Style.Font.Bold,
-                });
-            }
-            preview.Rows.Add(cells);
-        }
-        return preview;
-    }
+        using Stream manifest = workbookEntry.Open();
+        var document = XDocument.Load(manifest, LoadOptions.None);
+        XNamespace spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var names = document.Root?
+            .Element(spreadsheet + "sheets")?
+            .Elements(spreadsheet + "sheet")
+            .Select(sheet => ((string?)sheet.Attribute("name"))?.Trim())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Cast<string>()
+            .ToList() ?? [];
 
-    private static Color? ToDrawingColor(XLColor color)
-    {
-        if (!color.HasValue) return null;
-        try
-        {
-            Color drawingColor = color.Color;
-            return drawingColor.A == 0 ? null : drawingColor;
-        }
-        catch (InvalidOperationException)
-        {
-            // Theme colours need an Office theme to resolve. The normal preview palette is a
-            // safer fallback than failing to open a user-selected template.
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Returns a readable, bounded structural preview of a Word template. Legacy .doc sources are
-    /// converted through <see cref="WordTemplateSupport"/> before DocX opens them.
-    /// </summary>
-    public static string ReadWordPreview(string templatePath, int maxCharacters = 9000)
-    {
-        using var source = WordTemplateSupport.OpenTemplate(templatePath);
-        using var document = DocX.Load(source.OpenXmlPath);
-        var preview = new StringBuilder();
-        foreach (var paragraph in document.Paragraphs)
-        {
-            string text = paragraph.Text?.Trim() ?? string.Empty;
-            if (text.Length == 0) continue;
-            preview.AppendLine(text);
-            if (preview.Length >= maxCharacters) return preview.ToString()[..maxCharacters];
-        }
-
-        foreach (var table in document.Tables)
-        {
-            preview.AppendLine();
-            preview.AppendLine("──────── جدول ────────");
-            foreach (var row in table.Rows)
-            {
-                preview.AppendLine(string.Join("  |  ", row.Cells.Select(cell => string.Join(" ", cell.Paragraphs.Select(paragraph => paragraph.Text?.Trim() ?? string.Empty)))));
-                if (preview.Length >= maxCharacters) return preview.ToString()[..maxCharacters];
-            }
-        }
-        return preview.ToString();
+        if (names.Count == 0)
+            throw new InvalidOperationException("هیچ شیتی در فایل قالب اکسل پیدا نشد.");
+        return names;
     }
 
     public static void ExportEmployees(ReportTemplateLayout layout, string outputPath, IReadOnlyList<Employee> employees)
@@ -367,7 +300,7 @@ public static class ReportTemplateService
     {
         using var workbook = new XLWorkbook(layout.TemplatePath);
         var source = SelectWorksheet(workbook, layout.SheetName);
-        int maxRows = layout.MaximumRowsPerSheet;
+        int maxRows = EffectiveMaximumRows(layout);
         List<List<Dictionary<string, string>>> batches;
         if (rows.Count == 0)
         {
@@ -395,6 +328,14 @@ public static class ReportTemplateService
         workbook.SaveAs(outputPath);
     }
 
+    /// <summary>Applies an optional fixed data-region boundary to the normal per-sheet limit.</summary>
+    private static int EffectiveMaximumRows(ReportTemplateLayout layout)
+    {
+        if (layout.DataEndRow <= 0) return layout.MaximumRowsPerSheet;
+        int reservedRows = layout.DataEndRow - layout.DataStartRow + 1;
+        return Math.Min(layout.MaximumRowsPerSheet, reservedRows);
+    }
+
     private static void FillExcelSheet(IXLWorksheet sheet, ReportTemplateLayout layout,
         IReadOnlyList<Dictionary<string, string>> records, int totalRecords)
     {
@@ -410,16 +351,27 @@ public static class ReportTemplateService
         if (bindings.Count == 0)
         {
             throw new InvalidOperationException(
-                "فیلد داده در قالب پیدا نشد. در ردیف شروع از توکن‌های فارسی مانند {نام و نام خانوادگی} استفاده کنید، نام فارسی فیلد را در ردیف بالا بنویسید، یا در پیش‌نمایش روی یک خانه کلیک و فیلد را قرار دهید.");
+                "فیلد داده در قالب پیدا نشد. در ردیف شروع از توکن‌های فارسی مانند {نام و نام خانوادگی} استفاده کنید، یا نام فارسی فیلد را در ردیف بالا بنویسید.");
         }
 
-        int rowsToRender = Math.Min(layout.MaximumRowsPerSheet,
+        int rowsToRender = Math.Min(EffectiveMaximumRows(layout),
             Math.Max(layout.MinimumRowsPerSheet, records.Count));
         if (rowsToRender > 1)
         {
-            sheet.Row(startRow).InsertRowsBelow(rowsToRender - 1);
-            for (int row = startRow + 1; row < startRow + rowsToRender; row++)
-                sheet.Row(startRow).CopyTo(sheet.Row(row));
+            if (layout.DataEndRow > 0)
+            {
+                // The caller reserved a fixed region before its footer. Copy the source data row
+                // into that region without inserting worksheet rows, so the designed footer stays
+                // exactly where it was authored in Excel.
+                for (int row = startRow + 1; row < startRow + rowsToRender; row++)
+                    sheet.Row(startRow).CopyTo(sheet.Row(row));
+            }
+            else
+            {
+                sheet.Row(startRow).InsertRowsBelow(rowsToRender - 1);
+                for (int row = startRow + 1; row < startRow + rowsToRender; row++)
+                    sheet.Row(startRow).CopyTo(sheet.Row(row));
+            }
         }
 
         for (int index = 0; index < rowsToRender; index++)
@@ -434,9 +386,10 @@ public static class ReportTemplateService
     }
 
     /// <summary>
-    /// Builds a cell-level map instead of a single field per column. This is what permits a field
-    /// to be used more than once, including multiple occurrences inside the same cell text.
-    /// Explicit mappings made in the graphical preview take precedence over source-file tokens.
+    /// Builds a cell-level map instead of a single field per column. This permits a field to be
+    /// used more than once, including multiple occurrences inside the same cell text. Source-file
+    /// Persian tokens take precedence, so a user can now author the layout directly in Excel;
+    /// legacy visual mappings are used only when the source cell has no token or field name.
     /// </summary>
     private static List<ExcelDataBinding> FindDataBindings(IXLWorksheet sheet, ReportTemplateLayout layout,
         int startRow, int startColumn, int lastColumn)
@@ -454,18 +407,6 @@ public static class ReportTemplateService
         for (int column = startColumn; column <= lastColumn; column++)
         {
             string templateText = sheet.Cell(startRow, column).GetString();
-            if (placements.TryGetValue(column, out string configuredField))
-            {
-                // A general field is left as a Persian brace token here and is resolved in the
-                // final static-token pass. This also makes it safe to graphically place it in a
-                // copied data row without pretending it belongs to a particular employee.
-                bool generalField = GeneralFields.Contains(configuredField, StringComparer.OrdinalIgnoreCase);
-                bindings.Add(new ExcelDataBinding(column,
-                    generalField ? null : configuredField,
-                    generalField ? DisplayToken(configuredField) : templateText));
-                continue;
-            }
-
             if (ContainsDataToken(templateText))
             {
                 bindings.Add(new ExcelDataBinding(column, null, templateText));
@@ -474,7 +415,21 @@ public static class ReportTemplateService
 
             string exactField = NormalizeField(templateText);
             if (!string.IsNullOrEmpty(exactField))
+            {
                 bindings.Add(new ExcelDataBinding(column, exactField, templateText));
+                continue;
+            }
+
+            if (placements.TryGetValue(column, out string configuredField))
+            {
+                // A general field is left as a Persian brace token here and is resolved in the
+                // final static-token pass. This retains old saved mappings without making them
+                // override a token the user has deliberately placed in the original workbook.
+                bool generalField = GeneralFields.Contains(configuredField, StringComparer.OrdinalIgnoreCase);
+                bindings.Add(new ExcelDataBinding(column,
+                    generalField ? null : configuredField,
+                    generalField ? DisplayToken(configuredField) : templateText));
+            }
         }
         if (bindings.Count > 0) return bindings;
 
@@ -749,9 +704,13 @@ public static class ReportTemplateService
             throw new InvalidOperationException("ردیف شروع داده باید بزرگ‌تر از صفر باشد.");
         if (layout.DataStartColumn < 1)
             throw new InvalidOperationException("ستون شروع داده باید بزرگ‌تر از صفر باشد.");
+        if (layout.DataEndRow < 0 || (layout.DataEndRow > 0 && layout.DataEndRow < layout.DataStartRow))
+            throw new InvalidOperationException(S.InvalidTemplateDataEnd);
         if (layout.MinimumRowsPerSheet < 1)
             throw new InvalidOperationException("حداقل تعداد ردیف باید حداقل یک باشد.");
         if (layout.MaximumRowsPerSheet < layout.MinimumRowsPerSheet)
             throw new InvalidOperationException("حداکثر تعداد ردیف باید از حداقل کمتر نباشد.");
+        if (layout.DataEndRow > 0 && layout.MinimumRowsPerSheet > EffectiveMaximumRows(layout))
+            throw new InvalidOperationException(S.DataRegionTooSmall);
     }
 }

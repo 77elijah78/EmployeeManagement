@@ -21,7 +21,7 @@
 | **Order History** | Time-range tabs (Today, Week, Month, Year, Custom) with status filtering |
 | **Time Tracking** | Manual/imported attendance, scoped reports, and custom Word/Excel template export |
 | **Import / Add** | Single employee form + bulk Excel (.xlsx) import with preview & validation |
-| **Template Export** | Graphical Excel/Word preview, selected data-start row, and minimum/maximum Excel rows per sheet for employee, attendance and order outputs |
+| **Template Export** | Lightweight native Excel/Word workflow with copyable Persian tokens, Excel data start/end boundaries, and minimum/maximum rows per sheet for employee, attendance and order outputs |
 | **Right-Click** | Right-click any employee card → Create Order for that employee |
 
 ---
@@ -127,25 +127,28 @@ the system, so the file can be imported as it is to check the round trip.
 
 Use **خروجی با قالب** from the employee export dialog, attendance report, Create Order, or an
 order in history. The template dialog accepts a user-provided `.xlsx`, `.docx`, or legacy `.doc`
-file, gives a graphical configuration preview, and remembers one layout for each report area.
+file and remembers one lightweight layout for each report area. It deliberately does not render a
+spreadsheet or Word preview, so opening the dialog and changing a setting does not load the
+workbook's cells, formulas, styles, or document content.
 
-For **Excel**, select the sheet, set both the first data **row** and **column**, and set the
-minimum and maximum number of data rows for each output sheet. All selectable field names are
-shown in Persian. In the graphical preview, select a cell in the configured data row and use
-**قرار دادن فیلد** to link it to a Persian field token such as `{نام و نام خانوادگی}` or
-`{دپارتمان}`. The links are stored separately, so the original source file is not changed. A
-field can be linked to as many cells as needed, and a token may appear repeatedly inside one
-cell; every occurrence is populated for every exported employee. Persian or older English field
-headers/tokens remain readable for existing templates. The formatted source row is copied for
-every exported record; once the configured maximum is reached, the original sheet design is
-copied into a new sheet.
+For **Excel**, open the original file with **باز کردن و ویرایش فایل** and design all titles,
+headers, colours, and footers directly in Excel. Select the output sheet (the sheet list is read
+only when requested), set the first data **row** and **column**, then copy a Persian token such as
+`{نام و نام خانوادگی}` or `{دپارتمان}` from the dialog and paste it into the repeating data row.
+The token can occur in any number of cells or repeatedly inside one cell; every occurrence is
+populated for every exported employee. Set **آخرین ردیف ناحیه داده** when the workbook has a fixed
+footer: that row is the final available data row and the footer begins on the next row. The exporter
+then fills only that reserved region without inserting rows or moving the footer. Leave it blank
+when data rows should grow normally. Minimum and maximum rows per sheet still control output
+batching; a fixed region also caps the maximum safely. Persian or older English field
+headers/tokens remain readable for existing templates, as do previously saved cell mappings.
 
-For **Word**, use **ویرایش دقیق فایل** to open the selected document in its native editor, where
-its page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised
-exactly. Copy a Persian field token from the dialog and paste it anywhere in the document or
-tables; it can be used repeatedly. Each report record is exported as a separate page based on the
-selected document while preserving the supplied layout, fonts, tables, and images. A genuine
-legacy binary `.doc` is converted safely through installed Microsoft Word; if Word is not
+For **Word**, use **باز کردن و ویرایش فایل** to open the selected document in its native editor,
+where page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised
+exactly. Copy a Persian field token from the dialog and paste it anywhere in the document, tables,
+headers, or footers; it can be used repeatedly. Each report record is exported as a separate page
+based on the selected document while preserving the supplied layout, fonts, tables, and images. A
+genuine legacy binary `.doc` is converted safely through installed Microsoft Word; if Word is not
 available, the app explains that the file should first be saved as `.docx` rather than treating
 binary content as an Open XML file.
 
