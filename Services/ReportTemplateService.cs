@@ -196,7 +196,7 @@ public static class ReportTemplateService
             throw new InvalidOperationException("فایل انتخاب‌شده یک قالب اکسل معتبر نیست.");
 
         using Stream manifest = workbookEntry.Open();
-        var document = XDocument.Load(manifest, LoadOptions.None);
+        var document = XDocument.Load(manifest, System.Xml.Linq.LoadOptions.None);
         XNamespace spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var names = document.Root?
             .Element(spreadsheet + "sheets")?
