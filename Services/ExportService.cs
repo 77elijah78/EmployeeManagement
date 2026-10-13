@@ -138,6 +138,7 @@ public static class ExportService
             for (int c = 0; c < columns.Count; c++)
                 ws.Cell(r + 2, c + 1).Value = GetEmployeeField(employees[r], columns[c]);
         ws.Columns().AdjustToContents();
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(filePath);
     }
 
@@ -308,6 +309,7 @@ public static class ExportService
         ws.Columns().AdjustToContents();
         foreach (var column in ws.Columns())
             if (column.Width < 14) column.Width = 14;
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(filePath);
     }
 

@@ -5,20 +5,18 @@ using EmployeeManagement.Services;
 namespace EmployeeManagement.Forms;
 
 /// <summary>
-/// Lightweight configuration for a user-owned report template. The document is deliberately not
-/// rendered in this dialog: Excel and Word remain the authoring surface for all visual design,
-/// while this form only stores the small set of export settings and provides copyable Persian
-/// tokens.
+/// Lightweight configuration for a user-owned report template. Excel and Word remain the
+/// authoring surface for visual design; this dialog stores only the export settings and offers
+/// copyable, plain Persian field names.
 /// </summary>
 public class ReportTemplateDialog : Form
 {
     private readonly string reportKey;
-    private readonly IReadOnlyList<string> fields;
     private readonly List<TemplateFieldOption> fieldOptions;
     private ReportTemplateLayout layout;
 
     private Panel setupPanel = null!;
-    private Panel tokenPanel = null!;
+    private Panel fieldPanel = null!;
     private Panel bottomPanel = null!;
 
     private ModernInput txtTemplatePath = null!;
@@ -28,10 +26,10 @@ public class ReportTemplateDialog : Form
     private ModernInput txtMinimumRows = null!;
     private ModernInput txtMaximumRows = null!;
     private ModernInput txtFieldSearch = null!;
-    private ModernInput txtSelectedToken = null!;
+    private ModernInput txtSelectedField = null!;
 
     private ComboBox cmbSheet = null!;
-    private ListBox lstFields = null!;
+    private ComboBox cmbField = null!;
 
     private ModernTextLabel lblTitle = null!;
     private ModernTextLabel lblHint = null!;
@@ -46,7 +44,8 @@ public class ReportTemplateDialog : Form
     private ModernTextLabel lblFields = null!;
     private ModernTextLabel lblFieldsHint = null!;
     private ModernTextLabel lblFieldSearch = null!;
-    private ModernTextLabel lblSelectedToken = null!;
+    private ModernTextLabel lblFieldChoice = null!;
+    private ModernTextLabel lblSelectedField = null!;
     private ModernTextLabel lblStatus = null!;
 
     private RoundedButton btnBrowse = null!;
@@ -62,10 +61,7 @@ public class ReportTemplateDialog : Form
     public ReportTemplateDialog(string reportKey, string reportTitle, IReadOnlyList<string> fields)
     {
         this.reportKey = reportKey;
-        this.fields = fields
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        fieldOptions = this.fields
+        fieldOptions = fields
             .Concat(ReportTemplateService.GeneralFields)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(field => new TemplateFieldOption(field))
@@ -76,8 +72,11 @@ public class ReportTemplateDialog : Form
 
         Text = $"{S.ConfigureTemplate} — {reportTitle}";
         StartPosition = FormStartPosition.CenterParent;
-        MinimumSize = new Size(820, 620);
-        Size = new Size(960, 720);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+        ClientSize = new Size(900, 700);
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
         RightToLeft = RightToLeft.Yes;
@@ -86,23 +85,41 @@ public class ReportTemplateDialog : Form
         ApplyLayoutToInputs();
     }
 
+    /// <summary>
+    /// A saved template is applied before the dialog has a native handle. Reflow once the dialog
+    /// is actually visible as well, so a preselected .xlsx gets the exact same layout as a file
+    /// chosen through Browse after the window opens.
+    /// </summary>
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        BeginInvoke((MethodInvoker)(() =>
+        {
+            if (IsDisposed) return;
+            RefreshTemplateKind();
+            LayoutSetupPanel();
+            LayoutFieldPanel();
+            LayoutBottomPanel();
+        }));
+    }
+
     private void BuildUI(string reportTitle)
     {
-        // Add the fill region first. The top and bottom regions are then laid out around it by
-        // WinForms without loading, parsing, or drawing any part of the selected document.
-        tokenPanel = new Panel
+        // The fill panel is added first, then the fixed top and bottom regions. No document is
+        // opened, rendered, or scanned while this dialog is being constructed.
+        fieldPanel = new Panel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(FormKit.PagePad),
             BackColor = ThemeManager.BackCard,
         };
-        tokenPanel.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, tokenPanel.ClientRectangle);
-        Controls.Add(tokenPanel);
+        fieldPanel.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, fieldPanel.ClientRectangle);
+        Controls.Add(fieldPanel);
 
         bottomPanel = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = FormKit.ControlH + FormKit.PagePad * 2,
+            Height = 72,
             BackColor = ThemeManager.BackDark,
         };
         Controls.Add(bottomPanel);
@@ -110,22 +127,22 @@ public class ReportTemplateDialog : Form
         setupPanel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 332,
+            Height = 296,
             BackColor = ThemeManager.BackDark,
         };
         Controls.Add(setupPanel);
 
         BuildSetupPanel(reportTitle);
-        BuildTokenPanel();
+        BuildFieldPanel();
         BuildBottomPanel();
 
-        // Docking can raise Resize while a panel is being created. Subscribe only once every
-        // referenced child exists, which makes opening the dialog deterministic and immediate.
+        // Subscribe after every referenced child exists. Docking may resize a panel while it is
+        // being created, and an early layout was the cause of saved-template controls drifting.
         setupPanel.Resize += (sender, args) => LayoutSetupPanel();
-        tokenPanel.Resize += (sender, args) => LayoutTokenPanel();
+        fieldPanel.Resize += (sender, args) => LayoutFieldPanel();
         bottomPanel.Resize += (sender, args) => LayoutBottomPanel();
         LayoutSetupPanel();
-        LayoutTokenPanel();
+        LayoutFieldPanel();
         LayoutBottomPanel();
     }
 
@@ -202,10 +219,10 @@ public class ReportTemplateDialog : Form
         setupPanel.Controls.Add(lblSheetHint);
     }
 
-    private void BuildTokenPanel()
+    private void BuildFieldPanel()
     {
         lblFields = FormKit.Caption(S.TemplateFields, color: ThemeManager.TextPrimary, font: ThemeManager.BodyBold);
-        tokenPanel.Controls.Add(lblFields);
+        fieldPanel.Controls.Add(lblFields);
 
         lblFieldsHint = new ModernTextLabel
         {
@@ -215,31 +232,33 @@ public class ReportTemplateDialog : Form
             BackColor = Color.Transparent,
             TextAlign = ContentAlignment.MiddleRight,
         };
-        tokenPanel.Controls.Add(lblFieldsHint);
+        fieldPanel.Controls.Add(lblFieldsHint);
 
         lblFieldSearch = FormKit.Caption(S.TemplateFieldSearch);
-        tokenPanel.Controls.Add(lblFieldSearch);
+        fieldPanel.Controls.Add(lblFieldSearch);
         txtFieldSearch = UIFactory.ModernTextBox(0, 0, 300);
         txtFieldSearch.PlaceholderText = S.TemplateFieldSearch;
-        txtFieldSearch.TextChanged += (sender, args) => PopulateFieldList();
-        tokenPanel.Controls.Add(txtFieldSearch);
+        txtFieldSearch.TextChanged += (sender, args) => PopulateFieldChoices();
+        fieldPanel.Controls.Add(txtFieldSearch);
 
-        lstFields = UIFactory.ModernList(300, FormKit.ListH);
-        lstFields.SelectedIndexChanged += (sender, args) => UpdateSelectedToken();
-        tokenPanel.Controls.Add(lstFields);
+        lblFieldChoice = FormKit.Caption(S.SelectTemplateField);
+        fieldPanel.Controls.Add(lblFieldChoice);
+        cmbField = UIFactory.ModernCombo(0, 0, 300);
+        cmbField.SelectedIndexChanged += (sender, args) => UpdateSelectedField();
+        fieldPanel.Controls.Add(cmbField);
 
-        lblSelectedToken = FormKit.Caption(S.SelectedTemplateToken);
-        tokenPanel.Controls.Add(lblSelectedToken);
-        txtSelectedToken = UIFactory.ModernTextBox(0, 0, 300);
-        txtSelectedToken.ReadOnly = true;
-        txtSelectedToken.TabStop = false;
-        tokenPanel.Controls.Add(txtSelectedToken);
+        lblSelectedField = FormKit.Caption(S.SelectedTemplateToken);
+        fieldPanel.Controls.Add(lblSelectedField);
+        txtSelectedField = UIFactory.ModernTextBox(0, 0, 300);
+        txtSelectedField.ReadOnly = true;
+        txtSelectedField.TabStop = false;
+        fieldPanel.Controls.Add(txtSelectedField);
 
-        btnCopyField = UIFactory.AccentButton(S.CopyTemplateField, 0, 0, 126, FormKit.InputH);
+        btnCopyField = UIFactory.AccentButton(S.CopyTemplateField, 0, 0, 138, FormKit.InputH);
         btnCopyField.Click += BtnCopyField_Click;
-        tokenPanel.Controls.Add(btnCopyField);
+        fieldPanel.Controls.Add(btnCopyField);
 
-        PopulateFieldList();
+        PopulateFieldChoices();
     }
 
     private void BuildBottomPanel()
@@ -287,13 +306,13 @@ public class ReportTemplateDialog : Form
         int width = Math.Max(1, setupPanel.ClientSize.Width);
         int contentWidth = Math.Max(1, width - margin * 2);
 
-        lblTitle.Location = new Point(width - margin - lblTitle.Width, 12);
-        lblHint.MaximumSize = new Size(contentWidth, 44);
-        lblHint.Location = new Point(margin, 40);
-        lblHint.Size = new Size(contentWidth, 44);
+        lblTitle.Location = new Point(width - margin - lblTitle.Width, 10);
+        lblHint.MaximumSize = new Size(contentWidth, 26);
+        lblHint.Location = new Point(margin, 39);
+        lblHint.Size = new Size(contentWidth, 26);
 
-        lblPath.Location = new Point(width - margin - lblPath.Width, 91);
-        int pathTop = 112;
+        lblPath.Location = new Point(width - margin - lblPath.Width, 69);
+        const int pathTop = 88;
         int right = width - margin;
         btnBrowse.Location = new Point(right - btnBrowse.Width, pathTop);
         right = btnBrowse.Left - gap;
@@ -304,19 +323,19 @@ public class ReportTemplateDialog : Form
         if (!txtStartRow.Visible) return;
 
         int fieldWidth = Math.Max(150, (contentWidth - gap * 2) / 3);
-        const int firstCaptionTop = 173;
+        const int firstCaptionTop = 137;
         LayoutSheetField(fieldWidth, firstCaptionTop, width, margin, gap);
         LayoutField(lblStartRow, txtStartRow, 1, fieldWidth, firstCaptionTop, width, margin, gap);
         LayoutField(lblStartColumn, txtStartColumn, 2, fieldWidth, firstCaptionTop, width, margin, gap);
 
-        const int secondCaptionTop = 245;
+        const int secondCaptionTop = 205;
         LayoutField(lblEndRow, txtEndRow, 0, fieldWidth, secondCaptionTop, width, margin, gap);
         LayoutField(lblMinimumRows, txtMinimumRows, 1, fieldWidth, secondCaptionTop, width, margin, gap);
         LayoutField(lblMaximumRows, txtMaximumRows, 2, fieldWidth, secondCaptionTop, width, margin, gap);
 
-        lblSheetHint.MaximumSize = new Size(contentWidth, 32);
-        lblSheetHint.Location = new Point(margin, 315);
-        lblSheetHint.Size = new Size(contentWidth, 32);
+        lblSheetHint.MaximumSize = new Size(contentWidth, 18);
+        lblSheetHint.Location = new Point(margin, 271);
+        lblSheetHint.Size = new Size(contentWidth, 18);
     }
 
     private void LayoutSheetField(int fieldWidth, int captionTop, int panelWidth, int margin, int gap)
@@ -339,38 +358,38 @@ public class ReportTemplateDialog : Form
         input.Width = fieldWidth;
     }
 
-    private void LayoutTokenPanel()
+    private void LayoutFieldPanel()
     {
         const int margin = FormKit.PagePad;
-        int width = Math.Max(1, tokenPanel.ClientSize.Width);
-        int height = Math.Max(1, tokenPanel.ClientSize.Height);
+        int width = Math.Max(1, fieldPanel.ClientSize.Width);
         int contentWidth = Math.Max(1, width - margin * 2);
 
         lblFields.Location = new Point(width - margin - lblFields.Width, 12);
+        lblFieldsHint.MaximumSize = new Size(contentWidth, 20);
         lblFieldsHint.Location = new Point(margin, 39);
-        lblFieldsHint.Size = new Size(contentWidth, 28);
+        lblFieldsHint.Size = new Size(contentWidth, 20);
 
-        lblFieldSearch.Location = new Point(width - margin - lblFieldSearch.Width, 74);
-        txtFieldSearch.Location = new Point(margin, 95);
+        lblFieldSearch.Location = new Point(width - margin - lblFieldSearch.Width, 66);
+        txtFieldSearch.Location = new Point(margin, 84);
         txtFieldSearch.Width = contentWidth;
 
-        int tokenCaptionTop = height - margin - FormKit.ControlH - FormKit.LabelGap - lblSelectedToken.Height;
-        lblSelectedToken.Location = new Point(width - margin - lblSelectedToken.Width, tokenCaptionTop);
-        btnCopyField.Location = new Point(width - margin - btnCopyField.Width, tokenCaptionTop + lblSelectedToken.Height + FormKit.LabelGap);
-        txtSelectedToken.Location = new Point(margin, btnCopyField.Top);
-        txtSelectedToken.Width = Math.Max(160, btnCopyField.Left - FormKit.ColGap - margin);
+        lblFieldChoice.Location = new Point(width - margin - lblFieldChoice.Width, 134);
+        cmbField.Location = new Point(margin, 152);
+        cmbField.Width = contentWidth;
 
-        int listTop = txtFieldSearch.Bottom + FormKit.RowGapSm;
-        lstFields.Location = new Point(margin, listTop);
-        lstFields.Size = new Size(contentWidth, Math.Max(64, lblSelectedToken.Top - FormKit.RowGapSm - listTop));
+        lblSelectedField.Location = new Point(width - margin - lblSelectedField.Width, 202);
+        btnCopyField.Location = new Point(width - margin - btnCopyField.Width, 220);
+        txtSelectedField.Location = new Point(margin, btnCopyField.Top);
+        txtSelectedField.Width = Math.Max(160, btnCopyField.Left - FormKit.ColGap - margin);
     }
 
     private void LayoutBottomPanel()
     {
         const int margin = FormKit.PagePad;
-        btnSave.Location = new Point(bottomPanel.ClientSize.Width - margin - btnSave.Width, margin);
-        btnCancel.Location = new Point(btnSave.Left - FormKit.ItemGap - btnCancel.Width, margin);
-        lblStatus.Location = new Point(margin, margin);
+        const int top = 16;
+        btnSave.Location = new Point(bottomPanel.ClientSize.Width - margin - btnSave.Width, top);
+        btnCancel.Location = new Point(btnSave.Left - FormKit.ItemGap - btnCancel.Width, top);
+        lblStatus.Location = new Point(margin, top);
         lblStatus.Size = new Size(Math.Max(1, btnCancel.Left - FormKit.ItemGap - margin), FormKit.ControlH);
     }
 
@@ -385,6 +404,7 @@ public class ReportTemplateDialog : Form
 
         if (!string.IsNullOrWhiteSpace(layout.SheetName))
         {
+            cmbSheet.Items.Clear();
             cmbSheet.Items.Add(layout.SheetName);
             cmbSheet.SelectedIndex = 0;
         }
@@ -415,40 +435,46 @@ public class ReportTemplateDialog : Form
         lblMaximumRows.Visible = txtMaximumRows.Visible = isExcel;
         lblSheetHint.Visible = isExcel;
 
-        int wantedHeight = isExcel ? 352 : 170;
+        int wantedHeight = isExcel ? 296 : 156;
         if (setupPanel.Height != wantedHeight) setupPanel.Height = wantedHeight;
         LayoutSetupPanel();
     }
 
-    private void PopulateFieldList()
+    private void PopulateFieldChoices()
     {
-        if (lstFields is null) return;
+        if (cmbField is null) return;
 
-        string selectedField = (lstFields.SelectedItem as TemplateFieldOption)?.Field ?? string.Empty;
+        string selectedField = (cmbField.SelectedItem as TemplateFieldOption)?.Field ?? string.Empty;
         string query = txtFieldSearch?.Text.Trim() ?? string.Empty;
         var matches = fieldOptions.Where(option => option.Matches(query)).ToList();
 
-        lstFields.BeginUpdate();
+        cmbField.BeginUpdate();
         try
         {
-            lstFields.Items.Clear();
-            foreach (var option in matches) lstFields.Items.Add(option);
+            cmbField.Items.Clear();
+            foreach (TemplateFieldOption option in matches) cmbField.Items.Add(option);
 
             int preferredIndex = matches.FindIndex(option => string.Equals(option.Field, selectedField, StringComparison.OrdinalIgnoreCase));
-            lstFields.SelectedIndex = preferredIndex >= 0 ? preferredIndex : (matches.Count > 0 ? 0 : -1);
+            cmbField.SelectedIndex = preferredIndex >= 0 ? preferredIndex : (matches.Count > 0 ? 0 : -1);
         }
         finally
         {
-            lstFields.EndUpdate();
+            cmbField.EndUpdate();
         }
-        UpdateSelectedToken();
+        UpdateSelectedField();
     }
 
-    private void UpdateSelectedToken()
+    private void UpdateSelectedField()
     {
-        txtSelectedToken.Text = lstFields.SelectedItem is TemplateFieldOption option
-            ? ReportTemplateService.DisplayToken(option.Field)
-            : string.Empty;
+        if (cmbField.SelectedItem is TemplateFieldOption option)
+        {
+            txtSelectedField.Text = ReportTemplateService.FriendlyFieldName(option.Field);
+            btnCopyField.Enabled = true;
+            return;
+        }
+
+        txtSelectedField.Text = string.Empty;
+        btnCopyField.Enabled = false;
     }
 
     private void BtnBrowse_Click(object? sender, EventArgs e)
@@ -463,8 +489,8 @@ public class ReportTemplateDialog : Form
 
         if (!PathsEqual(picker.FileName, txtTemplatePath.Text))
         {
-            // A legacy visual mapping points at coordinates in a particular workbook. Keep it
-            // when the same file is reselected, but never apply it to a newly selected template.
+            // A legacy mapping targets coordinates in a particular workbook. Keep it for the
+            // same template, but never silently apply it to a newly chosen file.
             layout.FieldPlacements.Clear();
             layout.SheetName = string.Empty;
             cmbSheet.Items.Clear();
@@ -505,8 +531,7 @@ public class ReportTemplateDialog : Form
 
         try
         {
-            string wanted = cmbSheet.Text;
-            if (string.IsNullOrWhiteSpace(wanted)) wanted = layout.SheetName;
+            string wanted = string.IsNullOrWhiteSpace(cmbSheet.Text) ? layout.SheetName : cmbSheet.Text;
             var sheets = ReportTemplateService.GetExcelSheetNames(path);
 
             cmbSheet.BeginUpdate();
@@ -532,10 +557,18 @@ public class ReportTemplateDialog : Form
 
     private void BtnCopyField_Click(object? sender, EventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(txtSelectedToken.Text)) return;
+        string fieldName = txtSelectedField.Text.Trim();
+        if (fieldName.Length == 0) return;
+
         try
         {
-            Clipboard.SetText(txtSelectedToken.Text);
+            // Replace the clipboard data object with plain Unicode/text data. This removes a
+            // previous Excel range from the clipboard, so Excel always treats Paste as one text
+            // value rather than trying to paste a differently sized copied range.
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, fieldName);
+            data.SetData(DataFormats.Text, fieldName);
+            Clipboard.SetDataObject(data, copy: true);
             ShowStatus(S.TemplateFieldCopied, ThemeManager.Success);
         }
         catch (Exception exception)
@@ -591,8 +624,8 @@ public class ReportTemplateDialog : Form
             DataEndRow = isExcel ? endRow : 0,
             MinimumRowsPerSheet = minimum,
             MaximumRowsPerSheet = maximum,
-            // Mappings made by the former visual editor remain export-compatible. New templates
-            // use the token workflow above and intentionally do not require a cell map.
+            // Mappings from the former visual editor remain export-compatible. New templates use
+            // the plain field-name workflow above and do not need a coordinate map.
             FieldPlacements = isExcel && !pathChanged
                 ? layout.FieldPlacements.Select(placement => placement.Clone()).ToList()
                 : [],
@@ -681,10 +714,9 @@ public class ReportTemplateDialog : Form
         {
             if (string.IsNullOrWhiteSpace(query)) return true;
             return ReportTemplateService.FriendlyFieldName(Field).Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || ReportTemplateService.DisplayToken(Field).Contains(query, StringComparison.CurrentCultureIgnoreCase);
+                || Field.Contains(query, StringComparison.OrdinalIgnoreCase);
         }
 
-        public override string ToString()
-            => $"{ReportTemplateService.FriendlyFieldName(Field)} — {ReportTemplateService.DisplayToken(Field)}";
+        public override string ToString() => ReportTemplateService.FriendlyFieldName(Field);
     }
 }

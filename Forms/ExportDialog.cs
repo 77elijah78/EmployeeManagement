@@ -12,7 +12,7 @@ public class ExportDialog : Form
 {
     private readonly List<Employee> employees;
     private CheckedListBox chkColumns = null!;
-    private Label lblInfo = null!;
+    private ModernInput txtInfo = null!;
 
     public ExportDialog(List<Employee> empList)
     {
@@ -22,22 +22,26 @@ public class ExportDialog : Form
 
     private void BuildUI()
     {
-        Text = $"Export Employees — {AppSettings.CompanyName}";
+        Text = $"{S.ExportEmployeeData} — {AppSettings.CompanyName}";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false; MinimizeBox = false;
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
+        RightToLeft = RightToLeft.Yes;
 
         const int listW = 440;
+        // Give Stack a real client width before it places controls. This also keeps a wrapped
+        // status/error box inside the dialog instead of initially anchoring from width zero.
+        ClientSize = new Size(listW + FormKit.CardPad * 2, 590);
         var f = new Stack(this, FormKit.CardPad, FormKit.CardPad);
 
-        f.Title("Export Employee Data");
-        f.Line($"Exporting {employees.Count} employee(s). Select columns to include:", ThemeManager.Small, ThemeManager.TextSecondary);
+        f.Title(S.ExportEmployeeData);
+        f.Line($"{PersianDigits.ToPersian(employees.Count.ToString())} {S.Employees} — {S.SelectColumns}", ThemeManager.Small, ThemeManager.TextSecondary);
 
         chkColumns = new CheckedListBox
         {
-            Size = new Size(listW, 320),
+            Size = new Size(listW, 280),
             RightToLeft = RightToLeft.Yes,
             BackColor = ThemeManager.BackInput,
             ForeColor = ThemeManager.TextPrimary,
@@ -60,22 +64,27 @@ public class ExportDialog : Form
             chkColumns.Items.Add(new ExportColumnOption(col), true); // all checked by default
         f.Add(chkColumns, width: listW);
 
-        var btnAll = UIFactory.GhostButton("Select All", 0, 0, 110, 32);
+        var btnAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 110, 32);
         btnAll.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, true); };
-        var btnNone = UIFactory.GhostButton("Select None", 0, 0, 110, 32);
+        var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 110, 32);
         btnNone.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, false); };
         var pickRow = new FormKit.Row(this, FormKit.CardPad, f.Y, 32);
         pickRow.Add(btnAll);
         pickRow.Add(btnNone);
         f.Gap(32 + FormKit.RowGap);
 
-        lblInfo = new ModernTextLabel
-        {
-            Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(listW, FormKit.CaptionH * 2 + 4),
-        };
-        FormKit.Right(this, lblInfo, FormKit.CardPad, f.Y);
-        f.Gap(FormKit.SectionGap);
+        // A real multiline input keeps a long export exception inside its own outlined box,
+        // wraps it, and offers a vertical scrollbar/copy support instead of pushing the text out
+        // from the right edge of a one-line label.
+        txtInfo = UIFactory.ModernTextBox(0, 0, listW);
+        txtInfo.ReadOnly = true;
+        txtInfo.Multiline = true;
+        txtInfo.UseSingleLineLayout = false;
+        txtInfo.WordWrap = true;
+        txtInfo.ScrollBars = ScrollBars.Vertical;
+        txtInfo.TextAlign = HorizontalAlignment.Right;
+        txtInfo.Size = new Size(listW, 58);
+        f.Add(txtInfo, width: listW, gap: FormKit.CardGap);
 
         var btnTemplate = UIFactory.GhostButton(S.ExportWithTemplate, 0, 0, 200, FormKit.ControlH);
         btnTemplate.Click += (s, e) => DoTemplateExport();
@@ -83,11 +92,11 @@ public class ExportDialog : Form
         templateRow.Add(btnTemplate);
         f.Gap(FormKit.ControlH + FormKit.RowGapSm);
 
-        var btnExcel = UIFactory.AccentButton("Export to Excel", 0, 0, 160, FormKit.ControlH);
+        var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 160, FormKit.ControlH);
         btnExcel.Click += (s, e) => DoExport("excel");
-        var btnPdf = UIFactory.SuccessButton("Export to PDF", 0, 0, 160, FormKit.ControlH);
+        var btnPdf = UIFactory.SuccessButton(S.ExportToPDF, 0, 0, 160, FormKit.ControlH);
         btnPdf.Click += (s, e) => DoExport("pdf");
-        var btnCancel = UIFactory.GhostButton("Cancel", 0, 0, 92, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 92, FormKit.ControlH);
         btnCancel.Click += (s, e) => Close();
         var exportRow = new FormKit.Row(this, FormKit.CardPad, f.Y, FormKit.ControlH);
         exportRow.Add(btnExcel);
@@ -95,15 +104,14 @@ public class ExportDialog : Form
         exportRow.Add(btnCancel);
         f.Gap(FormKit.ControlH);
 
-        Size = new Size(listW + FormKit.CardPad * 2 + 40, f.Y + FormKit.CardPad);
+        ClientSize = new Size(listW + FormKit.CardPad * 2, f.Y + FormKit.CardPad);
     }
 
     private void DoTemplateExport()
     {
         if (employees.Count == 0)
         {
-            lblInfo.ForeColor = ThemeManager.Danger;
-            lblInfo.Text = S.NoRecords;
+            ShowInfo(S.NoRecords, ThemeManager.Danger);
             return;
         }
 
@@ -127,20 +135,22 @@ public class ExportDialog : Form
         try
         {
             ReportTemplateService.ExportEmployees(designer.SelectedLayout, save.FileName, employees);
-            lblInfo.ForeColor = ThemeManager.Success;
-            lblInfo.Text = $"{S.Exported} {Path.GetFileName(save.FileName)}";
+            ShowInfo($"{S.Exported} {Path.GetFileName(save.FileName)}", ThemeManager.Success);
         }
         catch (Exception exception)
         {
-            lblInfo.ForeColor = ThemeManager.Danger;
-            lblInfo.Text = S.LabelValue(S.Error, exception.Message);
+            ShowInfo(S.LabelValue(S.Error, exception.Message), ThemeManager.Danger);
         }
     }
 
     private void DoExport(string format)
     {
         var selected = chkColumns.CheckedItems.Cast<ExportColumnOption>().Select(option => option.Field).ToList();
-        if (selected.Count == 0) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = "Select at least one column."; return; }
+        if (selected.Count == 0)
+        {
+            ShowInfo(S.SelectOneColumn, ThemeManager.Danger);
+            return;
+        }
 
         var ext = format == "excel" ? "xlsx" : "pdf";
         using var sfd = new SaveFileDialog
@@ -158,10 +168,18 @@ public class ExportDialog : Form
             else
                 ExportService.ExportEmployeesToPdf(sfd.FileName, employees, selected);
 
-            lblInfo.ForeColor = ThemeManager.Success;
-            lblInfo.Text = $"Exported to {sfd.FileName}";
+            ShowInfo($"{S.Exported} {Path.GetFileName(sfd.FileName)}", ThemeManager.Success);
         }
-        catch (Exception ex) { lblInfo.ForeColor = ThemeManager.Danger; lblInfo.Text = $"Error: {ex.Message}"; }
+        catch (Exception exception)
+        {
+            ShowInfo(S.LabelValue(S.Error, exception.Message), ThemeManager.Danger);
+        }
+    }
+
+    private void ShowInfo(string text, Color color)
+    {
+        txtInfo.ForeColor = color;
+        txtInfo.Text = text;
     }
 
     /// <summary>Keeps implementation field keys out of the visible column-selection list.</summary>
@@ -202,7 +220,8 @@ public class TimeExportDialog : Form
     private ComboBox cmbMode = null!, cmbEmployee = null!, cmbDepartment = null!, cmbPeriodMode = null!, cmbDayFilter = null!;
     private ModernInput dtpFrom = null!, dtpTo = null!, txtLastDays = null!, txtDayAmount = null!;
     private RoundedButton btnSelectEmployees = null!;
-    private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblDayAmount = null!, lblInfo = null!;
+    private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblDayAmount = null!;
+    private ModernInput txtInfo = null!;
 
     public TimeExportDialog()
     {
@@ -327,17 +346,16 @@ public class TimeExportDialog : Form
         Place(btnTemplate, y, ContentW);
         y += FormKit.ControlH + FormKit.RowGap;
 
-        lblInfo = new ModernTextLabel
-        {
-            Font = ThemeManager.Small,
-            ForeColor = ThemeManager.TextSecondary,
-            BackColor = Color.Transparent,
-            MaximumSize = new Size(ContentW, FormKit.CaptionH * 2 + 6),
-            Size = new Size(ContentW, FormKit.CaptionH * 2 + 6),
-            TextAlign = ContentAlignment.MiddleRight,
-        };
-        int actionsTop = y + lblInfo.Height + FormKit.RowGapSm;
-        Place(lblInfo, y, ContentW);
+        txtInfo = UIFactory.ModernTextBox(0, 0, ContentW);
+        txtInfo.ReadOnly = true;
+        txtInfo.Multiline = true;
+        txtInfo.UseSingleLineLayout = false;
+        txtInfo.WordWrap = true;
+        txtInfo.ScrollBars = ScrollBars.Vertical;
+        txtInfo.TextAlign = HorizontalAlignment.Right;
+        txtInfo.Size = new Size(ContentW, 58);
+        int actionsTop = y + txtInfo.Height + FormKit.RowGapSm;
+        Place(txtInfo, y, ContentW);
 
         var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 150, FormKit.ControlH);
         btnExcel.Click += (sender, args) => Export("excel");
@@ -391,7 +409,7 @@ public class TimeExportDialog : Form
         bool filterUsesAmount = cmbDayFilter.SelectedIndex != DayFilterNone;
         lblDayAmount.Visible = txtDayAmount.Visible = filterUsesAmount;
 
-        lblInfo.Text = "";
+        txtInfo.Text = "";
         FormKit.AnchorRight(this, FormKit.CardPad);
     }
 
@@ -691,8 +709,8 @@ public class TimeExportDialog : Form
 
     private void ShowInfo(string text, Color color)
     {
-        lblInfo.ForeColor = color;
-        lblInfo.Text = text;
+        txtInfo.ForeColor = color;
+        txtInfo.Text = text;
     }
 
     internal static string EmployeeDisplay(Employee employee)

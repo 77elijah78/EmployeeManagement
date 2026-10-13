@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using ClosedXML.Excel;
 using EmployeeManagement.Helpers;
@@ -114,11 +115,11 @@ public static class ReportTemplateLayoutStore
 }
 
 /// <summary>
-/// Export engine for user supplied Excel/Word report templates. A data row in Excel can use
-/// Persian brace tokens such as <c>{نام و نام خانوادگی}</c>; alternatively the row immediately
-/// above the configured data start can contain field names as headers. Excel preserves the
-/// template sheet, repeats its formatted data row, and copies the sheet whenever the configured
-/// maximum is met.
+/// Export engine for user supplied Excel/Word report templates. A data row in Excel can use an
+/// exact Persian field name such as <c>نام و نام خانوادگی</c>; the row immediately above it can
+/// use the same names as headers. Older brace tokens remain readable for existing templates.
+/// Excel preserves the template sheet, repeats its formatted data row, and copies the sheet when
+/// the configured maximum is met.
 /// </summary>
 public static class ReportTemplateService
 {
@@ -176,7 +177,11 @@ public static class ReportTemplateService
             _ => "Excel (*.xlsx)|*.xlsx",
         };
 
-    /// <summary>Returns a Persian brace token suitable for display and insertion in a template.</summary>
+    /// <summary>
+    /// Returns the legacy Persian brace token accepted by older templates. New configuration UI
+    /// copies <see cref="FriendlyFieldName"/> directly so a field name can also be used as an
+    /// Excel column header without extra characters.
+    /// </summary>
     public static string DisplayToken(string field) => "{" + FriendlyFieldName(field) + "}";
 
     /// <summary>
@@ -325,6 +330,9 @@ public static class ReportTemplateService
         for (int index = 0; index < outputSheets.Count; index++)
             FillExcelSheet(outputSheets[index], layout, batches[index], rows.Count);
 
+        // User templates may have been authored left-aligned. Persian Excel output is always
+        // right-to-left and right-aligned, including copied sheets and the template's footer.
+        ExcelOutputLayout.ApplyPersianLayout(workbook);
         workbook.SaveAs(outputPath);
     }
 
@@ -351,7 +359,7 @@ public static class ReportTemplateService
         if (bindings.Count == 0)
         {
             throw new InvalidOperationException(
-                "فیلد داده در قالب پیدا نشد. در ردیف شروع از توکن‌های فارسی مانند {نام و نام خانوادگی} استفاده کنید، یا نام فارسی فیلد را در ردیف بالا بنویسید.");
+                "فیلد داده در قالب پیدا نشد. نام فارسی یک فیلد مانند «نام و نام خانوادگی» را در ردیف شروع داده بنویسید، یا همان نام را در ردیف بالاتر به‌عنوان سرستون قرار دهید.");
         }
 
         int rowsToRender = Math.Min(EffectiveMaximumRows(layout),
@@ -387,9 +395,9 @@ public static class ReportTemplateService
 
     /// <summary>
     /// Builds a cell-level map instead of a single field per column. This permits a field to be
-    /// used more than once, including multiple occurrences inside the same cell text. Source-file
-    /// Persian tokens take precedence, so a user can now author the layout directly in Excel;
-    /// legacy visual mappings are used only when the source cell has no token or field name.
+    /// used more than once, including multiple occurrences inside the same cell text. Exact plain
+    /// Persian field names and legacy brace tokens from the source file take precedence, so a
+    /// user can author the layout directly in Excel; legacy visual mappings are only a fallback.
     /// </summary>
     private static List<ExcelDataBinding> FindDataBindings(IXLWorksheet sheet, ReportTemplateLayout layout,
         int startRow, int startColumn, int lastColumn)
@@ -520,9 +528,8 @@ public static class ReportTemplateService
         return text;
     }
 
-    private static Dictionary<string, string> GeneralTokenReplacements(int recordCount)
-    {
-        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    private static Dictionary<string, string> GeneralFieldValues(int recordCount)
+        => new(StringComparer.OrdinalIgnoreCase)
         {
             ["CompanyName"] = AppSettings.CompanyName,
             ["Today"] = ShamsiDate.Today(),
@@ -530,8 +537,11 @@ public static class ReportTemplateService
             ["RecordCount"] = PersianDigits.ToPersian(recordCount.ToString()),
             ["EmployeeCount"] = PersianDigits.ToPersian(recordCount.ToString()),
         };
+
+    private static Dictionary<string, string> GeneralTokenReplacements(int recordCount)
+    {
         var replacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (field, value) in values)
+        foreach (var (field, value) in GeneralFieldValues(recordCount))
         {
             replacements["{" + field + "}"] = value;
             replacements[DisplayToken(field)] = value;
@@ -590,22 +600,42 @@ public static class ReportTemplateService
 
     private static void ReplaceWordTokens(DocX document, Dictionary<string, string> values, int recordCount)
     {
-        var replacements = GeneralTokenReplacements(recordCount);
-        foreach (var (field, value) in values)
+        // Keep brace tokens for existing templates, while new templates copy the plain Persian
+        // field name. A plain label is intentionally replaced only when it is the whole paragraph
+        // or table-cell paragraph, so ordinary Persian prose is never changed by accident.
+        var fieldValues = GeneralFieldValues(recordCount);
+        foreach (var (field, value) in values) fieldValues[field] = value;
+
+        foreach (var (field, value) in fieldValues)
         {
-            replacements["{" + field + "}"] = value;
-            replacements[DisplayToken(field)] = value;
+            ReplaceWordText(document, "{" + field + "}", value);
+            ReplaceWordText(document, DisplayToken(field), value);
+            ReplaceExactPlainWordField(document, FriendlyFieldName(field), value);
         }
-        foreach (var (token, value) in replacements)
+    }
+
+    private static void ReplaceWordText(DocX document, string searchValue, string? newValue)
+    {
+        document.ReplaceText(new StringReplaceTextOptions
         {
-            // DocX replaces every occurrence of a token. Running the operation once per token
-            // intentionally allows a field to occur in several paragraphs, table cells, or pages.
-            document.ReplaceText(new StringReplaceTextOptions
-            {
-                SearchValue = token,
-                NewValue = value ?? string.Empty,
-            });
-        }
+            SearchValue = searchValue,
+            NewValue = newValue ?? string.Empty,
+        });
+    }
+
+    private static void ReplaceExactPlainWordField(DocX document, string fieldName, string? newValue)
+    {
+        if (string.IsNullOrWhiteSpace(fieldName)) return;
+        document.ReplaceText(new StringReplaceTextOptions
+        {
+            // DocX applies this expression to each paragraph in every container. Anchoring makes
+            // a plain field name safe to use without braces while preserving normal document text.
+            SearchValue = "^\\s*" + Regex.Escape(fieldName) + "\\s*$",
+            EscapeRegEx = false,
+            RegExOptions = RegexOptions.CultureInvariant,
+            NewValue = newValue ?? string.Empty,
+            RemoveEmptyParagraph = false,
+        });
     }
 
     private static Dictionary<string, string> EmployeeValues(Employee employee, int row)

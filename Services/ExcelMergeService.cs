@@ -192,6 +192,7 @@ public static class ExcelMergeService
 
         result.TotalSheets = totalSheets;
         result.TotalRows = totalRows;
+        ExcelOutputLayout.ApplyPersianLayout(outWb);
         outWb.SaveAs(outputPath);
         return result;
     }
@@ -396,6 +397,7 @@ public static class ExcelMergeService
                 if (col.Width > 50) col.Width = 50;
             }
             outWs.SheetView.FreezeRows(1);
+            ExcelOutputLayout.ApplyPersianLayout(outWb);
             outWb.SaveAs(outputPath);
 
             return new MergeResult
@@ -483,6 +485,7 @@ public static class ExcelMergeService
                 n++;
             }
 
+            ExcelOutputLayout.ApplyPersianLayout(outWb);
             outWb.SaveAs(outputPath);
             return new MergeResult
             {

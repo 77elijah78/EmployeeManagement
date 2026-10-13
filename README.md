@@ -133,24 +133,27 @@ workbook's cells, formulas, styles, or document content.
 
 For **Excel**, open the original file with **باز کردن و ویرایش فایل** and design all titles,
 headers, colours, and footers directly in Excel. Select the output sheet (the sheet list is read
-only when requested), set the first data **row** and **column**, then copy a Persian token such as
-`{نام و نام خانوادگی}` or `{دپارتمان}` from the dialog and paste it into the repeating data row.
-The token can occur in any number of cells or repeatedly inside one cell; every occurrence is
-populated for every exported employee. Set **آخرین ردیف ناحیه داده** when the workbook has a fixed
-footer: that row is the final available data row and the footer begins on the next row. The exporter
-then fills only that reserved region without inserting rows or moving the footer. Leave it blank
-when data rows should grow normally. Minimum and maximum rows per sheet still control output
-batching; a fixed region also caps the maximum safely. Persian or older English field
-headers/tokens remain readable for existing templates, as do previously saved cell mappings.
+only when requested), set the first data **row** and **column**, then copy a plain Persian field
+name such as `نام و نام خانوادگی` or `دپارتمان` from the dialog and paste it into a repeating data
+cell. No brace, parenthesis, or other marker is added, so the same name can also be used as the
+header immediately above the data row. A field can be placed in as many separate data cells as
+needed. Set **آخرین ردیف ناحیه داده** when the workbook has a fixed footer: that row is the final
+available data row and the footer begins on the next row. The exporter then fills only that
+reserved region without inserting rows or moving the footer. Leave it blank when data rows should
+grow normally. Minimum and maximum rows per sheet still control output batching; a fixed region
+also caps the maximum safely. Every generated Excel workbook is right-to-left and right-aligned.
+Persian or older English field headers/tokens remain readable for existing templates, as do
+previously saved cell mappings.
 
 For **Word**, use **باز کردن و ویرایش فایل** to open the selected document in its native editor,
 where page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised
-exactly. Copy a Persian field token from the dialog and paste it anywhere in the document, tables,
-headers, or footers; it can be used repeatedly. Each report record is exported as a separate page
-based on the selected document while preserving the supplied layout, fonts, tables, and images. A
-genuine legacy binary `.doc` is converted safely through installed Microsoft Word; if Word is not
-available, the app explains that the file should first be saved as `.docx` rather than treating
-binary content as an Open XML file.
+exactly. Copy a plain Persian field name from the dialog and place it as the complete text of a
+paragraph or table cell; it can be used repeatedly. This exact-field rule avoids changing ordinary
+Persian prose that happens to contain the same word. Each report record is exported as a separate
+page based on the selected document while preserving the supplied layout, fonts, tables, and
+images. A genuine legacy binary `.doc` is converted safely through installed Microsoft Word; if
+Word is not available, the app explains that the file should first be saved as `.docx` rather than
+treating binary content as an Open XML file.
 
 ---
 

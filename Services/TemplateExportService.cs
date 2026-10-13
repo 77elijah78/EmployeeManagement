@@ -456,6 +456,7 @@ public static class TemplateExportService
             }
         }
 
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(outputPath);
     }
 
@@ -518,6 +519,7 @@ public static class TemplateExportService
         ws.Cell(totalRow, 1).Value = "TOTAL:"; ws.Cell(totalRow, 1).Style.Font.Bold = true;
         ws.Cell(totalRow, 2).Value = remoteDays + inCompanyDays; ws.Cell(totalRow, 2).Style.Font.Bold = true;
 
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(outputPath);
     }
 
@@ -623,6 +625,7 @@ public static class TemplateExportService
         ws.Row(1).Height = 30;
         ws.Columns().AdjustToContents();
         foreach (var col in ws.Columns()) if (col.Width < 15) col.Width = 15;
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(outputPath);
     }
 
@@ -885,6 +888,7 @@ public static class TemplateExportService
         ws.Row(1).Height = 30;
         ws.Columns().AdjustToContents();
         foreach (var col in ws.Columns()) if (col.Width < 16) col.Width = 16;
+        ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(outputPath);
     }
 }
