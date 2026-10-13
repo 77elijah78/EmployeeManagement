@@ -196,6 +196,7 @@ public class TimeTrackingView : UserControl
     {
         grid.Columns.Clear();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.ScrollBars = ScrollBars.Both;
         grid.Columns.AddRange([
             new DataGridViewTextBoxColumn { Name = "EmpNo",         HeaderText = "#",                                              FillWeight = 6  },
             new DataGridViewTextBoxColumn { Name = "Employee",      HeaderText = S.Employee,                                        FillWeight = 17 },
@@ -212,20 +213,44 @@ public class TimeTrackingView : UserControl
     private void ConfigureMonthlyGrid(ShamsiMonth month)
     {
         grid.Columns.Clear();
-        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "EmpNo", HeaderText = "#", Width = 64 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Employee", HeaderText = S.Employee, Width = 180 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "NationalCode", HeaderText = S.NationalCode, Width = 125 });
-        grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Department", HeaderText = S.Department, Width = 135 });
+        // Fit the employee identity columns and all 29–31 day columns into the available page
+        // width. Fixed 42px day columns forced a horizontal scroll bar and, together with the
+        // global 16px cell padding, left no drawable area for the day digits.
+        grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        grid.ScrollBars = ScrollBars.Vertical;
+        grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "EmpNo", HeaderText = "#", FillWeight = 5, MinimumWidth = 36,
+        });
+        grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "Employee", HeaderText = S.Employee, FillWeight = 17, MinimumWidth = 120,
+        });
+        grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "NationalCode", HeaderText = S.NationalCode, FillWeight = 12, MinimumWidth = 86,
+        });
+        grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "Department", HeaderText = S.Department, FillWeight = 11, MinimumWidth = 82,
+        });
         for (int day = 1; day <= month.DaysInMonth; day++)
         {
-            grid.Columns.Add(new DataGridViewTextBoxColumn
+            var column = new DataGridViewTextBoxColumn
             {
                 Name = "Day" + day,
                 HeaderText = PersianDigits.ToPersian(day.ToString()),
-                Width = 42,
+                FillWeight = 1.8F,
+                MinimumWidth = 15,
                 SortMode = DataGridViewColumnSortMode.NotSortable,
-            });
+            };
+            // Day columns need compact padding: their former 32px horizontal padding made the
+            // one- or two-digit Persian header disappear even though HeaderText was populated.
+            column.HeaderCell.Style.Padding = new Padding(1, 0, 1, 0);
+            column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            column.DefaultCellStyle.Padding = new Padding(1, FormKit.CellPadY, 1, FormKit.CellPadY);
+            column.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.Columns.Add(column);
         }
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "ID", Visible = false });
     }

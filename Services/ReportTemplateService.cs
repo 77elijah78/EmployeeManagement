@@ -339,8 +339,8 @@ public static class ReportTemplateService
         for (int index = 0; index < outputSheets.Count; index++)
             FillExcelSheet(outputSheets[index], layout, batches[index], rows.Count);
 
-        // User templates may have been authored left-aligned. Persian Excel output is always
-        // right-to-left and right-aligned, including copied sheets and the template's footer.
+        // Keep the workbook's authored alignment, fonts, sizes, and number formats intact. The
+        // final layout pass changes only the worksheet view direction to right-to-left.
         ExcelOutputLayout.ApplyPersianLayout(workbook);
         workbook.SaveAs(outputPath);
     }
@@ -377,21 +377,19 @@ public static class ReportTemplateService
 
         int rowsToRender = Math.Min(EffectiveMaximumRows(layout),
             Math.Max(layout.MinimumRowsPerSheet, records.Count));
-        if (rowsToRender > 1)
+        if (rowsToRender > 1 && layout.DataEndRow <= 0)
         {
-            if (layout.DataEndRow > 0)
+            // An expandable design has no later rows to preserve. Clone the prototype so static
+            // labels/formulas and styles continue to appear, then repair genuine numbering columns
+            // rather than duplicating the prototype's literal 1. A fixed region is left entirely
+            // untouched: later binding writes change values only, preserving every target cell's
+            // own font, size, alignment, number format, and sequence number.
+            var serialColumns = FindSerialColumns(sheet, startRow, fieldDefinitionRow, lastColumn, bindings);
+            sheet.Row(startRow).InsertRowsBelow(rowsToRender - 1);
+            for (int row = startRow + 1; row < startRow + rowsToRender; row++)
             {
-                // The caller reserved a fixed region before its footer. Copy the source data row
-                // into that region without inserting worksheet rows, so the designed footer stays
-                // exactly where it was authored in Excel.
-                for (int row = startRow + 1; row < startRow + rowsToRender; row++)
-                    sheet.Row(startRow).CopyTo(sheet.Row(row));
-            }
-            else
-            {
-                sheet.Row(startRow).InsertRowsBelow(rowsToRender - 1);
-                for (int row = startRow + 1; row < startRow + rowsToRender; row++)
-                    sheet.Row(startRow).CopyTo(sheet.Row(row));
+                sheet.Row(startRow).CopyTo(sheet.Row(row));
+                ApplySerialValues(sheet, startRow, row, serialColumns);
             }
         }
 
@@ -468,6 +466,69 @@ public static class ReportTemplateService
         }
         return bindings;
     }
+
+    /// <summary>
+    /// Finds literal, non-formula sequence cells outside the mapped data fields. A common layout
+    /// starts record data in B while column A is headed «ردیف» and begins with 1; full-row copying
+    /// used to turn every generated row into 1. Formula-based counters are left alone because
+    /// ClosedXML already adjusts them when it copies the prototype row.
+    /// </summary>
+    private static List<SerialColumn> FindSerialColumns(IXLWorksheet sheet, int startRow, int fieldDefinitionRow,
+        int lastColumn, IEnumerable<ExcelDataBinding> bindings)
+    {
+        var mappedColumns = bindings.Select(binding => binding.Column).ToHashSet();
+        int lastUsedRow = sheet.LastRowUsed()?.RowNumber() ?? startRow;
+        var result = new List<SerialColumn>();
+        for (int column = 1; column <= lastColumn; column++)
+        {
+            if (mappedColumns.Contains(column)) continue;
+            IXLCell source = sheet.Cell(startRow, column);
+            if (source.HasFormula || !TryReadNumber(source.GetString(), out double firstValue)) continue;
+
+            // Legacy layouts discover field headers from the row immediately above the data row;
+            // use that same row for a prefix sequence heading when no explicit definition row
+            // was selected.
+            int serialHeaderRow = fieldDefinitionRow == startRow ? Math.Max(1, startRow - 1) : fieldDefinitionRow;
+            string header = sheet.Cell(serialHeaderRow, column).GetString();
+            bool headedAsRow = IsSerialHeading(header);
+            bool prefilledSequence = false;
+            if (!headedAsRow && startRow < lastUsedRow)
+            {
+                IXLCell next = sheet.Cell(startRow + 1, column);
+                prefilledSequence = !next.HasFormula
+                    && TryReadNumber(next.GetString(), out double nextValue)
+                    && Math.Abs(nextValue - (firstValue + 1)) < 0.00001;
+            }
+
+            if (headedAsRow || prefilledSequence)
+                result.Add(new SerialColumn(column, firstValue));
+        }
+        return result;
+    }
+
+    private static void ApplySerialValues(IXLWorksheet sheet, int sourceRow, int targetRow,
+        IEnumerable<SerialColumn> serialColumns)
+    {
+        foreach (SerialColumn serial in serialColumns)
+            sheet.Cell(targetRow, serial.Column).Value = serial.FirstValue + (targetRow - sourceRow);
+    }
+
+    private static bool IsSerialHeading(string? raw)
+    {
+        string heading = (raw ?? string.Empty).Trim()
+            .Replace(" ", string.Empty)
+            .Replace("‌", string.Empty)
+            .Replace("_", string.Empty)
+            .Replace("-", string.Empty)
+            .ToLowerInvariant();
+        return heading is "#" or "ردیف" or "شمارهردیف" or "شماره" or "row" or "no" or "number";
+    }
+
+    private static bool TryReadNumber(string? text, out double value)
+        => double.TryParse(PersianDigits.ToLatin(text).Trim(), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out value);
+
+    private sealed record SerialColumn(int Column, double FirstValue);
 
     private static bool PlacementAppliesToSheet(ReportTemplateFieldPlacement placement, string outputSheetName,
         string configuredSheetName)

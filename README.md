@@ -189,8 +189,11 @@ the workbook has a fixed footer: that row is the final available data row and th
 the next row. The exporter then fills only that reserved region without inserting rows or moving
 the footer. Leave it blank when data rows should grow normally. Minimum and maximum rows per sheet
 still control output batching; a fixed region also caps the maximum safely. Every generated Excel
-workbook is right-to-left and right-aligned. Persian or older English field headers/tokens remain
-readable for existing templates, as do previously saved cell mappings.
+workbook switches its sheet view to right-to-left while preserving each template cell's authored
+font, size, alignment, width, height, number format, and other styling. In a fixed data region,
+unmapped cells such as a pre-numbered column A remain untouched; in a growing template, a literal
+`ردیف` / `Row` sequence beginning with `1` continues as `2`, `3`, and so on. Persian or older English
+field headers/tokens remain readable for existing templates, as do previously saved cell mappings.
 
 For **Word**, use **باز کردن و ویرایش فایل** to open the selected document in its native editor,
 where page geometry, logos, drawings, fonts, headers, and tables can be viewed and personalised

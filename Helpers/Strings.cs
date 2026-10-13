@@ -362,7 +362,7 @@ public static class S
     public const string DataStartColumn     = "ستون شروع داده";
     public const string TemplateFieldRow    = "ردیف سرستون / جای‌نگهدار";
     public const string DataEndRow          = "آخرین ردیف ناحیه داده";
-    public const string DataEndRowHint      = "ردیف سرستون/جای‌نگهدار فقط برای تشخیص فیلد است و تغییر نمی‌کند؛ خالی = تشخیص خودکار. پاورقی از ردیف بعد شروع می‌شود.";
+    public const string DataEndRowHint      = "ردیف سرستون/جای‌نگهدار فقط برای تشخیص فیلد است و تغییر نمی‌کند؛ خالی = تشخیص خودکار. برای حفظ شماره‌گذاری یا مقادیر ثابت هر ردیف، آخرین ردیف ناحیه داده را تعیین کنید؛ پاورقی از ردیف بعد شروع می‌شود.";
     public const string MinimumRowsPerSheet = "حداقل ردیف هر شیت";
     public const string MaximumRowsPerSheet = "حداکثر ردیف هر شیت";
     public const string TemplateFields      = "فیلدهای قابل استفاده";

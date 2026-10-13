@@ -78,18 +78,20 @@ public static class FormKit
     public const int SectionGap = 32;
 
     // ── Table metrics ────────────────────────────────────────────────────────
-    /// <summary>Height of a grid header row.</summary>
-    public const int HeadH = 36;
+    /// <summary>Height of a grid header row. Leaves room for Persian ascenders/descenders.</summary>
+    public const int HeadH = 42;
 
-    /// <summary>Height of a grid body row. Matches <see cref="InputH"/> so a table and the
-    /// form beside it share one rhythm.</summary>
-    public const int RowH = 36;
+    /// <summary>
+    /// Height of a grid body row. Persian fonts such as B Yekan need more descent room than a
+    /// Latin-only 36px row; the extra space prevents letters such as ح and م from being clipped.
+    /// </summary>
+    public const int RowH = 42;
 
     /// <summary>Shared left/right inset for grid cells and data-list rows.</summary>
     public const int CellPadX = 16;
 
     /// <summary>Top/bottom inset of a grid cell's text.</summary>
-    public const int CellPadY = 7;
+    public const int CellPadY = 8;
 
     /// <summary>Width of the row-number gutter.</summary>
     public const int RowHeadW = 40;

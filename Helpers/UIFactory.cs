@@ -134,6 +134,10 @@ public class ModernComboBox : ComboBox
 {
     // Measured from the outer edge: rounded outline reserve + inner input padding, matching ModernInput.
     private const int PadX = ModernInput.PadX + FormKit.BorderInset;
+    // Owner-drawn Persian glyphs can carry a small right overhang. Keep a real paint gutter so
+    // the first/rightmost letter in an RTL option is never clipped by the popup's edge.
+    private const int PopupPadX = PadX + 5;
+    private const int ArrowReserve = 24;
 
     /// <summary>Rows shown in the drop-down before it starts scrolling.</summary>
     private const int MaxVisibleRows = 8;
@@ -186,7 +190,15 @@ public class ModernComboBox : ComboBox
         if (DropDownHeight != wanted) DropDownHeight = wanted;
         // A popup narrower than its closed selector gives the owner-drawn text too little clip
         // space and can make the last portion of a row appear hidden while a parent is scrolled.
-        if (DropDownWidth < Width) DropDownWidth = Width;
+        // Measure options too: month names such as «مهر ۱۴۰۵» must keep their first/rightmost
+        // glyph visible even in a compact closed selector.
+        int longestText = Items.Cast<object?>()
+            .Select(item => TextLayout.MeasureOneLine(item?.ToString() ?? string.Empty, Font).Width)
+            .DefaultIfEmpty(0)
+            .Max();
+        int scrollBarWidth = Items.Count > MaxVisibleRows ? SystemInformation.VerticalScrollBarWidth : 0;
+        int wantedWidth = Math.Max(Width + 8, longestText + PopupPadX * 2 + scrollBarWidth);
+        if (DropDownWidth != wantedWidth) DropDownWidth = wantedWidth;
     }
 
     private void OnDrawItem(object? sender, DrawItemEventArgs e)
@@ -224,9 +236,10 @@ public class ModernComboBox : ComboBox
             Color foreground = !Enabled ? ThemeManager.TextMuted
                 : selected ? Color.White
                 : ThemeManager.TextPrimary;
-            var textRect = new Rectangle(rect.X + PadX, rect.Y, Math.Max(1, rect.Width - PadX * 2), rect.Height);
+            var textRect = new Rectangle(rect.X + PopupPadX, rect.Y,
+                Math.Max(1, rect.Width - PopupPadX * 2), rect.Height);
             TextLayout.DrawCentered(g, text, Font, foreground, textRect,
-                rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
+                rtl ? TextFormatFlags.Right | TextFormatFlags.RightToLeft : TextFormatFlags.Left, ellipsis: true);
         }
         finally
         {
@@ -249,10 +262,15 @@ public class ModernComboBox : ComboBox
         // carries, so the box can never show an item other than the selected one.
         string text = SelectedItem?.ToString() ?? Text;
 
-        var textRect = new Rectangle(PadX, rect.Y, Math.Max(1, rect.Width - PadX * 2), rect.Height);
+        // In RTL the native arrow occupies the left edge. Reserve it explicitly instead of
+        // allowing owner-drawn text to paint underneath it; the popup list itself has no arrow.
+        int leftInset = PadX + (rtl ? ArrowReserve : 0);
+        int rightInset = PadX + (!rtl ? ArrowReserve : 0);
+        var textRect = new Rectangle(leftInset, rect.Y,
+            Math.Max(1, rect.Width - leftInset - rightInset), rect.Height);
         TextLayout.DrawCentered(g, text, Font,
             Enabled ? ThemeManager.TextPrimary : ThemeManager.TextMuted, textRect,
-            rtl ? TextFormatFlags.Right : TextFormatFlags.Left, ellipsis: true);
+            rtl ? TextFormatFlags.Right | TextFormatFlags.RightToLeft : TextFormatFlags.Left, ellipsis: true);
 
         // Use the same restrained rounded outline as a text field. A selector is not editable,
         // so it deliberately retains the passive slate-blue outline while focused instead of borrowing the text field's

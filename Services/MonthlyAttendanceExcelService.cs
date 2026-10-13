@@ -187,7 +187,7 @@ public static class MonthlyAttendanceExcelService
         }
         else
         {
-            targets = BuildSequentialTargets(sheet, layout, orderedEmployees);
+            targets = BuildSequentialTargets(sheet, layout, headers, orderedEmployees);
         }
 
         var symbols = BuildMonthSymbols(records, month);
@@ -299,13 +299,15 @@ public static class MonthlyAttendanceExcelService
     }
 
     private static List<(Employee Employee, int Row)> BuildSequentialTargets(IXLWorksheet sheet,
-        MonthlyAttendanceExcelLayout layout, IReadOnlyList<Employee> employees)
+        MonthlyAttendanceExcelLayout layout, GridHeaders headers, IReadOnlyList<Employee> employees)
     {
         if (layout.DataEndRow > 0)
         {
             int capacity = layout.DataEndRow - layout.DataStartRow + 1;
             if (employees.Count > capacity)
                 throw new InvalidOperationException(S.MonthlyAttendanceTemplateCapacity);
+            // A fixed region already owns its non-attendance cells. In particular, do not copy
+            // the first row's literal sequence number over an authored A-column 1, 2, 3, … list.
             return employees.Select((employee, index) => (employee, layout.DataStartRow + index)).ToList();
         }
 
@@ -313,12 +315,69 @@ public static class MonthlyAttendanceExcelService
         // rows need to grow, so a footer beneath the row moves down with the template intact.
         if (employees.Count > 1)
         {
+            var serialColumns = FindMonthlySerialColumns(sheet, layout, headers);
             sheet.Row(layout.DataStartRow).InsertRowsBelow(employees.Count - 1);
             for (int row = layout.DataStartRow + 1; row < layout.DataStartRow + employees.Count; row++)
+            {
                 sheet.Row(layout.DataStartRow).CopyTo(sheet.Row(row));
+                ApplyMonthlySerialValues(sheet, layout.DataStartRow, row, serialColumns);
+            }
         }
         return employees.Select((employee, index) => (employee, layout.DataStartRow + index)).ToList();
     }
+
+    private static List<MonthlySerialColumn> FindMonthlySerialColumns(IXLWorksheet sheet,
+        MonthlyAttendanceExcelLayout layout, GridHeaders headers)
+    {
+        var mappedColumns = headers.DayColumns.Values.ToHashSet();
+        if (headers.FirstNameColumn.HasValue) mappedColumns.Add(headers.FirstNameColumn.Value);
+        if (headers.LastNameColumn.HasValue) mappedColumns.Add(headers.LastNameColumn.Value);
+        if (headers.FullNameColumn.HasValue) mappedColumns.Add(headers.FullNameColumn.Value);
+        if (headers.NationalCodeColumn.HasValue) mappedColumns.Add(headers.NationalCodeColumn.Value);
+
+        int lastColumn = sheet.LastColumnUsed()?.ColumnNumber() ?? 0;
+        int lastRow = sheet.LastRowUsed()?.RowNumber() ?? layout.DataStartRow;
+        var serials = new List<MonthlySerialColumn>();
+        for (int column = 1; column <= lastColumn; column++)
+        {
+            if (mappedColumns.Contains(column)) continue;
+            IXLCell source = sheet.Cell(layout.DataStartRow, column);
+            if (source.HasFormula || !TryReadNumericCell(source.GetString(), out double firstValue)) continue;
+
+            string header = sheet.Cell(layout.HeaderRow, column).GetString();
+            bool headingIndicatesSequence = IsSerialHeading(header);
+            bool prefilledSequence = false;
+            if (!headingIndicatesSequence && layout.DataStartRow < lastRow)
+            {
+                IXLCell next = sheet.Cell(layout.DataStartRow + 1, column);
+                prefilledSequence = !next.HasFormula
+                    && TryReadNumericCell(next.GetString(), out double nextValue)
+                    && Math.Abs(nextValue - (firstValue + 1)) < 0.00001;
+            }
+            if (headingIndicatesSequence || prefilledSequence)
+                serials.Add(new MonthlySerialColumn(column, firstValue));
+        }
+        return serials;
+    }
+
+    private static void ApplyMonthlySerialValues(IXLWorksheet sheet, int sourceRow, int targetRow,
+        IEnumerable<MonthlySerialColumn> serialColumns)
+    {
+        foreach (MonthlySerialColumn serial in serialColumns)
+            sheet.Cell(targetRow, serial.Column).Value = serial.FirstValue + (targetRow - sourceRow);
+    }
+
+    private static bool IsSerialHeading(string? raw)
+    {
+        string heading = NormalizeHeader(raw);
+        return heading is "#" or "ردیف" or "شمارهردیف" or "شماره" or "row" or "no" or "number";
+    }
+
+    private static bool TryReadNumericCell(string? text, out double value)
+        => double.TryParse(PersianDigits.ToLatin(text).Trim(), System.Globalization.NumberStyles.Number,
+            System.Globalization.CultureInfo.InvariantCulture, out value);
+
+    private sealed record MonthlySerialColumn(int Column, double FirstValue);
 
     private static Dictionary<int, int> FindExistingEmployeeRows(IXLWorksheet sheet,
         MonthlyAttendanceExcelLayout layout, GridHeaders headers, IReadOnlyDictionary<string, Employee> employeesByNationalCode,

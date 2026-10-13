@@ -4,9 +4,9 @@ namespace EmployeeManagement.Services;
 
 /// <summary>
 /// Applies the application's Persian spreadsheet convention to every generated workbook.
-/// A worksheet's right-to-left view alone does not change the horizontal alignment of existing
-/// cells, especially cells copied from a user template, so both settings are applied together at
-/// the final export boundary.
+/// The worksheet direction is intentionally the only global change. A supplied workbook may use
+/// carefully designed fonts, widths, row heights, alignment, number formats, or mixed-direction
+/// cells; output must preserve each of those authored cell and row settings exactly.
 /// </summary>
 internal static class ExcelOutputLayout
 {
@@ -18,9 +18,9 @@ internal static class ExcelOutputLayout
 
     public static void ApplyPersianLayout(IXLWorksheet worksheet)
     {
+        // Do not assign a range style here. ClosedXML style assignments cascade into every cell
+        // and would erase a template's individual left/centre/right alignment, font, size, and
+        // number-format choices. RightToLeft changes only the sheet-view direction.
         worksheet.RightToLeft = true;
-        IXLRange? usedRange = worksheet.RangeUsed();
-        if (usedRange is not null)
-            usedRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
     }
 }
