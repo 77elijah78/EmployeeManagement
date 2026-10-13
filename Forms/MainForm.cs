@@ -60,32 +60,35 @@ public class MainForm : Form
             MaximizeBox = false,
             MinimizeBox = false,
             RightToLeft = RightToLeft.Yes,
-            ClientSize = new Size(480, 265),
+            ClientSize = new Size(480, 252),
             BackColor = ThemeManager.BackDark,
             ForeColor = ThemeManager.TextPrimary,
             Font = ThemeManager.Body,
         };
 
+        // Vertical rhythm: hint 12-46, name label 52, name box 70-106, folder label 114,
+        // folder box 132-168, buttons 190. The previous layout let the two-line hint run
+        // into the "file name" caption, so the caption was painted over the hint text.
         var hint = new Label
         {
             Text = S.BackupBeforeExitHint,
-            Location = new Point(16, 14),
-            Size = new Size(448, 42),
+            Location = new Point(16, 12),
+            Size = new Size(448, 34),
             ForeColor = ThemeManager.TextSecondary,
         };
         dialog.Controls.Add(hint);
 
-        var txtName = UIFactory.ModernTextBox(16, 64, 448, rtl: false, usePersianDigits: false);
+        var txtName = UIFactory.ModernTextBox(16, 70, 448, rtl: false, usePersianDigits: false);
         txtName.Text = BackupService.GenerateBackupFileName();
         dialog.Controls.Add(txtName);
-        dialog.Controls.Add(new Label { Text = S.BackupFileName, Location = new Point(16, 46), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+        dialog.Controls.Add(new Label { Text = S.BackupFileName, Location = new Point(16, 52), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
 
-        var txtFolder = UIFactory.ModernTextBox(16, 128, 348, rtl: false, usePersianDigits: false);
+        var txtFolder = UIFactory.ModernTextBox(16, 134, 348, rtl: false, usePersianDigits: false);
         txtFolder.Text = BackupService.GetBackupFolder();
         dialog.Controls.Add(txtFolder);
-        dialog.Controls.Add(new Label { Text = S.BackupFolder, Location = new Point(16, 110), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+        dialog.Controls.Add(new Label { Text = S.BackupFolder, Location = new Point(16, 114), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
 
-        var btnBrowseFolder = UIFactory.GhostButton(S.Browse, 374, 128, 90, FormKit.InputH);
+        var btnBrowseFolder = UIFactory.GhostButton(S.Browse, 374, 134, 90, FormKit.InputH);
         btnBrowseFolder.Click += (s2, e2) =>
         {
             using var fbd = new FolderBrowserDialog { InitialDirectory = txtFolder.Text };
@@ -93,9 +96,9 @@ public class MainForm : Form
         };
         dialog.Controls.Add(btnBrowseFolder);
 
-        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 175, 170, FormKit.ControlH);
-        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 175, 150, FormKit.ControlH);
-        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 175, 108, FormKit.ControlH);
+        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 190, 170, FormKit.ControlH);
+        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 190, 150, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 190, 108, FormKit.ControlH);
         dialog.Controls.Add(btnBackupExit);
         dialog.Controls.Add(btnExit);
         dialog.Controls.Add(btnCancel);

@@ -37,8 +37,8 @@ public class LoginForm : Form
         int titleH = TextLayout.LineHeight(ThemeManager.HeadingLarge) + 6 + TextLayout.LineHeight(ThemeManager.Small);
         int bodyTop = titleTop + titleH + FormKit.SectionGap;
         int fieldsH = FormKit.FieldH * 3 + FormKit.RowGap * 2;
-        int errorH = FormKit.CaptionH * 2 + 4;
-        int btnTop = bodyTop + fieldsH + TextLayout.LineHeight(ThemeManager.Tiny) + 2 + errorH + FormKit.SectionGap / 2;
+        int errorH = FormKit.CaptionH * 3 + 4;
+        int btnTop = bodyTop + fieldsH + TextLayout.LineHeight(ThemeManager.Tiny) * 2 + 4 + errorH + FormKit.SectionGap / 2;
         int footTop = btnTop + FormKit.ControlH + FormKit.SectionGap / 2;
 
         ClientSize = new Size(w + margin * 2, footTop + TextLayout.LineHeight(ThemeManager.Tiny) + FormKit.PagePad);
@@ -70,8 +70,13 @@ public class LoginForm : Form
         cmbInstance.Text = AppSettings.UseMockData ? "" : DatabaseHelper.ServerInstance;
         cmbInstance.Leave += (_, _) => ApplyInstance();
         var instanceHint = UIFactory.ModernLabel(S.ServerInstanceHint, 0, f.Y, ThemeManager.Tiny, ThemeManager.TextMuted);
+        // Give the hint the field's width so it wraps inside the form instead of running
+        // off the left edge (it is longer than the 320px field at Tiny size), and reserve
+        // two lines for it so the error label below can never paint over its second line.
+        instanceHint.MaximumSize = new Size(w, TextLayout.LineHeight(ThemeManager.Tiny) * 2 + 2);
+        instanceHint.Size = new Size(w, TextLayout.LineHeight(ThemeManager.Tiny) * 2 + 2);
         FormKit.Right(this, instanceHint, margin, f.Y);
-        f.Gap(TextLayout.LineHeight(ThemeManager.Tiny) + 2);
+        f.Gap(TextLayout.LineHeight(ThemeManager.Tiny) * 2 + 4);
 
         lblError = new ModernTextLabel
         {

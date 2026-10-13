@@ -27,10 +27,6 @@ public static class S
     public const string InvalidCredentials  = "نام کاربری یا رمز عبور اشتباه است";
     public const string EnterUsernamePass   = "لطفاً نام کاربری و رمز عبور را وارد کنید";
     public const string ConnectionError     = "خطای اتصال";
-    // ── Login-screen SQL Server instance picker ──
-    public const string ServerInstance      = "سرور / اینستنس SQL Server";
-    public const string ServerInstanceHint  = "مثل: .\\SQLEXPRESS یا 192.168.1.100\\SQLEXPRESS یا 192.168.1.100,1433";
-    public const string SchemaIncomplete    = "ساختار دیتابیس کامل نیست؛ اسکریپت Database/09_ProductionFixes.sql را در SSMS اجرا کنید. مورد گمشده";
     public const string AllRightsReserved   = "تمامی حقوق محفوظ است";
     public const string Version             = "نسخه";
     public const string Demo                = "نسخه آزمایشی";
@@ -197,8 +193,6 @@ public static class S
     public const string CannotDelete        = "امکان حذف نیست";
     public const string HasEmployees        = "کارمند دارد";
     public const string DeleteDept          = "حذف دپارتمان";
-    public const string DeleteDeptWithEmployees = "این دپارتمان کارمند دارد؛ با حذف آن، کارمندانش بدون دپارتمان می‌شوند (حذف نمی‌شوند). ادامه می‌دهید؟";
-    public const string DeleteButton        = "حذف انتخاب‌شده";
 
     // ═══════════════════════════════════════════════════════════
     //  ORDER
@@ -536,13 +530,6 @@ public static class S
     public const string RestoreSuccess      = "بازیابی با موفقیت انجام شد";
     public const string RestoreWarning      = "هشدار\u200F: تمام اطلاعات فعلی جایگزین می‌شود!";
     public const string BackupNotAvailable  = "پشتیبان‌گیری در حالت آزمایشی فعال نیست";
-    public const string BackupBeforeExit    = "پشتیبان‌گیری قبل از خروج";
-    public const string BackupBeforeExitHint = "پیشنهاد می‌شود قبل از بستن برنامه از دیتابیس نسخه پشتیبان بگیرید تا در صورت بروز مشکل در دیتابیس، اطلاعات قابل برگشت باشد.";
-    public const string BackupFileName      = "نام فایل پشتیبان";
-    public const string BackupAndExit       = "پشتیبان‌گیری و خروج";
-    public const string ExitWithoutBackup   = "خروج بدون پشتیبان";
-    public const string BackupFailedExitAnyway = "پشتیبان‌گیری انجام نشد. بدون پشتیبان خارج می‌شوید؟";
-    public const string SheetIsDepartment   = "نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود و برای آن دپارتمان ساخته می‌شود";
     public const string NoBackupsFound      = "پشتیبانی یافت نشد";
     public const string CleanOldBackups     = "پاکسازی نسخه‌های قدیمی";
     public const string KeepLast            = "نگه‌داشتن آخرین";
@@ -664,4 +651,21 @@ public static class S
     public const string SourceFile           = "فایل منبع";
     public const string MergeFileCol         = "فایل";
     public const string MergeSheetCol        = "شیت";
+
+    // ═══════════════════════════════════════════════════════════
+    //  ADDED STRINGS — all strings added in the production fixes
+    //  (kept together at the end of this file so they are easy to find and edit)
+    // ═══════════════════════════════════════════════════════════
+    public const string ServerInstance          = "سرور / اینستنس SQL Server";
+    public const string ServerInstanceHint      = "مثل: .\\SQLEXPRESS یا 192.168.1.100\\SQLEXPRESS یا 192.168.1.100,1433";
+    public const string SchemaIncomplete        = "ساختار دیتابیس کامل نیست؛ اسکریپت Database/09_ProductionFixes.sql را در SSMS اجرا کنید. مورد گمشده";
+    public const string DeleteDeptWithEmployees = "این دپارتمان کارمند دارد؛ با حذف آن، کارمندانش بدون دپارتمان می‌شوند (حذف نمی‌شوند). ادامه می‌دهید؟";
+    public const string DeleteButton            = "حذف انتخاب‌شده";
+    public const string BackupBeforeExit        = "پشتیبان‌گیری قبل از خروج";
+    public const string BackupBeforeExitHint    = "پیشنهاد می‌شود قبل از بستن برنامه از دیتابیس نسخه پشتیبان بگیرید تا در صورت بروز مشکل در دیتابیس، اطلاعات قابل برگشت باشد.";
+    public const string BackupFileName          = "نام فایل پشتیبان";
+    public const string BackupAndExit           = "پشتیبان‌گیری و خروج";
+    public const string ExitWithoutBackup       = "خروج بدون پشتیبان";
+    public const string BackupFailedExitAnyway  = "پشتیبان‌گیری انجام نشد. بدون پشتیبان خارج می‌شوید؟";
+    public const string SheetIsDepartment       = "نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود و برای آن دپارتمان ساخته می‌شود";
 }
