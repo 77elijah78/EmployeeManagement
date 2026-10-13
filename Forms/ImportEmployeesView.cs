@@ -767,6 +767,7 @@ public class ImportEmployeesView : UserControl
                 // every visual/template row as an invalid employee.
                 if (!colMap.ContainsKey("FirstName") && !colMap.ContainsKey("LastName")) continue;
 
+                string sheetName = (worksheet.Name ?? string.Empty).Trim();
                 int dataStartRow = initialDataStartRow;
                 int lastRow = worksheet.LastRowUsed()?.RowNumber() ?? dataStartRow - 1;
                 if (dataStartRow <= lastRow
@@ -815,7 +816,7 @@ public class ImportEmployeesView : UserControl
                         // the sheet is ignored on purpose): every employee on this sheet
                         // belongs to the department named after the sheet, and that
                         // department is created at import time when it does not exist.
-                        Department = (worksheet.Name ?? string.Empty).Trim(),
+                        Department = sheetName,
                         Position = Get("Position"),
                         BankAccount = Get("BankAccount"),
                         CompanyCode = Get("CompanyCode"),
@@ -839,8 +840,8 @@ public class ImportEmployeesView : UserControl
                         // Stable across restarts/re-parses of the same source row. The separate
                         // correction queue can therefore update this row without replacing errors
                         // staged from a different workbook that happens to use the same sheet name.
-                        StageId = CreateStageId(filePath, worksheet.Name, rowNumber),
-                        WorksheetName = worksheet.Name,
+                        StageId = CreateStageId(filePath, sheetName, rowNumber),
+                        WorksheetName = sheetName,
                         RowNumber = rowNumber,
                         Employee = employee,
                     });
