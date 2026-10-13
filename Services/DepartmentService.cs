@@ -77,7 +77,7 @@ public static class DepartmentService
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
         return c.ExecuteScalar<int>(
-            "INSERT INTO dbo.Departments(Name,ColorHex,HeadName,DeputyName,ManagerName) VALUES(@N,@C,@H,@D,@M); SELECT SCOPE_IDENTITY();",
+            "INSERT INTO dbo.Departments(Name,ColorHex,HeadName,DeputyName,ManagerName) VALUES(@N,@C,@H,@D,@M); SELECT CONVERT(int,SCOPE_IDENTITY());",
             new { N = name, C = color, H = head, D = deputy, M = manager });
     }
 

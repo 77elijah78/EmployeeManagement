@@ -1140,6 +1140,7 @@ public class ImportEmployeesView : UserControl
     private void BtnImportAll_Click(object? sender, EventArgs e)
     {
         int imported = 0, skipped = 0, duplicates = 0;
+        string? firstDbError = null;
         var remaining = new List<ImportValidationService.ImportRow>();
         var successfullyImportedIds = new List<string>();
 
@@ -1164,10 +1165,13 @@ public class ImportEmployeesView : UserControl
                 successfullyImportedIds.Add(RecoveryKey(row));
                 imported++;
             }
-            catch
+            catch (Exception ex)
             {
                 // A late database constraint/network error is also a correction task. Keep it
-                // in the durable queue rather than exposing an editable import preview.
+                // in the durable queue rather than exposing an editable import preview — but
+                // never swallow the real SQL error: on SQL Server this is usually the only
+                // place a missing column / permission / truncation problem shows its message.
+                firstDbError ??= ex.Message;
                 skipped++;
                 remaining.Add(row);
             }
@@ -1185,6 +1189,7 @@ public class ImportEmployeesView : UserControl
             lblExcelMsg.ForeColor = ThemeManager.Warning;
             lblExcelMsg.Text = S.LabelValue(S.ImportComplete,
                 $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : ""))
+                + (firstDbError != null ? $" — {S.LabelValue(S.Error, firstDbError)}" : "")
                 + $" — {S.CorrectionsPageHint}";
         }
         else

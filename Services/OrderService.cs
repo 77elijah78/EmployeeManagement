@@ -146,7 +146,7 @@ public static class OrderService
     private static List<Order> SqlGetByRange(DateTime f, DateTime t) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} WHERE o.CreatedAt>=@F AND o.CreatedAt<=@T ORDER BY o.CreatedAt DESC", new { F = f, T = t }).AsList(); }
     private static List<Order> SqlGetByStatus(string s) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<Order>($"{SqlSelect} WHERE o.Status=@S ORDER BY o.CreatedAt DESC", new { S = s }).AsList(); }
 
-    private static int SqlCreate(Order o) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.ExecuteScalar<int>(@"INSERT INTO dbo.Orders(EmployeeId,OrderType,Title,Description,Priority,Status,DueDate,CreatedByUserId) VALUES(@EmployeeId,@OrderType,@Title,@Description,@Priority,@Status,@DueDate,@CreatedByUserId); SELECT SCOPE_IDENTITY();", o); }
+    private static int SqlCreate(Order o) { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.ExecuteScalar<int>(@"INSERT INTO dbo.Orders(EmployeeId,OrderType,Title,Description,Priority,Status,DueDate,CreatedByUserId) VALUES(@EmployeeId,@OrderType,@Title,@Description,@Priority,@Status,@DueDate,@CreatedByUserId); SELECT CONVERT(int,SCOPE_IDENTITY());", o); }
     private static void SqlUpdateStatus(int id, string status) { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("UPDATE dbo.Orders SET Status=@S,CompletedAt=@C WHERE Id=@Id", new { Id = id, S = status, C = status == "Completed" ? DateTime.Now : (DateTime?)null }); }
     private static void SqlDelete(int id) { using var c = DatabaseHelper.GetConnection(); c.Open(); c.Execute("DELETE FROM dbo.Orders WHERE Id=@Id", new { Id = id }); }
 

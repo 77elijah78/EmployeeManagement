@@ -27,6 +27,10 @@ public static class S
     public const string InvalidCredentials  = "نام کاربری یا رمز عبور اشتباه است";
     public const string EnterUsernamePass   = "لطفاً نام کاربری و رمز عبور را وارد کنید";
     public const string ConnectionError     = "خطای اتصال";
+    // ── Login-screen SQL Server instance picker ──
+    public const string ServerInstance      = "سرور / اینستنس SQL Server";
+    public const string ServerInstanceHint  = "مثل: .\\SQLEXPRESS یا 192.168.1.100\\SQLEXPRESS یا 192.168.1.100,1433";
+    public const string SchemaIncomplete    = "ساختار دیتابیس کامل نیست؛ اسکریپت Database/09_ProductionFixes.sql را در SSMS اجرا کنید. مورد گمشده";
     public const string AllRightsReserved   = "تمامی حقوق محفوظ است";
     public const string Version             = "نسخه";
     public const string Demo                = "نسخه آزمایشی";

@@ -23,12 +23,15 @@ public static class BackupService
         conn.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandTimeout = 300; // 5 minutes
+        // NOTE: no WITH COMPRESSION — SQL Server Express (the usual production edition here)
+        // rejects compressed backups, which made backup fail only outside demo mode.
+        // The database name comes from the live connection string, not a hard-coded literal.
+        string database = new SqlConnectionStringBuilder(DatabaseHelper.ConnectionString).InitialCatalog;
         cmd.CommandText = $@"
-            BACKUP DATABASE [EmployeeManagementDB]
+            BACKUP DATABASE [{database.Replace("]", "]]", StringComparison.Ordinal)}]
             TO DISK = @Path
             WITH FORMAT, INIT,
-                 NAME = 'EmployeeManagement Full Backup',
-                 COMPRESSION;";
+                 NAME = 'EmployeeManagement Full Backup';";
         cmd.Parameters.AddWithValue("@Path", backupFilePath);
         cmd.ExecuteNonQuery();
     }
@@ -43,20 +46,24 @@ public static class BackupService
         if (AppSettings.UseMockData)
             throw new Exception("Restore not available in demo mode.");
 
-        // Must connect to master to restore
-        var masterConn = DatabaseHelper.ConnectionString.Replace("EmployeeManagementDB", "master");
-        using var conn = new SqlConnection(masterConn);
+        // Must connect to master to restore. Build that string with the builder: a plain
+        // string Replace("EmployeeManagementDB", "master") also rewrote any password or
+        // server name that happened to contain the database name.
+        var builder = new SqlConnectionStringBuilder(DatabaseHelper.ConnectionString);
+        string database = builder.InitialCatalog.Replace("]", "]]", StringComparison.Ordinal);
+        builder.InitialCatalog = "master";
+        using var conn = new SqlConnection(builder.ConnectionString);
         conn.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandTimeout = 300;
 
         // Kick everyone off the database
-        cmd.CommandText = @"
-            ALTER DATABASE [EmployeeManagementDB] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-            RESTORE DATABASE [EmployeeManagementDB]
+        cmd.CommandText = $@"
+            ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+            RESTORE DATABASE [{database}]
             FROM DISK = @Path
             WITH REPLACE;
-            ALTER DATABASE [EmployeeManagementDB] SET MULTI_USER;";
+            ALTER DATABASE [{database}] SET MULTI_USER;";
         cmd.Parameters.AddWithValue("@Path", backupFilePath);
         cmd.ExecuteNonQuery();
     }

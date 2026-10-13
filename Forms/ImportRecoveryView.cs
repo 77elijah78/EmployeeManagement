@@ -241,7 +241,9 @@ public sealed class ImportRecoveryView : UserControl
                 case "Passport": employee.PassportNumber = value; break;
                 case "BirthDate":
                     if (!TryParseDate(value, out DateTime? birthDate)) { RejectInvalidDate(); return; }
-                    employee.BirthDate = birthDate ?? DateTime.MinValue;
+                    // Same fallback as the Excel import: a blank birth date must not become
+                    // DateTime.MinValue, which older SQL datetime parameters cannot even send.
+                    employee.BirthDate = birthDate ?? new DateTime(1990, 1, 1);
                     break;
                 case "Education": employee.Education = value; break;
                 case "Degree": employee.AcademicDegree = value; break;

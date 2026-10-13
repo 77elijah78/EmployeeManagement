@@ -202,7 +202,7 @@ public static class TimeRecordService
         using var c = DatabaseHelper.GetConnection(); c.Open();
         return c.ExecuteScalar<int>(
             @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
-              VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT SCOPE_IDENTITY();", rec);
+              VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT CONVERT(int,SCOPE_IDENTITY());", rec);
     }
 
     private static int SqlReplaceDailyAttendance(IReadOnlyList<DailyAttendanceUpdate> updates)

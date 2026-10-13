@@ -10,6 +10,7 @@ public class LoginForm : Form
     // its compact native child owns the text, cue banner and centred insertion caret. The proxy
     // properties below must therefore target ModernInput, not an unrelated full-height edit.
     private ModernInput txtUser = null!, txtPass = null!;
+    private ModernComboBox cmbInstance = null!;
     private RoundedButton btnLogin = null!;
     private Label lblError = null!;
 
@@ -35,9 +36,9 @@ public class LoginForm : Form
         int titleTop = FormKit.PagePad + 8;
         int titleH = TextLayout.LineHeight(ThemeManager.HeadingLarge) + 6 + TextLayout.LineHeight(ThemeManager.Small);
         int bodyTop = titleTop + titleH + FormKit.SectionGap;
-        int fieldsH = FormKit.FieldH * 2 + FormKit.RowGap;
+        int fieldsH = FormKit.FieldH * 3 + FormKit.RowGap * 2;
         int errorH = FormKit.CaptionH * 2 + 4;
-        int btnTop = bodyTop + fieldsH + errorH + FormKit.SectionGap / 2;
+        int btnTop = bodyTop + fieldsH + TextLayout.LineHeight(ThemeManager.Tiny) + 2 + errorH + FormKit.SectionGap / 2;
         int footTop = btnTop + FormKit.ControlH + FormKit.SectionGap / 2;
 
         ClientSize = new Size(w + margin * 2, footTop + TextLayout.LineHeight(ThemeManager.Tiny) + FormKit.PagePad);
@@ -59,6 +60,19 @@ public class LoginForm : Form
         txtPass = f.Field(S.Password, UIFactory.ModernTextBox(0, 0, w, isPassword: true, rtl: false, usePersianDigits: false), w);
         txtPass.PlaceholderText = S.PlaceholderPassword;
 
+        // Server/instance picker: a drop-down of the usual instances that also accepts a
+        // typed "host", "host\INSTANCE" or "host,port". The choice is persisted by
+        // DatabaseHelper, so switching servers never needs a code change or a rebuild.
+        cmbInstance = f.Field(S.ServerInstance, UIFactory.ModernCombo(0, 0, w), w);
+        cmbInstance.DropDownStyle = ComboBoxStyle.DropDown;
+        cmbInstance.RightToLeft = RightToLeft.No;
+        cmbInstance.Items.AddRange(DatabaseHelper.KnownInstances.Cast<object>().ToArray());
+        cmbInstance.Text = AppSettings.UseMockData ? "" : DatabaseHelper.ServerInstance;
+        cmbInstance.Leave += (_, _) => ApplyInstance();
+        var instanceHint = UIFactory.ModernLabel(S.ServerInstanceHint, 0, f.Y, ThemeManager.Tiny, ThemeManager.TextMuted);
+        FormKit.Right(this, instanceHint, margin, f.Y);
+        f.Gap(TextLayout.LineHeight(ThemeManager.Tiny) + 2);
+
         lblError = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Danger, BackColor = Color.Transparent,
@@ -78,12 +92,34 @@ public class LoginForm : Form
         txtPass.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) BtnLogin_Click(s, e); };
         txtUser.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) txtPass.Focus(); };
 
-        if (!AppSettings.UseMockData) { var err = DatabaseHelper.TestConnection(); if (err != null) lblError.Text = S.LabelValue(S.ConnectionError, err); }
-        if (AppSettings.UseMockData) { txtUser.Text = "admin"; txtPass.Text = "demo"; }
+        if (!AppSettings.UseMockData) ReportConnectionProblem();
+        if (AppSettings.UseMockData) { txtUser.Text = "admin"; txtPass.Text = "demo"; cmbInstance.Enabled = false; }
+    }
+
+    /// <summary>Applies the typed/selected instance (persisted) and re-checks reachability.</summary>
+    private void ApplyInstance()
+    {
+        if (AppSettings.UseMockData) return;
+        string instance = cmbInstance.Text.Trim();
+        if (instance.Length == 0 || string.Equals(instance, DatabaseHelper.ServerInstance, StringComparison.OrdinalIgnoreCase)) return;
+        DatabaseHelper.SetServerInstance(instance);
+        ReportConnectionProblem();
+    }
+
+    private void ReportConnectionProblem()
+    {
+        var err = DatabaseHelper.TestConnection();
+        if (err != null) { lblError.Text = S.LabelValue(S.ConnectionError, err); return; }
+        // Connecting is not enough: a database built with old scripts can accept logins and
+        // then fail on every INSERT with "Invalid column name". Name the missing pieces here
+        // instead of letting the first data-entry attempt fail mysteriously.
+        var missing = DatabaseHelper.GetMissingSchemaObjects();
+        lblError.Text = missing.Count > 0 ? S.LabelValue(S.SchemaIncomplete, string.Join("، ", missing.Take(4))) : "";
     }
 
     private void BtnLogin_Click(object? sender, EventArgs e)
     {
+        ApplyInstance();
         lblError.Text = "";
         if (string.IsNullOrWhiteSpace(txtUser.Text) || string.IsNullOrWhiteSpace(txtPass.Text)) { lblError.Text = S.EnterUsernamePass; return; }
         try

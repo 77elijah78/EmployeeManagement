@@ -54,12 +54,24 @@ Open **SSMS** on the server and run the scripts **in order**:
 06_CreateAppLogin.sql      → Creates a SQL login for the app (CHANGE THE PASSWORD!)
 07_EmployeeEnhancements.sql → Upgrades existing employee data: optional hire date, education, military fields and recycle bin
 08_UserPermissions.sql     → Adds root administrator, granular permissions and department scopes
+09_ProductionFixes.sql     → Repairs/upgrades an existing live database (missing columns, permissions) — run on every pre-existing production database
 ```
 
 > If the database was created before the employee enhancements, run `07_EmployeeEnhancements.sql` once before launching the updated app. Run `08_UserPermissions.sql` on every existing database before using Settings user management; it makes the seeded `admin` account the sole root administrator. New installations already receive these columns from `02_CreateTables.sql`, and both migrations remain safe to run.
 
 
 ## Step 5: Configure the App
+
+> **Existing production database?** If the app signs in but cannot save/import data, run
+> `09_ProductionFixes.sql` once in SSMS against `EmployeeManagementDB`. A database built with
+> older scripts can be missing columns the app writes (`Education`, `IsRoot`, …), and SQL Server
+> then rejects every INSERT while demo mode works fine. The login screen now also reports
+> missing tables/columns by name.
+>
+> **Changing the server/instance needs no code change:** the login screen has a
+> *SQL Server instance* field (drop-down + free text: `host`, `host\INSTANCE`, `host,port`).
+> The choice is saved per Windows user under `%LocalAppData%\EmployeeManagement` and reused on
+> the next start. The environment variable below still takes precedence when set.
 
 On each **client PC** (or in the deployment environment), set the production connection through
 an environment variable; do not put the server password in `DatabaseHelper.cs` or source control:
@@ -106,3 +118,5 @@ Server=192.168.1.100;Database=EmployeeManagementDB;Integrated Security=True;Trus
 | TCP/IP error | Enable TCP/IP in SQL Server Configuration Manager, restart service |
 | Named instance | Use `Server=IP\INSTANCENAME` (e.g., `192.168.1.100\SQLEXPRESS`) |
 | Timeout | Check the server IP is reachable: `ping 192.168.1.100` |
+| Signs in but saving/importing fails ("Invalid column name", "would be truncated", NULL errors) | Run `09_ProductionFixes.sql` on the live database, then restart the app |
+| Backup fails on SQL Server Express | Fixed in code (compressed backups are not supported by Express and are no longer requested) |
