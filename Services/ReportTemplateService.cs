@@ -443,7 +443,8 @@ public static class ReportTemplateService
                 continue;
             }
 
-            if (placements.TryGetValue(column, out string configuredField))
+            if (placements.TryGetValue(column, out string? configuredField)
+                && !string.IsNullOrWhiteSpace(configuredField))
             {
                 // A general field is left as a Persian brace token here and is resolved in the
                 // final static-token pass. This retains old saved mappings without making them

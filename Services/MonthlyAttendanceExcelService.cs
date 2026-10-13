@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using ClosedXML.Excel;
 using EmployeeManagement.Helpers;
@@ -532,7 +533,7 @@ public static class MonthlyAttendanceExcelService
     }
 
     private static bool TryGetEmployeeByNationalCode(IReadOnlyDictionary<string, Employee> employees,
-        string normalizedNationalCode, out Employee? employee)
+        string normalizedNationalCode, [NotNullWhen(true)] out Employee? employee)
     {
         if (employees.TryGetValue(normalizedNationalCode, out Employee? found))
         {

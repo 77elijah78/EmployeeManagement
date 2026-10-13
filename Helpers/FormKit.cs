@@ -296,7 +296,7 @@ public static class FormKit
 
     /// <summary>Whether a control owns an outlined field frame that can carry a floating caption.</summary>
     internal static bool IsOutlinedField(Control control)
-        => control is ModernInput or ModernComboBox;
+        => control is ModernInput or UIFactory.ModernComboBox;
 
     /// <summary>
     /// Gives a regular caption the lightweight outlined-field treatment. It stays transparent
