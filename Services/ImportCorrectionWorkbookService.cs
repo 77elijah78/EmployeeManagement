@@ -49,14 +49,14 @@ public static class ImportCorrectionWorkbookService
                 r++;
             }
             ws.Columns().AdjustToContents();
-            ws.SheetView.RightToLeft = true;
+            ws.RightToLeft = true;
             ws.SheetView.FreezeRows(1);
         }
         if (!any)
         {
             var ws = wb.Worksheets.Add(S.ExcelNoDepartment);
             WriteHeader(ws, [S.RowNum, S.Status, S.ErrorColumn]);
-            ws.SheetView.RightToLeft = true;
+            ws.RightToLeft = true;
         }
         ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(filePath);
@@ -119,7 +119,7 @@ public static class ImportCorrectionWorkbookService
     private static string Sanitize(string raw)
     {
         string name = (raw ?? "").Trim();
-        foreach (char bad in ['\\', '/', '?', '*', '[', ']', ':']) name = name.Replace(bad, '-');
+        foreach (char bad in new[] { '\\', '/', '?', '*', '[', ']', ':' }) name = name.Replace(bad, '-');
         if (name.Length == 0) name = S.ExcelNoDepartment;
         return name.Length <= 31 ? name : name[..31];
     }
@@ -271,7 +271,7 @@ public static class ImportCorrectionWorkbookService
     private static List<(string Raw, string Field, int Col)> DetectHeaders(IXLWorksheet ws, out int dataStart)
     {
         int lastCol = ws.LastColumnUsed()?.ColumnNumber() ?? 0;
-        var headers = new List<(string, string, int)>();
+        var headers = new List<(string Raw, string Field, int Col)>();
         dataStart = 2;
         for (int c = 1; c <= lastCol; c++)
         {
