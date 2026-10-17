@@ -683,4 +683,24 @@ public static class S
     public const string RootCannotDelete        = "کاربر اصلی (admin) قابل حذف نیست";
     public const string UpdateDuplicates        = "کارمندانی که در سیستم هستند به‌روزرسانی شوند";
     public const string UpdatedRows             = "ردیف به‌روزرسانی شد";
+
+    // ── Employee grid personalisation / export scope / import corrections ──
+    public const string CustomizeColumns        = "ستون‌ها";
+    public const string CustomizeColumnsTitle   = "شخصی‌سازی ستون‌های کارکنان";
+    public const string CustomizeColumnsHint    = "ستون‌هایی را که می‌خواهید در جدول کارکنان دیده شوند انتخاب کنید. عرض و ترتیب ستون‌ها هم برای اجراهای بعدی ذخیره می‌شود.";
+    public const string ExportScope             = "محدوده خروجی";
+    public const string ExportCurrentList       = "فهرست فعلی (با فیلترهای صفحه)";
+    public const string ExportOneDepartment     = "فقط یک دپارتمان";
+    public const string ExportSelectedEmployees = "کارمندان انتخاب‌شده";
+    public const string RequiredField           = "الزامی است";
+    public const string CompanyCodeRequired     = "کد شرکت الزامی است";
+    public const string PhoneInvalid            = "شماره تلفن معتبر نیست";
+    public const string EditSavedRow            = "ویرایش ردیف انتخاب‌شده";
+    public const string ExportSavedRows         = "خروجی ردیف‌های مشکل‌دار";
+    public const string ExportSavedRowsTitle    = "خروجی اکسل ردیف‌های مشکل‌دار (هر شیت جدا)";
+    public const string BulkCorrectionImport    = "ورود گروهی اصلاحات";
+    public const string BulkCorrectionDone      = "ردیف اصلاح‌شده از فایل اعمال شد";
+    public const string BulkCorrectionNone      = "هیچ ردیف منطبقی در فایل پیدا نشد";
+    public const string SelectCorrectionFile    = "فایل اکسل اصلاح‌شده را انتخاب کنید";
+    public const string CorrectionSheetRowHint  = "برای اصلاح گروهی، ردیف‌ها با نام شیت و شماره ردیف فایل خروجی تطبیق داده می‌شوند؛ ستون‌های وضعیت و خطا را تغییر ندهید.";
 }

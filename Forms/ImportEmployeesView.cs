@@ -221,7 +221,7 @@ public class ImportEmployeesView : UserControl
         s.BeginFieldRow();
         cmbDept = s.RowField(S.Department, UIFactory.ModernCombo(0, 0, ColW), ColW, cols[0], required: true);
         txtPosition = s.RowField(S.Position, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[1]);
-        txtCompanyCode = s.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[2]);
+        txtCompanyCode = s.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[2], required: true);
         dtpHire = s.RowField(S.HireDate, UIFactory.OptionalShamsiDateBox(0, 0, ColW), ColW, cols[3]);
         s.EndFieldRow();
         try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
@@ -287,6 +287,7 @@ public class ImportEmployeesView : UserControl
         lblSingleMsg.Text = ""; lblSingleMsg.ForeColor = ThemeManager.Success;
         if (string.IsNullOrWhiteSpace(txtFirst.Text)) { Fail(S.FirstNameRequired); txtFirst.Focus(); return; }
         if (string.IsNullOrWhiteSpace(txtLast.Text)) { Fail(S.LastNameRequired); txtLast.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(txtCompanyCode.Text)) { Fail(S.CompanyCodeRequired); txtCompanyCode.Focus(); return; }
         if (cmbDept.SelectedItem == null) { Fail(S.SelectDepartment); return; }
 
         var nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
@@ -433,6 +434,7 @@ public class ImportEmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount,  Width = 196 },
             new DataGridViewTextBoxColumn { Name = "Department",  HeaderText = S.Department,   Width = 130 },
             new DataGridViewTextBoxColumn { Name = "Position",    HeaderText = S.Position,     Width = 130 },
+            new DataGridViewTextBoxColumn { Name = "CompanyCode", HeaderText = S.CompanyCode,  Width = 110 },
             new DataGridViewTextBoxColumn { Name = "Education",   HeaderText = S.Education,    Width = 160 },
             new DataGridViewTextBoxColumn { Name = "Degree",      HeaderText = S.AcademicDegree, Width = 140 },
             new DataGridViewTextBoxColumn { Name = "Military",    HeaderText = S.MilitaryStatus, Width = 130 },
@@ -1030,7 +1032,7 @@ public class ImportEmployeesView : UserControl
                 emp.FirstName, emp.LastName, emp.FatherName,
                 ImportValidationService.NormalizeNationalCode(emp.NationalCode),
                 emp.PassportNumber, ShamsiDate.ToShamsi(emp.BirthDate), emp.Phone,
-                emp.BankAccount, emp.Department, emp.Position, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
+                emp.BankAccount, emp.Department, emp.Position, emp.CompanyCode, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
                 ShamsiDate.ToShamsi(emp.HireDate, ""), ShamsiDate.ToShamsi(emp.ExitDate, ""), emp.Address);
         }
         previewGrid.ResumeLayout();

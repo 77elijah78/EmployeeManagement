@@ -129,27 +129,35 @@ public static class ImportValidationService
             };
 
             // ── Required fields ──
+            // Each message names its own field: the text after the colon is the generic
+            // "الزامی است", never another field's message (a missing bank account used to
+            // be reported as "کد ملی الزامی است" because NCRequired was reused for all).
             if (string.IsNullOrWhiteSpace(emp.FirstName))
-                row.Errors.Add(S.LabelValue(S.FirstName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.FirstName, S.RequiredField));
 
             if (string.IsNullOrWhiteSpace(emp.LastName))
-                row.Errors.Add(S.LabelValue(S.LastName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.LastName, S.RequiredField));
 
             if (string.IsNullOrWhiteSpace(emp.FatherName))
-                row.Errors.Add(S.LabelValue(S.FatherName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.FatherName, S.RequiredField));
 
             var phone = emp.Phone?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(phone))
-                row.Errors.Add(S.LabelValue(S.Phone, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.Phone, S.RequiredField));
 
             var bankAcc = NormalizeBankAccount(emp.BankAccount);
             if (string.IsNullOrWhiteSpace(bankAcc))
-                row.Errors.Add(S.LabelValue(S.BankAccount, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.BankAccount, S.RequiredField));
+
+            // Company code is mandatory for imported employees: without it a row is a
+            // correction task, never a database write.
+            if (string.IsNullOrWhiteSpace(emp.CompanyCode))
+                row.Errors.Add(S.LabelValue(S.CompanyCode, S.RequiredField));
 
             // ── National code: the one and only duplicate key ──
             var nc = NormalizeNationalCode(emp.NationalCode);
             if (nc.Length == 0)
-                row.Errors.Add(S.LabelValue(S.NationalCode, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.NationalCode, S.RequiredField));
             else if (nc.Length != 10)
                 row.Errors.Add(S.LabelValue(S.NationalCode, S.NC10Digits));
             else if (systemNCs.Contains(nc))
@@ -176,7 +184,7 @@ public static class ImportValidationService
             // ── Phone format ──
             var ph = StripSeparators(phone);
             if (ph.Length > 0 && (ph.Length < 8 || !ph.All(char.IsDigit)))
-                row.Errors.Add(S.LabelValue(S.Phone, S.NC10Digits));
+                row.Errors.Add(S.LabelValue(S.Phone, S.PhoneInvalid));
 
             // ── Dates ──
             // BirthDate is a non-nullable model field because the SQL schema requires it. The

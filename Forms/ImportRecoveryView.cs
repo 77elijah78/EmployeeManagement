@@ -42,7 +42,9 @@ public sealed class ImportRecoveryView : UserControl
 
         grid = UIFactory.ModernGrid();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        grid.ReadOnly = false;
+        // Read-only report: rows are corrected in the full employee form (double-click or
+        // «ویرایش ردیف انتخاب‌شده»), not by typing into cells.
+        grid.ReadOnly = true;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.MultiSelect = false;
         grid.Columns.AddRange([
@@ -58,6 +60,7 @@ public sealed class ImportRecoveryView : UserControl
             new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount, Width = 210 },
             new DataGridViewTextBoxColumn { Name = "Department", HeaderText = S.Department, Width = 140 },
             new DataGridViewTextBoxColumn { Name = "Position", HeaderText = S.Position, Width = 140 },
+            new DataGridViewTextBoxColumn { Name = "CompanyCode", HeaderText = S.CompanyCode, Width = 120 },
             new DataGridViewTextBoxColumn { Name = "Passport", HeaderText = S.Passport, Width = 135 },
             new DataGridViewTextBoxColumn { Name = "BirthDate", HeaderText = S.BirthDate, Width = 120 },
             new DataGridViewTextBoxColumn { Name = "Education", HeaderText = S.Education, Width = 160 },
@@ -67,9 +70,12 @@ public sealed class ImportRecoveryView : UserControl
             new DataGridViewTextBoxColumn { Name = "ExitDate", HeaderText = S.ExitDate, Width = 120 },
             new DataGridViewTextBoxColumn { Name = "Address", HeaderText = S.Address, Width = 260 },
         ]);
-        foreach (DataGridViewColumn column in grid.Columns)
-            column.SortMode = DataGridViewColumnSortMode.NotSortable;
-        grid.CellEndEdit += Grid_CellEndEdit;
+        // Header sorting stays enabled (Automatic), exactly like the Employees grid.
+        grid.CellDoubleClick += (sender, args) =>
+        {
+            if (args.RowIndex >= 0 && grid.Rows[args.RowIndex].Tag is ImportValidationService.ImportRow row)
+                OpenEditor(row);
+        };
         grid.CellFormatting += Grid_CellFormatting;
         grid.CellToolTipTextNeeded += (sender, args) =>
         {
@@ -90,9 +96,22 @@ public sealed class ImportRecoveryView : UserControl
         btnImportValid.Click += BtnImportValid_Click;
         var btnDelete = UIFactory.DangerButton(S.DeleteSavedRow, 0, 0, 175, FormKit.ControlH);
         btnDelete.Click += BtnDelete_Click;
+        var btnEdit = UIFactory.GhostButton(S.EditSavedRow, 0, 0, 185, FormKit.ControlH);
+        btnEdit.Click += (sender, args) =>
+        {
+            if (grid.SelectedRows.Count > 0 && grid.SelectedRows[0].Tag is ImportValidationService.ImportRow selected)
+                OpenEditor(selected);
+        };
+        var btnExport = UIFactory.GhostButton(S.ExportSavedRows, 0, 0, 185, FormKit.ControlH);
+        btnExport.Click += BtnExport_Click;
+        var btnBulk = UIFactory.GhostButton(S.BulkCorrectionImport, 0, 0, 165, FormKit.ControlH);
+        btnBulk.Click += BtnBulkCorrection_Click;
         row.Add(btnRefresh);
         row.Add(btnSave);
         row.Add(btnImportValid);
+        row.Add(btnEdit);
+        row.Add(btnExport);
+        row.Add(btnBulk);
         row.Add(btnDelete);
 
         lblMessage = new ModernTextLabel
@@ -171,6 +190,7 @@ public sealed class ImportRecoveryView : UserControl
                 employee.BankAccount ?? string.Empty,
                 employee.Department ?? string.Empty,
                 employee.Position ?? string.Empty,
+                employee.CompanyCode ?? string.Empty,
                 employee.PassportNumber ?? string.Empty,
                 ShamsiDate.ToShamsi(employee.BirthDate),
                 employee.Education ?? string.Empty,
@@ -198,8 +218,8 @@ public sealed class ImportRecoveryView : UserControl
 
     private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
     {
-        if (e.RowIndex < 0 || e.RowIndex >= rows.Count) return;
-        ImportValidationService.ImportRow row = rows[e.RowIndex];
+        if (e.RowIndex < 0 || e.RowIndex >= grid.Rows.Count) return;
+        if (grid.Rows[e.RowIndex].Tag is not ImportValidationService.ImportRow row) return;
         e.CellStyle!.BackColor = row.IsValid ? ThemeManager.BackMedium
             : row.IsDuplicate ? ThemeManager.BackWarn
             : ThemeManager.BackError;
@@ -369,9 +389,160 @@ public sealed class ImportRecoveryView : UserControl
         ShowMessage(S.DeleteSavedRow, ThemeManager.Success);
     }
 
+    /// <summary>Opens the full employee form for one staged row and stores the result back.</summary>
+    private void OpenEditor(ImportValidationService.ImportRow row)
+    {
+        using var dialog = new EmployeeDialog(row.Employee, importCorrection: true);
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK || dialog.CorrectionResult is null) return;
+        row.Employee = dialog.CorrectionResult;
+        PersistQueue(S.CorrectionsSaved);
+    }
+
+    private void BtnExport_Click(object? sender, EventArgs e)
+    {
+        if (rows.Count == 0) { ShowMessage(S.SavedRowsEmpty, ThemeManager.Warning); return; }
+        using var dialog = new RecoveryExportDialog(rows);
+        dialog.ShowDialog(FindForm());
+    }
+
+    /// <summary>
+    /// Bulk correction: reads a corrected copy of the exported workbook and applies it to
+    /// the durable queue (matched by sheet + source row), then revalidates everything.
+    /// </summary>
+    private void BtnBulkCorrection_Click(object? sender, EventArgs e)
+    {
+        AuthorizationService.Demand(AppPermission.ImportData);
+        using var ofd = new OpenFileDialog
+        {
+            Title = S.SelectCorrectionFile,
+            Filter = S.ExcelFileFilter,
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+        };
+        if (ofd.ShowDialog(FindForm()) != DialogResult.OK) return;
+
+        try
+        {
+            var candidates = EmployeeImportStagingService.Load();
+            var result = ImportCorrectionWorkbookService.ApplyCorrections(candidates, ofd.FileName);
+            EmployeeImportStagingService.Save(result.Rows);
+            LoadQueue();
+            int changed = result.Updated + result.Added;
+            ShowMessage(changed == 0
+                    ? S.BulkCorrectionNone
+                    : $"{S.BulkCorrectionDone}: {PersianDigits.ToPersian(changed.ToString())}",
+                changed == 0 ? ThemeManager.Warning : ThemeManager.Success);
+        }
+        catch (Exception exception)
+        {
+            ShowMessage(exception.Message, ThemeManager.Danger);
+        }
+    }
+
     private void ShowMessage(string text, Color color)
     {
         lblMessage.ForeColor = color;
         lblMessage.Text = text;
+    }
+
+    /// <summary>
+    /// Column picker for the correction export — the same checklist style as the employee
+    /// export, but the file is written one worksheet per source sheet with each row's
+    /// status and problem text included.
+    /// </summary>
+    private sealed class RecoveryExportDialog : Form
+    {
+        private readonly IReadOnlyList<ImportValidationService.ImportRow> sourceRows;
+        private readonly CheckedListBox list = null!;
+        private readonly ModernTextLabel lblInfo = null!;
+
+        private static readonly string[] Fields =
+        [
+            "EmployeeNumber", "FirstName", "LastName", "FatherName", "NationalCode",
+            "PassportNumber", "BirthDate", "Address", "Phone", "Email",
+            "Department", "Position", "BankAccount", "CompanyCode",
+            "HireDate", "ExitDate", "Education", "AcademicDegree", "MilitaryServiceStatus",
+            "MilitaryExemptionType", "MilitaryServiceEndDate", "Status",
+        ];
+
+        public RecoveryExportDialog(IReadOnlyList<ImportValidationService.ImportRow> rows)
+        {
+            sourceRows = rows;
+            Text = S.ExportSavedRowsTitle;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary;
+            RightToLeft = RightToLeft.Yes;
+            ClientSize = new Size(488, 560);
+
+            var stack = new Stack(this, FormKit.CardPad, FormKit.CardPad);
+            stack.Title(S.ExportSavedRowsTitle);
+            stack.Note(S.CorrectionSheetRowHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+
+            list = new CheckedListBox
+            {
+                Size = new Size(440, 300), BackColor = ThemeManager.BackInput,
+                ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body,
+                RightToLeft = RightToLeft.Yes, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, IntegralHeight = false,
+                ItemHeight = TextLayout.LineHeight(ThemeManager.Body) + 6,
+            };
+            UIFactory.StyleInputList(list);
+            foreach (string field in Fields)
+                list.Items.Add(new FieldOption(field), true);
+            stack.Add(list, width: 440);
+
+            lblInfo = new ModernTextLabel
+            {
+                Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
+                BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight,
+            };
+            stack.Add(lblInfo, width: 440);
+
+            var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 170, FormKit.ControlH);
+            btnExcel.Click += (s, e) => DoExport();
+            var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 110, FormKit.ControlH);
+            btnCancel.Click += (s, e) => Close();
+            var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
+            row.Add(btnExcel);
+            row.Add(btnCancel);
+        }
+
+        private void DoExport()
+        {
+            var selected = list.CheckedItems.Cast<FieldOption>().Select(o => o.Field).ToList();
+            if (selected.Count == 0)
+            {
+                lblInfo.ForeColor = ThemeManager.Danger;
+                lblInfo.Text = S.SelectOneColumn;
+                return;
+            }
+
+            using var sfd = new SaveFileDialog
+            {
+                Title = S.ExportSavedRowsTitle,
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                FileName = $"ImportCorrections_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+            };
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+            try
+            {
+                ImportCorrectionWorkbookService.ExportBySheet(sfd.FileName, sourceRows, selected);
+                lblInfo.ForeColor = ThemeManager.Success;
+                lblInfo.Text = $"{S.Exported} {Path.GetFileName(sfd.FileName)}";
+            }
+            catch (Exception exception)
+            {
+                lblInfo.ForeColor = ThemeManager.Danger;
+                lblInfo.Text = S.LabelValue(S.Error, exception.Message);
+            }
+        }
+
+        private sealed class FieldOption(string field)
+        {
+            public string Field { get; } = field;
+            public override string ToString() => ReportTemplateService.FriendlyFieldName(Field);
+        }
     }
 }
