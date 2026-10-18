@@ -18,6 +18,7 @@ public sealed class ImportRecoveryView : UserControl
     private ModernInput txtSearch = null!;
     private Panel actionsPanel = null!;
     private readonly List<Control> actionButtons = [];
+    private readonly HashSet<string> checkedStageIds = new(StringComparer.Ordinal);
     private List<ImportValidationService.ImportRow> rows = [];
 
     public ImportRecoveryView(MainForm mainForm)
@@ -45,12 +46,13 @@ public sealed class ImportRecoveryView : UserControl
 
         grid = UIFactory.ModernGrid();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        // Read-only report: rows are corrected in the full employee form (double-click or
-        // «ویرایش ردیف انتخاب‌شده»), not by typing into cells.
-        grid.ReadOnly = true;
+        // Data columns are read-only (corrections happen in the full employee form);
+        // only the selection checkbox is editable, for bulk delete.
+        grid.ReadOnly = false;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-        grid.MultiSelect = false;
+        grid.MultiSelect = true;
         grid.Columns.AddRange([
+            new DataGridViewCheckBoxColumn { Name = "Select", HeaderText = "✓", Width = 42, ReadOnly = false },
             new DataGridViewTextBoxColumn { Name = "Sheet", HeaderText = S.Worksheet, Width = 120, ReadOnly = true },
             new DataGridViewTextBoxColumn { Name = "Row", HeaderText = S.RowNum, Width = 60, ReadOnly = true },
             new DataGridViewTextBoxColumn { Name = "Status", HeaderText = S.Status, Width = 95, ReadOnly = true },
@@ -73,6 +75,32 @@ public sealed class ImportRecoveryView : UserControl
             new DataGridViewTextBoxColumn { Name = "ExitDate", HeaderText = S.ExitDate, Width = 120 },
             new DataGridViewTextBoxColumn { Name = "Address", HeaderText = S.Address, Width = 260 },
         ]);
+        foreach (DataGridViewColumn column in grid.Columns)
+            if (column.Name != "Select") column.ReadOnly = true;
+        grid.Columns["Select"]!.SortMode = DataGridViewColumnSortMode.NotSortable;
+        grid.CellContentClick += (sender, args) =>
+        {
+            if (args.RowIndex < 0 || grid.Columns[args.ColumnIndex].Name != "Select") return;
+            grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            if (grid.Rows[args.RowIndex].Tag is not ImportValidationService.ImportRow tagged) return;
+            bool nowChecked = grid.Rows[args.RowIndex].Cells[args.ColumnIndex].Value is true;
+            if (nowChecked) checkedStageIds.Add(RowKey(tagged));
+            else checkedStageIds.Remove(RowKey(tagged));
+        };
+        // Clicking the ✓ header ticks/unticks every shown row for bulk delete. It must
+        // not sort, so that column is excluded from header sorting below.
+        grid.ColumnHeaderMouseClick += (sender, args) =>
+        {
+            if (grid.Columns[args.ColumnIndex].Name != "Select") return;
+            var shown = FilteredRows();
+            bool allChecked = shown.Count > 0 && shown.All(r => checkedStageIds.Contains(RowKey(r)));
+            foreach (var r in shown)
+            {
+                if (allChecked) checkedStageIds.Remove(RowKey(r));
+                else checkedStageIds.Add(RowKey(r));
+            }
+            RenderRows();
+        };
         // Header sorting stays enabled (Automatic), exactly like the Employees grid.
         grid.CellDoubleClick += (sender, args) =>
         {
@@ -110,13 +138,16 @@ public sealed class ImportRecoveryView : UserControl
         btnExport.Click += BtnExport_Click;
         var btnBulk = UIFactory.GhostButton(S.BulkCorrectionImport, 0, 0, 165, FormKit.ControlH);
         btnBulk.Click += BtnBulkCorrection_Click;
-        actionButtons.AddRange([btnRefresh, btnSave, btnImportValid, btnEdit, btnExport, btnBulk, btnDelete]);
+        var btnBulkDelete = UIFactory.DangerButton(S.BulkDeleteSavedRows, 0, 0, 185, FormKit.ControlH);
+        btnBulkDelete.Click += BtnBulkDelete_Click;
+        actionButtons.AddRange([btnRefresh, btnSave, btnImportValid, btnEdit, btnExport, btnBulk, btnBulkDelete, btnDelete]);
         row.Add(btnRefresh);
         row.Add(btnSave);
         row.Add(btnImportValid);
         row.Add(btnEdit);
         row.Add(btnExport);
         row.Add(btnBulk);
+        row.Add(btnBulkDelete);
         row.Add(btnDelete);
 
         lblMessage = new ModernTextLabel
@@ -178,6 +209,26 @@ public sealed class ImportRecoveryView : UserControl
 
     /// <summary>Reloads the durable queue when this cached page is opened again.</summary>
     public void RefreshQueue() => LoadQueue();
+
+    private Dictionary<string, bool> ValiditySnapshot()
+        => rows.GroupBy(RowKey).ToDictionary(g => g.Key, g => g.First().IsValid, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Rows that were invalid before an operation and are valid now without being edited
+    /// themselves (e.g. their only problem was duplicating a row that has since been
+    /// deleted or corrected). They count as corrected and are ready to import.
+    /// </summary>
+    private int CountAutoResolved(Dictionary<string, bool> before, string? excludeKey = null)
+        => rows.Count(row => RowKey(row) != excludeKey
+            && row.IsValid
+            && before.TryGetValue(RowKey(row), out bool wasValid) && !wasValid);
+
+    private void ReportAutoResolved(Dictionary<string, bool> before, string? excludeKey = null)
+    {
+        int auto = CountAutoResolved(before, excludeKey);
+        if (auto > 0)
+            ShowMessage($"{PersianDigits.ToPersian(auto.ToString())} {S.AutoResolvedReady}", ThemeManager.Success);
+    }
 
     private void LoadQueue()
     {
@@ -241,6 +292,7 @@ public sealed class ImportRecoveryView : UserControl
         {
             Employee employee = row.Employee ?? new Employee();
             int index = grid.Rows.Add(
+                checkedStageIds.Contains(RowKey(row)),
                 row.WorksheetName ?? string.Empty,
                 row.RowNumber,
                 row.IsValid ? S.RowValid : row.IsDuplicate ? S.RowDuplicate : S.RowInvalid,
@@ -429,35 +481,51 @@ public sealed class ImportRecoveryView : UserControl
     private void BtnImportValid_Click(object? sender, EventArgs e)
     {
         AuthorizationService.Demand(AppPermission.ImportData);
-        var succeeded = new List<string>();
-        int failed = 0;
-        // Corrected rows keep the department of their source sheet; make sure it exists.
-        foreach (string department in rows.Where(row => row.IsValid)
-                     .Select(row => row.Employee.Department.Trim())
-                     .Where(name => name.Length > 0)
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        int imported = 0;
+        var failedKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        // Import in passes: after each pass the remaining queue is revalidated, so a row
+        // whose only problem disappeared because of what just happened (its blocker was
+        // imported/removed, or a department now exists) is imported in the same run
+        // instead of being left behind as if it were still broken.
+        while (true)
         {
-            DepartmentService.EnsureExistsForImport(department);
-        }
-        foreach (ImportValidationService.ImportRow row in rows.Where(row => row.IsValid).ToList())
-        {
-            try
+            rows = ImportValidationService.ValidateForImport(EmployeeImportStagingService.Load());
+            var ready = rows.Where(row => row.IsValid && !failedKeys.Contains(RowKey(row))).ToList();
+            if (ready.Count == 0) break;
+
+            foreach (string department in ready
+                         .Select(row => row.Employee.Department.Trim())
+                         .Where(name => name.Length > 0)
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                EmployeeService.Create(row.Employee);
-                if (!string.IsNullOrWhiteSpace(row.StageId)) succeeded.Add(row.StageId);
+                DepartmentService.EnsureExistsForImport(department);
             }
-            catch
+
+            var succeeded = new List<string>();
+            foreach (ImportValidationService.ImportRow row in ready)
             {
-                // Keep a late database error in the durable queue. It may become valid again
-                // after a department or network problem is resolved.
-                failed++;
+                try
+                {
+                    EmployeeService.Create(row.Employee);
+                    if (!string.IsNullOrWhiteSpace(row.StageId)) succeeded.Add(row.StageId);
+                    imported++;
+                }
+                catch
+                {
+                    // Keep a late database error in the durable queue and do not retry it
+                    // in this run; it may become valid after the underlying issue is fixed.
+                    failedKeys.Add(RowKey(row));
+                }
             }
+
+            if (succeeded.Count == 0) break;
+            EmployeeImportStagingService.Remove(succeeded);
         }
 
-        EmployeeImportStagingService.Remove(succeeded);
         mainForm.RefreshEmployees();
         LoadQueue();
-        int imported = succeeded.Count;
+        int failed = failedKeys.Count;
         ShowMessage(S.LabelValue(S.ImportComplete,
             failed == 0 ? PersianDigits.ToPersian(imported.ToString())
                 : $"{PersianDigits.ToPersian(imported.ToString())} — {PersianDigits.ToPersian(failed.ToString())} {S.InvalidRows}"),
@@ -466,14 +534,38 @@ public sealed class ImportRecoveryView : UserControl
 
     private void BtnDelete_Click(object? sender, EventArgs e)
     {
-        if (grid.SelectedRows.Count == 0 || grid.SelectedRows[0].Tag is not ImportValidationService.ImportRow row) return;
+        var selected = grid.SelectedRows.Cast<DataGridViewRow>()
+            .Select(r => r.Tag as ImportValidationService.ImportRow)
+            .Where(r => r is not null).Cast<ImportValidationService.ImportRow>().ToList();
+        if (selected.Count == 0) return;
         if (MessageBox.Show(S.DeleteSavedRowConfirm, S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
             return;
+        DeleteStagedRows(selected);
+    }
 
-        if (!string.IsNullOrWhiteSpace(row.StageId))
-            EmployeeImportStagingService.Remove([row.StageId]);
+    /// <summary>Bulk delete: removes every ticked row from the durable queue at once.</summary>
+    private void BtnBulkDelete_Click(object? sender, EventArgs e)
+    {
+        var targets = rows.Where(row => checkedStageIds.Contains(RowKey(row))).ToList();
+        if (targets.Count == 0) { ShowMessage(S.NoCheckedRows, ThemeManager.Warning); return; }
+        if (MessageBox.Show($"{S.ConfirmBulkDeleteRows} ({PersianDigits.ToPersian(targets.Count.ToString())})",
+                S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+        DeleteStagedRows(targets);
+    }
+
+    private void DeleteStagedRows(IReadOnlyList<ImportValidationService.ImportRow> targets)
+    {
+        var before = ValiditySnapshot();
+        var ids = targets.Select(RowKey).ToList();
+        EmployeeImportStagingService.Remove(targets.Select(r => r.StageId).Where(id => !string.IsNullOrWhiteSpace(id)));
+        foreach (string id in ids) checkedStageIds.Remove(id);
         LoadQueue();
-        ShowMessage(S.DeleteSavedRow, ThemeManager.Success);
+        int auto = CountAutoResolved(before);
+        ShowMessage(auto > 0
+                ? $"{PersianDigits.ToPersian(targets.Count.ToString())} {S.DeletedSavedRows} — {PersianDigits.ToPersian(auto.ToString())} {S.AutoResolvedReady}"
+                : $"{PersianDigits.ToPersian(targets.Count.ToString())} {S.DeletedSavedRows}",
+            ThemeManager.Success);
     }
 
     /// <summary>Opens the full employee form for one staged row and stores the result back.</summary>
@@ -481,8 +573,15 @@ public sealed class ImportRecoveryView : UserControl
     {
         using var dialog = new EmployeeDialog(row.Employee, importCorrection: true);
         if (dialog.ShowDialog(FindForm()) != DialogResult.OK || dialog.CorrectionResult is null) return;
+        var before = ValiditySnapshot();
+        string editedKey = RowKey(row);
         row.Employee = dialog.CorrectionResult;
         PersistQueue(S.CorrectionsSaved);
+        // Correcting this row may have been the only problem of other rows (e.g. a shared
+        // national code): surface those as automatically corrected, ready to import.
+        int auto = CountAutoResolved(before, editedKey);
+        if (auto > 0)
+            ShowMessage($"{S.CorrectionsSaved} — {PersianDigits.ToPersian(auto.ToString())} {S.AutoResolvedReady}", ThemeManager.Success);
     }
 
     private void BtnExport_Click(object? sender, EventArgs e)
@@ -511,12 +610,15 @@ public sealed class ImportRecoveryView : UserControl
         {
             var candidates = EmployeeImportStagingService.Load();
             var result = ImportCorrectionWorkbookService.ApplyCorrections(candidates, ofd.FileName);
+            var before = ValiditySnapshot();
             EmployeeImportStagingService.Save(result.Rows);
             LoadQueue();
             int changed = result.Updated + result.Added;
+            int auto = CountAutoResolved(before);
             ShowMessage(changed == 0
                     ? S.BulkCorrectionNone
-                    : $"{S.BulkCorrectionDone}: {PersianDigits.ToPersian(changed.ToString())}",
+                    : $"{S.BulkCorrectionDone}: {PersianDigits.ToPersian(changed.ToString())}" +
+                      (auto > 0 ? $" — {PersianDigits.ToPersian(auto.ToString())} {S.AutoResolvedReady}" : ""),
                 changed == 0 ? ThemeManager.Warning : ThemeManager.Success);
         }
         catch (Exception exception)

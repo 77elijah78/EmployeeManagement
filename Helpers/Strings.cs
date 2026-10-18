@@ -718,4 +718,10 @@ public static class S
     public const string FieldName               = "فیلد";
     public const string ColumnLayoutInvalid     = "شماره ستون‌ها باید عددهای متفاوت و بزرگ‌تر از صفر باشند";
     public const string SelectFieldsFirst       = "اول حداقل یک فیلد را انتخاب کنید";
-}
+
+    // ── Bulk delete in the correction queue / auto-resolved rows ──
+    public const string BulkDeleteSavedRows     = "حذف گروهی انتخاب‌شده‌ها";
+    public const string ConfirmBulkDeleteRows   = "ردیف‌های تیک‌خورده برای همیشه از صف اصلاحات حذف شوند؟";
+    public const string NoCheckedRows           = "هیچ ردیفی با تیک انتخاب نشده است";
+    public const string AutoResolvedReady       = "ردیف به‌صورت خودکار بی‌مشکل و آماده ورود شد";
+    public const string DeletedSavedRows        = "ردیف از صف اصلاحات حذف شد";
