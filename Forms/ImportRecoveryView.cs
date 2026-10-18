@@ -199,7 +199,7 @@ public sealed class ImportRecoveryView : UserControl
         Controls.Add(top);
         var stack = new Stack(top, FormKit.PagePad, FormKit.PagePad);
         stack.Title(S.CorrectionsPageTitle);
-        stack.Note(S.CorrectionsPageHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+        var hint = stack.Note(S.CorrectionsPageHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 4);
         txtSearch = UIFactory.ModernTextBox(0, 0, 420);
         txtSearch.PlaceholderText = S.SearchCorrections;
         txtSearch.TextChanged += (sender, args) => RenderRows();
@@ -209,10 +209,31 @@ public sealed class ImportRecoveryView : UserControl
             int w = Math.Max(240, Math.Min(420, top.ClientSize.Width - FormKit.PagePad * 2));
             txtSearch.Width = w;
             txtSearch.Left = Math.Max(0, top.ClientSize.Width - FormKit.PagePad - w);
+            // The hint was measured against the band's width at build time, before the
+            // band was docked to the window's real width, so it kept a narrow wrap
+            // width and its last lines were clipped. Re-wrap it at the real width and
+            // let everything below it (search, count, band height) follow.
+            int hintW = Math.Max(200, top.ClientSize.Width - FormKit.PagePad * 2);
+            if (hint.MaximumSize.Width != hintW)
+            {
+                hint.MaximumSize = new Size(hintW, hint.MaximumSize.Height);
+                hint.FitToText();
+            }
+            hint.Left = Math.Max(0, top.ClientSize.Width - FormKit.PagePad - hint.Width);
+            txtSearch.Top = hint.Bottom + 10;
+            if (lblCount is not null)
+            {
+                lblCount.Top = txtSearch.Bottom + FormKit.RowGapSm;
+                int needed = lblCount.Bottom + FormKit.PagePad;
+                if (top.Height != needed) top.Height = needed;
+            }
         };
         stack.Gap(FormKit.InputH + FormKit.RowGapSm);
         lblCount = FormKit.Note(string.Empty, ThemeManager.SmallBold, ThemeManager.TextMuted);
         FormKit.Right(top, lblCount, FormKit.PagePad, stack.Y);
+        // The band's height follows its content: the fixed 158px guess clipped the
+        // hint's last line whenever the text wrapped taller than expected.
+        top.Height = lblCount.Bottom + FormKit.PagePad;
     }
 
     /// <summary>Reloads the durable queue when this cached page is opened again.</summary>
