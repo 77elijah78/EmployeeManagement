@@ -152,13 +152,14 @@ public static class ImportValidationService
                 row.Errors.Add(S.LabelValue(S.Phone, S.RequiredField));
 
             var bankAcc = NormalizeBankAccount(emp.BankAccount);
-            if (string.IsNullOrWhiteSpace(bankAcc))
-                row.Errors.Add(S.LabelValue(S.BankAccount, S.RequiredField));
-
             // Company code is mandatory for imported employees: without it a row is a
-            // correction task, never a database write.
-            if (string.IsNullOrWhiteSpace(emp.CompanyCode))
+            // correction task, never a database write. It must also be purely numeric —
+            // letters or symbols in it make the row a correction task too.
+            var companyCode = PersianDigits.ToLatin(emp.CompanyCode?.Trim());
+            if (string.IsNullOrWhiteSpace(companyCode))
                 row.Errors.Add(S.LabelValue(S.CompanyCode, S.RequiredField));
+            else if (!companyCode.All(char.IsDigit))
+                row.Errors.Add(S.LabelValue(S.CompanyCode, S.CompanyCodeNumeric));
 
             // ── National code: the one and only duplicate key ──
             var nc = NormalizeNationalCode(emp.NationalCode);
@@ -190,8 +191,10 @@ public static class ImportValidationService
             }
 
             // ── Bank account format ──
-            if (bankAcc.Length > 0 && bankAcc.Length != 24)
-                row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24));
+            // Optional since now: blank is fine, but a provided account (Excel import)
+            // must be exactly 24 digits — anything else is a correction task.
+            if (bankAcc.Length > 0 && (bankAcc.Length != 24 || !bankAcc.All(char.IsDigit)))
+                row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24Digits));
 
             // ── Phone format ──
             var ph = StripSeparators(phone);

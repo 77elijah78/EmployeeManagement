@@ -250,8 +250,8 @@ public class EmployeeDialog : Form
         }
         if (importCorrectionMode && string.IsNullOrWhiteSpace(txtCompanyCode.Text))
         { lblError.Text = S.CompanyCodeRequired; txtCompanyCode.Focus(); return; }
-        var ba = txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", "");
-        if (!string.IsNullOrEmpty(ba) && ba.Length != 24) { lblError.Text = S.BankAccount24; txtBankAccount.Focus(); return; }
+        var ba = PersianDigits.ToLatin(txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", ""));
+        if (!string.IsNullOrEmpty(ba) && (ba.Length != 24 || !ba.All(char.IsDigit))) { lblError.Text = S.BankAccount24Digits; txtBankAccount.Focus(); return; }
 
         DateTime? hireDate = UIFactory.GetOptionalShamsiDate(dtpHire);
         DateTime? exitDate = chkHasExit.Checked ? UIFactory.GetOptionalShamsiDate(dtpExit) : null;
