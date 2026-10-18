@@ -70,7 +70,6 @@ public class ModernTextLabel : Label
         TextAlign = ContentAlignment.MiddleRight;
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         _ready = true;
-        MaximumSizeChanged += OnMaximumSizeChanged;
         FitToText();
     }
 
@@ -138,7 +137,11 @@ public class ModernTextLabel : Label
     // nothing re-measured the label afterwards: it kept its one-line size, wrapped
     // into a box that was never grown, and the overflow was clipped on paint. That
     // is why hints and warnings kept losing their last line / right edge.
-    private void OnMaximumSizeChanged(object? sender, EventArgs e) { if (_ready && _fitToText) FitToText(); }
+    public override Size MaximumSize
+    {
+        get => base.MaximumSize;
+        set { base.MaximumSize = value; if (_ready && _fitToText) FitToText(); }
+    }
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); if (_ready) FitToText(); }
     protected override void OnPaddingChanged(EventArgs e) { base.OnPaddingChanged(e); if (_ready) FitToText(); }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (_ready) FitToText(); }
