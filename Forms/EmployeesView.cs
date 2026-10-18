@@ -579,10 +579,16 @@ public class EmployeesView : UserControl
             card.Paint += (s2, e2) =>
             {
                 var g = e2.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                using var lp = new Pen(ThemeManager.Border, FormKit.BorderWidth);
-                float dividerY = Math.Max(0F, card.Height - FormKit.BorderWidth / 2F);
-                g.DrawLine(lp, 0, dividerY, card.Width, dividerY);
-                if (hov) { using var ab = new SolidBrush(ThemeManager.Accent); g.FillRectangle(ab, card.Width - 3, 0, 3, card.Height); }
+                // A real card surface (fill + frame) instead of a lone divider line on
+                // the page background, matching the dashboard/settings cards.
+                using (var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg))
+                {
+                    using var fill = new SolidBrush(hov ? ThemeManager.BackCardHover : ThemeManager.BackCard);
+                    g.FillPath(fill, path);
+                    using var lp = new Pen(hov ? ThemeManager.Accent : ThemeManager.BorderLight, FormKit.BorderWidth);
+                    g.DrawPath(lp, path);
+                }
+                if (hov) { using var ab = new SolidBrush(ThemeManager.Accent); g.FillRectangle(ab, card.Width - 3, 6, 3, card.Height - 12); }
                 // RTL parent mirrors Paint coordinates: x=14 = 14px from RIGHT edge
                 int py = 12;
                 PaintHelper.DrawRight(g, le.FullName, ThemeManager.BodyBold, hov ? ThemeManager.Accent : ThemeManager.TextPrimary, card.Width, 14, py); py += 22;

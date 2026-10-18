@@ -148,8 +148,20 @@ public class DepartmentsView : UserControl
         }
     }
 
-    /// <summary>A transparent card whose content is placed from the right edge.</summary>
-    private static Panel Card(int width) => new() { Size = new Size(width, 10), BackColor = Color.Transparent };
+    /// <summary>A filled card surface whose content is placed from the right edge.</summary>
+    private static Panel Card(int width)
+    {
+        var card = new DoubleBufferedPanel { Size = new Size(width, 10), BackColor = Color.Transparent };
+        card.Paint += (sender, args) =>
+        {
+            using var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg);
+            using (var fill = new SolidBrush(ThemeManager.BackCard)) args.Graphics.FillPath(fill, path);
+            using (var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth)) args.Graphics.DrawPath(pen, path);
+            using var accent = new SolidBrush(ThemeManager.Accent);
+            args.Graphics.FillRectangle(accent, card.Width - 3, 0, 3, card.Height);
+        };
+        return card;
+    }
 
     private void LoadDepartments()
     {

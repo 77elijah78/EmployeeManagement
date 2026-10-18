@@ -89,9 +89,11 @@ public static class UIFactory
         p.Paint += (s, e) =>
         {
             var g = e.Graphics;
-            // Right-aligned: text on right, rule on left, both on the text's optical centre line
-            TextLayout.DrawCentered(g, text, ThemeManager.SmallBold, ThemeManager.TextMuted, new Rectangle(0, 0, width, p.Height), TextFormatFlags.Right);
-            float textX = width - TextLayout.MeasureOneLine(text, ThemeManager.SmallBold).Width;
+            // Accent tick on the reading edge, then the title, then the rule.
+            using (var accent = new SolidBrush(ThemeManager.Accent))
+                g.FillRectangle(accent, width - 3, p.Height / 2 - 7, 3, 14);
+            TextLayout.DrawCentered(g, text, ThemeManager.SmallBold, ThemeManager.TextSecondary, new Rectangle(0, 0, width - 10, p.Height), TextFormatFlags.Right);
+            float textX = width - 10 - TextLayout.MeasureOneLine(text, ThemeManager.SmallBold).Width;
             if (textX > 24)
             {
                 int lineY = p.Height / 2 - TextLayout.OpticalOffset(text, ThemeManager.SmallBold);
@@ -815,12 +817,18 @@ public static class PaintHelper
     private static readonly StringFormat RightAlign = new()
     {
         Alignment = StringAlignment.Far,
-        FormatFlags = StringFormatFlags.DirectionRightToLeft,
+        LineAlignment = StringAlignment.Near,
+        FormatFlags = StringFormatFlags.DirectionRightToLeft | StringFormatFlags.NoWrap,
+        Trimming = StringTrimming.EllipsisCharacter,
     };
     public static void DrawRight(Graphics g, string text, Font font, Color color, int panelWidth, int margin, int y)
     {
         using var brush = new SolidBrush(color);
-        g.DrawString(PersianDigits.ToPersian(text), font, brush, panelWidth - margin, y, RightAlign);
+        // Draw inside a bounded rectangle (right inset to left inset) instead of from a
+        // floating point: unbounded GDI+ text spilled past the left edge of its card and
+        // was clipped by whatever sat next to it, which made words look broken.
+        var rect = new RectangleF(margin, y, Math.Max(1, panelWidth - margin * 2), Math.Max(1, font.Height));
+        g.DrawString(PersianDigits.ToPersian(text), font, brush, rect, RightAlign);
     }
 }
 

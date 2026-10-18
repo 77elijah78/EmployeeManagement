@@ -74,15 +74,27 @@ public class DashboardView : UserControl
 
         int cw = _builtFor;
 
-        _welcome = new DoubleBufferedPanel { Size = new Size(cw, 70), BackColor = Color.Transparent };
-        _welcome.Paint += (s, e) =>
+        _welcome = new DoubleBufferedPanel { Size = new Size(cw, 76), BackColor = Color.Transparent };
+        // Real labels (measured and fitted by ModernTextLabel) instead of hand-painted
+        // strings: painted text had no fitting, so greetings and dates clipped or sat
+        // on the wrong baseline depending on the font the machine actually loaded.
+        var greet = DateTime.Now.Hour < 12 ? S.GoodMorning : DateTime.Now.Hour < 17 ? S.GoodAfternoon : S.GoodEvening;
+        var lblGreet = new ModernTextLabel
         {
-            var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            var greet = DateTime.Now.Hour < 12 ? S.GoodMorning : DateTime.Now.Hour < 17 ? S.GoodAfternoon : S.GoodEvening;
-            int W = _welcome.Width;
-            PaintHelper.DrawRight(g, $"{greet}، {AuthService.CurrentUser?.FullName ?? S.User}", ThemeManager.HeadingMedium, ThemeManager.TextPrimary, W, FormKit.PagePad, 14);
-            PaintHelper.DrawRight(g, ShamsiDate.ToShamsiLong(DateTime.Now), ThemeManager.Small, ThemeManager.TextMuted, W, FormKit.PagePad, 42);
+            Text = $"{greet}، {AuthService.CurrentUser?.FullName ?? S.User}",
+            Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
         };
+        lblGreet.Location = new Point(Math.Max(0, cw - FormKit.PagePad - lblGreet.Width), 10);
+        _welcome.Controls.Add(lblGreet);
+        var lblDate = new ModernTextLabel
+        {
+            Text = ShamsiDate.ToShamsiLong(DateTime.Now),
+            Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+        };
+        lblDate.Location = new Point(Math.Max(0, cw - FormKit.PagePad - lblDate.Width), 44);
+        _welcome.Controls.Add(lblDate);
         Controls.Add(_welcome);
 
         // Banner → section header → cards, every gap from the scale.
@@ -99,28 +111,43 @@ public class DashboardView : UserControl
             (S.InCompanyDays, _stats.InCompanyDaysThisMonth.ToString("N1"), ThemeManager.CatCyan),
             (S.Departments, _stats.DepartmentCount.ToString(), ThemeManager.CatPink),
         };
+        const int KpiW = 196, KpiH = 108;
         for (int i = 0; i < kpis.Length; i++)
         {
             var (t, v, c) = kpis[i];
-            var card = new DoubleBufferedPanel { Size = new Size(166, 90), BackColor = Color.Transparent };
-            var lt = t; var lv = v; var lc = c;
+            var lc = c;
+            var card = new DoubleBufferedPanel { Size = new Size(KpiW, KpiH), BackColor = Color.Transparent };
             card.Paint += (s, e) =>
             {
                 var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                int W = card.Width;
-                using var ab = new SolidBrush(lc); g.FillRectangle(ab, W - 38, 8, 24, 3);
-                PaintHelper.DrawRight(g, lt, ThemeManager.Small, ThemeManager.TextMuted, W, 14, 18);
-                using var bigFont = ThemeManager.CreateFont(20, FontStyle.Bold);
-                PaintHelper.DrawRight(g, lv, bigFont, ThemeManager.TextPrimary, W, 14, 38);
+                using var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg);
+                using (var fill = new SolidBrush(ThemeManager.BackCard)) g.FillPath(fill, path);
+                using (var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth)) g.DrawPath(pen, path);
+                using var ab = new SolidBrush(lc); g.FillRectangle(ab, card.Width - 46, 12, 30, 4);
             };
+            var lblTitle = new ModernTextLabel
+            {
+                Text = t, Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            };
+            lblTitle.Location = new Point(Math.Max(0, KpiW - 16 - lblTitle.Width), 24);
+            card.Controls.Add(lblTitle);
+            var lblValue = new ModernTextLabel
+            {
+                Text = PersianDigits.ToPersian(v), Font = ThemeManager.CreateFont(22, FontStyle.Bold),
+                ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            };
+            lblValue.Location = new Point(Math.Max(0, KpiW - 16 - lblValue.Width), 52);
+            card.Controls.Add(lblValue);
             _kpiCards.Add(card);
             Controls.Add(card);
         }
 
         // Departments section starts below the tallest the KPI row can get, so the two
         // sections never overlap no matter how many cards wrap onto a second line.
-        int maxKpiLines = Lines(_kpiCards, 166, cw);
-        _deptTop = y + maxKpiLines * 90 + (maxKpiLines - 1) * FormKit.ItemGap + FormKit.CardGap;
+        int maxKpiLines = Lines(_kpiCards, KpiW, cw);
+        _deptTop = y + maxKpiLines * KpiH + (maxKpiLines - 1) * FormKit.ItemGap + FormKit.CardGap;
 
         _secDept = UIFactory.SectionHeader(S.Departments, 0, _deptTop, cw);
         Controls.Add(_secDept);
@@ -129,16 +156,31 @@ public class DashboardView : UserControl
         for (int i = 0; i < _depts.Count; i++)
         {
             var d = _depts[i]; var color = dc[i % dc.Length];
-            var card = new DoubleBufferedPanel { Size = new Size(200, 60), BackColor = Color.Transparent };
-            var ld = d; var lc = color;
+            var lc = color;
+            var card = new DoubleBufferedPanel { Size = new Size(232, 76), BackColor = Color.Transparent };
             card.Paint += (s, e) =>
             {
                 var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                int W = card.Width;
-                using var dot = new SolidBrush(lc); g.FillEllipse(dot, W - 24, 14, 8, 8);
-                PaintHelper.DrawRight(g, ld.Name, ThemeManager.BodyBold, ThemeManager.TextPrimary, W, 36, 10);
-                PaintHelper.DrawRight(g, $"{ld.EmployeeCount} {S.EmployeeCount}", ThemeManager.Small, ThemeManager.TextMuted, W, 36, 32);
+                using var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg);
+                using (var fill = new SolidBrush(ThemeManager.BackCard)) g.FillPath(fill, path);
+                using (var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth)) g.DrawPath(pen, path);
+                using var dot = new SolidBrush(lc); g.FillEllipse(dot, card.Width - 26, 16, 10, 10);
             };
+            var lblName = new ModernTextLabel
+            {
+                Text = d.Name, Font = ThemeManager.BodyBold, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right, MaximumSize = new Size(180, FormKit.CaptionH * 2 + 4),
+            };
+            lblName.Location = new Point(Math.Max(0, 232 - 44 - lblName.Width), 12);
+            card.Controls.Add(lblName);
+            var lblCount = new ModernTextLabel
+            {
+                Text = $"{PersianDigits.ToPersian(d.EmployeeCount.ToString())} {S.EmployeeCount}",
+                Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            };
+            lblCount.Location = new Point(Math.Max(0, 232 - 44 - lblCount.Width), 44);
+            card.Controls.Add(lblCount);
             _deptCards.Add(card);
             Controls.Add(card);
         }
