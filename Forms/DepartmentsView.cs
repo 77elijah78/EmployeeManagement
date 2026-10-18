@@ -9,15 +9,11 @@ public class DepartmentsView : UserControl
 {
     private DataGridView grid = null!;
     private ModernInput txtName = null!, txtHead = null!, txtDeputy = null!, txtManager = null!;
-    private ComboBox cmbColor = null!;
     private ModernTextLabel lblMsg = null!;
     private int? editingId;
-
-    private static readonly (string name, string hex)[] ColorOptions =
-    [
-        ("Blue","#3C8CFA"),("Purple","#825ADB"),("Green","#28B964"),("Orange","#E68C32"),
-        ("Pink","#C8468C"),("Cyan","#28BED2"),("Red","#D23737"),("Teal","#1A9E8E"),("Indigo","#4F5BD5"),
-    ];
+    // Colour is no longer part of this screen; an edited department keeps whatever
+    // colour it already had in storage, and new ones get the app default.
+    private string editingColorHex = "#3778DC";
 
     public DepartmentsView()
     {
@@ -28,6 +24,14 @@ public class DepartmentsView : UserControl
         AutoScroll = true;
         BuildUI();
         LoadDepartments();
+        // Live refresh: departments created elsewhere (e.g. by an Excel import whose
+        // sheet names become departments) appear here without restarting the app.
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(LoadDepartments));
+            else LoadDepartments();
+        };
         FormKit.WatchRight(this, FormKit.PagePad);
     }
 
@@ -39,7 +43,7 @@ public class DepartmentsView : UserControl
     {
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
 
-        s.Note(S.DeptsNote, ThemeManager.Small, ThemeManager.TextSecondary);
+        s.Note(S.DeptsNoteNoColor, ThemeManager.Small, ThemeManager.TextSecondary);
         s.Gap(10);
 
         // ── Form card ──
@@ -58,12 +62,8 @@ public class DepartmentsView : UserControl
 
         var cols = FormKit.Columns(3, fieldW, FormKit.CardPad, FormKit.ColGap);
 
-        // Name and colour share one line.
         f.BeginFieldRow();
         txtName = f.RowField(S.DeptName, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0], required: true);
-        cmbColor = f.RowField(S.DeptColor, UIFactory.ModernCombo(0, 0, fieldW), fieldW, cols[1]);
-        foreach (var (n, h) in ColorOptions) cmbColor.Items.Add($"{n} ({h})");
-        cmbColor.SelectedIndex = 0;
         f.EndFieldRow();
 
         // Head, deputy and manager share the next.
@@ -84,22 +84,23 @@ public class DepartmentsView : UserControl
         btnDelete.Click += (s2, e) => DeleteSelected();
 
         bool canManageDepartments = AuthorizationService.Can(AppPermission.ManageDepartments);
-        txtName.Enabled = cmbColor.Enabled = txtHead.Enabled = txtDeputy.Enabled = txtManager.Enabled = canManageDepartments;
+        txtName.Enabled = txtHead.Enabled = txtDeputy.Enabled = txtManager.Enabled = canManageDepartments;
         btnSave.Enabled = btnClear.Enabled = btnDelete.Enabled = canManageDepartments;
         var saveRow = new FormKit.Row(formCard, FormKit.CardPad, f.Y, FormKit.ControlH);
         saveRow.Add(btnSave);
         saveRow.Add(btnClear);
         saveRow.Add(btnDelete);
 
+        f.Gap(FormKit.ControlH + FormKit.RowGapSm);
         lblMsg = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(280, FormKit.CaptionH * 2 + 4),
+            MaximumSize = new Size(cardW - FormKit.CardPad * 2, FormKit.CaptionH * 2 + 4),
         };
-        FormKit.Right(formCard, lblMsg, FormKit.CardPad + 120 + FormKit.ItemGap + 90 + FormKit.ItemGap + 150 + FormKit.ItemGap,
-            f.Y + (FormKit.ControlH - FormKit.CaptionH) / 2);
+        FormKit.Right(formCard, lblMsg, FormKit.CardPad, f.Y, cardW - FormKit.CardPad * 2);
+        f.Gap(FormKit.CaptionH * 2 + FormKit.RowGapSm);
 
-        formCard.Height = f.Y + FormKit.ControlH + FormKit.CardPad;
+        formCard.Height = f.Y + FormKit.CardPad;
         s.Below(formCard);
 
         // ── Grid ──
@@ -132,7 +133,6 @@ public class DepartmentsView : UserControl
             new DataGridViewTextBoxColumn { Name = "Deputy",  HeaderText = S.DeptDeputy,  FillWeight = 18 },
             new DataGridViewTextBoxColumn { Name = "Manager", HeaderText = S.DeptManager, FillWeight = 18 },
             new DataGridViewTextBoxColumn { Name = "Count",   HeaderText = S.Employees,   FillWeight = 10 },
-            new DataGridViewTextBoxColumn { Name = "Color",   HeaderText = S.DeptColor,   FillWeight = 10 },
             new DataGridViewTextBoxColumn { Name = "Id",      HeaderText = "#",           FillWeight = 6  },
         ]);
         gridBox.Controls.Add(grid);
@@ -164,7 +164,7 @@ public class DepartmentsView : UserControl
                 var full = allDepts.FirstOrDefault(x => x.Id == d.Id);
                 grid.Rows.Add(d.Name,
                     full?.HeadName ?? "", full?.DeputyName ?? "", full?.ManagerName ?? "",
-                    d.EmployeeCount, d.ColorHex, d.Id);
+                    d.EmployeeCount, d.Id);
             }
         }
         catch { }
@@ -175,7 +175,7 @@ public class DepartmentsView : UserControl
         lblMsg.Text = ""; lblMsg.ForeColor = ThemeManager.Success;
         var name = txtName.Text.Trim();
         if (string.IsNullOrWhiteSpace(name)) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = S.EnterDeptName; return; }
-        var colorHex = ColorOptions[Math.Max(0, cmbColor.SelectedIndex)].hex;
+        var colorHex = editingColorHex;
 
         try
         {
@@ -189,7 +189,7 @@ public class DepartmentsView : UserControl
         catch (Exception ex) { lblMsg.ForeColor = ThemeManager.Danger; lblMsg.Text = ex.Message; }
     }
 
-    private void ClearForm() { editingId = null; txtName.Clear(); txtHead.Clear(); txtDeputy.Clear(); txtManager.Clear(); cmbColor.SelectedIndex = 0; }
+    private void ClearForm() { editingId = null; editingColorHex = "#3778DC"; txtName.Clear(); txtHead.Clear(); txtDeputy.Clear(); txtManager.Clear(); }
 
     private void EditSelected()
     {
@@ -200,8 +200,12 @@ public class DepartmentsView : UserControl
         txtHead.Text = row.Cells["Head"].Value?.ToString() ?? "";
         txtDeputy.Text = row.Cells["Deputy"].Value?.ToString() ?? "";
         txtManager.Text = row.Cells["Manager"].Value?.ToString() ?? "";
-        var hex = row.Cells["Color"].Value?.ToString() ?? "";
-        for (int i = 0; i < ColorOptions.Length; i++) if (ColorOptions[i].hex == hex) { cmbColor.SelectedIndex = i; break; }
+        try
+        {
+            var full = DepartmentService.GetAll().FirstOrDefault(d => d.Id == editingId.Value);
+            editingColorHex = string.IsNullOrWhiteSpace(full?.ColorHex) ? "#3778DC" : full.ColorHex;
+        }
+        catch { editingColorHex = "#3778DC"; }
     }
 
     /// <summary>The row the user means: a full selected row, or the row of the selected
@@ -225,18 +229,52 @@ public class DepartmentsView : UserControl
         var id = Convert.ToInt32(row.Cells["Id"].Value);
         var name = row.Cells["Name"].Value?.ToString() ?? string.Empty;
         var cnt = Convert.ToInt32(row.Cells["Count"].Value ?? 0);
-        // A department with employees can now be deleted too: the employees keep their
-        // records and simply become unassigned (handled transactionally in the service).
-        string prompt = cnt > 0
-            ? $"{S.DeleteDeptWithEmployees}\n\n{name} ({PersianDigits.ToPersian(cnt.ToString())} {S.EmployeeCount})"
-            : $"{S.DeleteDept}\n\n{name}";
-        if (MessageBox.Show(prompt, S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        bool deleteMembers = false;
+        if (cnt > 0)
+        {
+            // The operator decides what happens to the members: delete them with the
+            // department (recycle bin) or keep them unassigned. Cancel aborts entirely.
+            var choice = AskMemberFate(name, cnt);
+            if (choice == DialogResult.Cancel) return;
+            deleteMembers = choice == DialogResult.Yes;
+        }
+        else if (MessageBox.Show($"{S.DeleteDept}\n\n{name}", S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         try
         {
-            DepartmentService.Delete(id);
+            DepartmentService.Delete(id, deleteMembers);
             if (editingId == id) ClearForm();
             LoadDepartments();
+            lblMsg.ForeColor = ThemeManager.Success;
+            lblMsg.Text = deleteMembers ? S.DeptMembersDeleted : cnt > 0 ? S.DeptDeletedKeptMembers : S.DeptDeletedKeptMembers;
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+    /// <summary>Yes = delete members too, No = keep members unassigned, Cancel = abort.</summary>
+    private DialogResult AskMemberFate(string name, int count)
+    {
+        using var dialog = new Form
+        {
+            Text = S.DeleteDeptAskMembers,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+            BackColor = ThemeManager.BackDark, ForeColor = ThemeManager.TextPrimary,
+            RightToLeft = RightToLeft.Yes, ClientSize = new Size(520, 210),
+        };
+        var stack = new Stack(dialog, FormKit.CardPad, FormKit.CardPad);
+        stack.Title(S.DeleteDeptAskMembers);
+        stack.Note($"{name} — {PersianDigits.ToPersian(count.ToString())} {S.EmployeeCount}", ThemeManager.Body, ThemeManager.TextSecondary, lines: 2);
+        var result = DialogResult.Cancel;
+        var btnMembers = UIFactory.DangerButton(S.DeleteDeptAndMembers, 0, 0, 476, FormKit.ControlH);
+        btnMembers.Click += (s2, e) => { result = DialogResult.Yes; dialog.Close(); };
+        var btnKeep = UIFactory.GhostButton(S.DeleteDeptKeepMembers, 0, 0, 476, FormKit.ControlH);
+        btnKeep.Click += (s2, e) => { result = DialogResult.No; dialog.Close(); };
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 476, FormKit.ControlH);
+        btnCancel.Click += (s2, e) => { result = DialogResult.Cancel; dialog.Close(); };
+        stack.Add(btnMembers, width: 476);
+        stack.Add(btnKeep, width: 476);
+        stack.Add(btnCancel, width: 476);
+        dialog.ShowDialog(FindForm());
+        return result;
     }
 }

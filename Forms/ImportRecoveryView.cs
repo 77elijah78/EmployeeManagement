@@ -87,6 +87,14 @@ public sealed class ImportRecoveryView : UserControl
             if (nowChecked) checkedStageIds.Add(RowKey(tagged));
             else checkedStageIds.Remove(RowKey(tagged));
         };
+        grid.CellValueChanged += (sender, args) =>
+        {
+            if (args.RowIndex < 0 || args.ColumnIndex < 0) return;
+            if (grid.Columns[args.ColumnIndex].Name != "Select") return;
+            if (grid.Rows[args.RowIndex].Tag is not ImportValidationService.ImportRow tagged) return;
+            if (grid.Rows[args.RowIndex].Cells[args.ColumnIndex].Value is true) checkedStageIds.Add(RowKey(tagged));
+            else checkedStageIds.Remove(RowKey(tagged));
+        };
         // Clicking the ✓ header ticks/unticks every shown row for bulk delete. It must
         // not sort, so that column is excluded from header sorting below.
         grid.ColumnHeaderMouseClick += (sender, args) =>
@@ -546,7 +554,14 @@ public sealed class ImportRecoveryView : UserControl
     /// <summary>Bulk delete: removes every ticked row from the durable queue at once.</summary>
     private void BtnBulkDelete_Click(object? sender, EventArgs e)
     {
-        var targets = rows.Where(row => checkedStageIds.Contains(RowKey(row))).ToList();
+        // Both selection styles count: ticked checkboxes and highlighted rows. Requiring
+        // only the ticks made the button look dead for users who selected rows instead.
+        var targets = rows.Where(row => checkedStageIds.Contains(RowKey(row)))
+            .Concat(grid.SelectedRows.Cast<DataGridViewRow>()
+                .Select(r => r.Tag as ImportValidationService.ImportRow)
+                .Where(r => r is not null).Cast<ImportValidationService.ImportRow>())
+            .DistinctBy(row => RowKey(row))
+            .ToList();
         if (targets.Count == 0) { ShowMessage(S.NoCheckedRows, ThemeManager.Warning); return; }
         if (MessageBox.Show($"{S.ConfirmBulkDeleteRows} ({PersianDigits.ToPersian(targets.Count.ToString())})",
                 S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)

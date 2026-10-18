@@ -31,6 +31,13 @@ public class SettingsView : UserControl
         // cards to that floor forever. Build once the control has a real size instead, and
         // rebuild only when the width the cards should take actually changes.
         Resize += (s, e) => EnsureBuilt();
+        // The user-management card embeds the department list; rebuild when it changes.
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(() => { builtFor = -1; EnsureBuilt(); }));
+            else { builtFor = -1; EnsureBuilt(); }
+        };
     }
 
     protected override void OnLoad(EventArgs e)
@@ -58,6 +65,11 @@ public class SettingsView : UserControl
         var s = new Stack(this, FormKit.PagePad, FormKit.PagePad);
         int cw = cardW - FormKit.CardPad * 2;
 
+        // Page header: what this screen is and what can be changed here.
+        s.Title(S.SettingsTitle);
+        s.Note(S.SettingsHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+        s.Gap(FormKit.RowGapSm);
+
         // ═══════════════════════════════════════════════════════
         //  COMPANY INFO
         // ═══════════════════════════════════════════════════════
@@ -66,8 +78,8 @@ public class SettingsView : UserControl
         var c = new Stack(companyCard, FormKit.CardPad, FormKit.PagePad);
 
         c.Title(S.CompanyInfo);
-        c.Line($"Name: {AppSettings.CompanyName}", ThemeManager.Body, ThemeManager.TextSecondary);
-        c.Note($"Version: {AppSettings.AppVersion}    ·    To change company name, edit Services/AppSettings.cs");
+        c.Line(S.LabelValue(S.CompanyNameLabel, AppSettings.CompanyName), ThemeManager.Body, ThemeManager.TextSecondary);
+        c.Line(S.LabelValue(S.AppVersionLabel, AppSettings.AppVersion), ThemeManager.Small, ThemeManager.TextMuted);
         companyCard.Height = c.Y + FormKit.CardPad;
         s.Below(companyCard);
 
@@ -91,7 +103,7 @@ public class SettingsView : UserControl
             AuthorizationService.Demand(AppPermission.ManageTemplates);
             AppSettings.TemplateFolderPath = txtTemplatePath.Text.Trim();
             RefreshTemplateLists();
-            lblStatus.Text = "Template folder updated."; lblStatus.ForeColor = ThemeManager.Success;
+            lblStatus.Text = S.TemplateFolderUpdated; lblStatus.ForeColor = ThemeManager.Success;
         };
         var btnOpen = UIFactory.GhostButton(S.OpenFolder, 0, 0, 110, FormKit.ControlH);
         btnOpen.Click += (s2, e) =>
@@ -152,7 +164,7 @@ public class SettingsView : UserControl
         var d = new Stack(dbCard, FormKit.CardPad, FormKit.PagePad);
 
         d.Title(S.DatabaseConnection);
-        d.Line(AppSettings.UseMockData ? "Currently using DEMO MODE (in-memory data)" : "Connected to SQL Server",
+        d.Line(AppSettings.UseMockData ? S.DemoModeActive : S.ConnectedToSqlServer,
             ThemeManager.Body, AppSettings.UseMockData ? ThemeManager.Warning : ThemeManager.Success);
 
         txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780, rtl: false, usePersianDigits: false), 780, FormKit.CardPad);
@@ -167,12 +179,12 @@ public class SettingsView : UserControl
             if (!DatabaseHelper.TryApplyConnectionString(txtConnString.Text.Trim(), out var applyError))
             {
                 lblStatus.ForeColor = ThemeManager.Danger;
-                lblStatus.Text = $"Failed: {applyError}";
+                lblStatus.Text = S.LabelValue(S.FailedPrefix, applyError);
                 return;
             }
             var err = DatabaseHelper.TestConnection();
             lblStatus.ForeColor = err == null ? ThemeManager.Success : ThemeManager.Danger;
-            lblStatus.Text = err == null ? S.ConnectionSuccess : $"Failed: {err}";
+            lblStatus.Text = err == null ? S.ConnectionSuccess : S.LabelValue(S.FailedPrefix, err);
         };
         var connRow = new FormKit.Row(dbCard, FormKit.CardPad, d.Y, FormKit.ControlH);
         connRow.Add(btnTestConn);
@@ -196,10 +208,12 @@ public class SettingsView : UserControl
         // ═══════════════════════════════════════════════════════
         lblStatus = new ModernTextLabel
         {
-            Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(cardW, FormKit.CaptionH * 2 + 4),
+            Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = ThemeManager.BackMedium,
+            Padding = new Padding(FormKit.CellPadX, FormKit.CellPadY, FormKit.CellPadX, FormKit.CellPadY),
+            MaximumSize = new Size(cardW, FormKit.CaptionH * 2 + FormKit.CellPadY * 2 + 4),
         };
-        FormKit.Right(this, lblStatus, FormKit.PagePad, s.Y, 0);
+        FormKit.Right(this, lblStatus, FormKit.PagePad, s.Y, cardW);
+        s.Gap(FormKit.CaptionH * 2 + FormKit.CellPadY * 2 + FormKit.CardPad);
 
         RefreshTemplateLists();
     }
@@ -406,7 +420,7 @@ public class SettingsView : UserControl
         AuthorizationService.Demand(AppPermission.ManageTemplates);
         using var fbd = new FolderBrowserDialog
         {
-            Description = "Select template folder",
+            Description = S.SelectTemplateFolder,
             InitialDirectory = AppSettings.TemplateFolderPath,
         };
         if (fbd.ShowDialog() == DialogResult.OK)
@@ -423,7 +437,7 @@ public class SettingsView : UserControl
             TemplateExportService.GenerateWordTemplate(path);
             RefreshTemplateLists();
             lblStatus.ForeColor = ThemeManager.Success;
-            lblStatus.Text = $"Word template generated: {path}";
+            lblStatus.Text = S.LabelValue(S.WordTemplateGenerated, path);
         }
         catch (Exception ex) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = ex.Message; }
     }
@@ -442,7 +456,7 @@ public class SettingsView : UserControl
             TemplateExportService.GenerateExcelTemplate(path, headers);
             RefreshTemplateLists();
             lblStatus.ForeColor = ThemeManager.Success;
-            lblStatus.Text = $"Employee Excel template generated: {path}";
+            lblStatus.Text = S.LabelValue(S.EmployeeTemplateGenerated, path);
         }
         catch (Exception ex) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = ex.Message; }
     }
@@ -458,11 +472,25 @@ public class SettingsView : UserControl
             TemplateExportService.GenerateExcelTemplate(path, headers);
             RefreshTemplateLists();
             lblStatus.ForeColor = ThemeManager.Success;
-            lblStatus.Text = $"Time record Excel template generated: {path}";
+            lblStatus.Text = S.LabelValue(S.TimeTemplateGenerated, path);
         }
         catch (Exception ex) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = ex.Message; }
     }
 
+    /// <summary>
+    /// A settings card: filled surface, thin frame and a 3px accent strip on the reading
+    /// (right) edge, so each settings group reads as one deliberate block instead of
+    /// loose controls floating on the page background.
+    /// </summary>
     private static Panel MakeSection(int w)
-        => new() { Size = new Size(w, 10), BackColor = Color.Transparent };
+    {
+        var panel = new DoubleBufferedPanel { Size = new Size(w, 10), BackColor = ThemeManager.BackMedium };
+        panel.Paint += (sender, args) =>
+        {
+            FormKit.DrawFrame(args.Graphics, ThemeManager.Border, panel.ClientRectangle);
+            using var accent = new SolidBrush(ThemeManager.Accent);
+            args.Graphics.FillRectangle(accent, panel.Width - 3, 0, 3, panel.Height);
+        };
+        return panel;
+    }
 }

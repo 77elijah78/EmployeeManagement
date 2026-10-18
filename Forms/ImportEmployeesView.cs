@@ -67,7 +67,27 @@ public class ImportEmployeesView : UserControl
         AutoScroll = true;
 
         BuildUI();
+        // Departments created by this very import (sheet names) — or anywhere else —
+        // refresh the single-entry department list without reopening the app.
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(RefreshSingleDepartments));
+            else RefreshSingleDepartments();
+        };
         FormKit.WatchRight(this, FormKit.PagePad);
+    }
+
+    /// <summary>Rebuilds the single-entry form's department combo, keeping the selection.</summary>
+    public void RefreshSingleDepartments()
+    {
+        if (cmbDept is null) return;
+        string selected = cmbDept.Text;
+        cmbDept.Items.Clear();
+        try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
+        int index = cmbDept.Items.IndexOf(selected);
+        if (index >= 0) cmbDept.SelectedIndex = index;
+        else if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
     }
 
     private void BuildUI()

@@ -6,6 +6,18 @@ namespace EmployeeManagement.Services;
 
 public static class DepartmentService
 {
+    /// <summary>
+    /// Raised after any successful department create/update/delete (including the
+    /// import's automatic creation), so cached screens can refresh their department
+    /// lists immediately instead of showing stale data until the app is restarted.
+    /// </summary>
+    public static event Action? DepartmentsChanged;
+
+    private static void NotifyChanged()
+    {
+        try { DepartmentsChanged?.Invoke(); } catch { /* a broken listener must not fail the write */ }
+    }
+
     public static List<Department> GetAll()
     {
         AuthorizationService.Demand(AppPermission.ViewDepartments);
@@ -18,7 +30,9 @@ public static class DepartmentService
         AuthorizationService.Demand(AppPermission.ManageDepartments);
         if (!AuthorizationService.CanAccessDepartment(name))
             throw new UnauthorizedAccessException("برای ساخت این دپارتمان باید در محدوده دپارتمان‌های مجاز باشید.");
-        return AppSettings.UseMockData ? MockCreate(name, colorHex, head, deputy, manager) : SqlCreate(name, colorHex, head, deputy, manager);
+        int id = AppSettings.UseMockData ? MockCreate(name, colorHex, head, deputy, manager) : SqlCreate(name, colorHex, head, deputy, manager);
+        NotifyChanged();
+        return id;
     }
 
     public static void Update(int id, string name, string colorHex, string head = "", string deputy = "", string manager = "")
@@ -27,6 +41,7 @@ public static class DepartmentService
         DemandDepartmentScope(id);
         if (!AuthorizationService.CanAccessDepartment(name)) throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
         if (AppSettings.UseMockData) MockUpdate(id, name, colorHex, head, deputy, manager); else SqlUpdate(id, name, colorHex, head, deputy, manager);
+        NotifyChanged();
     }
 
     /// <summary>
@@ -36,11 +51,20 @@ public static class DepartmentService
     /// exists. The previous behaviour (refusing to delete a non-empty department) left
     /// seed/test departments impossible to remove from the UI at all.
     /// </summary>
-    public static void Delete(int id)
+    public static void Delete(int id) => Delete(id, deleteMembers: false);
+
+    /// <summary>
+    /// Deletes a department. When <paramref name="deleteMembers"/> is set, its employees
+    /// are moved to the recycle bin in the same transaction; otherwise they simply
+    /// become unassigned. Either way the operator chooses explicitly — nothing is
+    /// silently kept or silently deleted.
+    /// </summary>
+    public static void Delete(int id, bool deleteMembers)
     {
         AuthorizationService.Demand(AppPermission.ManageDepartments);
         DemandDepartmentScope(id);
-        if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
+        if (AppSettings.UseMockData) MockDelete(id, deleteMembers); else SqlDelete(id, deleteMembers);
+        NotifyChanged();
     }
 
     /// <summary>
@@ -68,6 +92,7 @@ public static class DepartmentService
                 using var c = DatabaseHelper.GetConnection(); c.Open();
                 c.Execute("INSERT INTO dbo.Departments(Name,ColorHex) VALUES(@N,'#3778DC')", new { N = name });
             }
+            NotifyChanged();
             return true;
         }
         catch { return false; } // a parallel import created it first / name already taken
@@ -101,13 +126,16 @@ public static class DepartmentService
         foreach (var emp in MockDataStore.Employees.Where(e => e.Department == oldName)) emp.Department = name;
     }
 
-    private static void MockDelete(int id)
+    private static void MockDelete(int id, bool deleteMembers = false)
     {
         var department = MockDataStore.Departments.FirstOrDefault(d => d.Id == id);
         MockDataStore.Departments.RemoveAll(d => d.Id == id);
         if (department is null) return;
         foreach (var employee in MockDataStore.Employees.Where(e => e.Department == department.Name))
-            employee.Department = string.Empty;
+        {
+            if (deleteMembers) { employee.IsDeleted = true; employee.DeletedAt = DateTime.Now; employee.IsActive = false; }
+            else employee.Department = string.Empty;
+        }
     }
 
     // ═══ SQL ═══
@@ -152,7 +180,7 @@ public static class DepartmentService
         catch { transaction.Rollback(); throw; }
     }
 
-    private static void SqlDelete(int id)
+    private static void SqlDelete(int id, bool deleteMembers = false)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
         using var transaction = c.BeginTransaction();
@@ -160,7 +188,12 @@ public static class DepartmentService
         {
             var name = c.ExecuteScalar<string>("SELECT Name FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
             if (name != null)
-                c.Execute("UPDATE dbo.Employees SET Department='' WHERE Department=@Name", new { Name = name }, transaction);
+            {
+                if (deleteMembers)
+                    c.Execute("UPDATE dbo.Employees SET IsDeleted=1, DeletedAt=SYSDATETIME(), IsActive=0 WHERE Department=@Name AND IsDeleted=0", new { Name = name }, transaction);
+                else
+                    c.Execute("UPDATE dbo.Employees SET Department='' WHERE Department=@Name", new { Name = name }, transaction);
+            }
             c.Execute("DELETE FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
             transaction.Commit();
         }

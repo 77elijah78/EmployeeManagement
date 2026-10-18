@@ -166,7 +166,7 @@ public class ModernTextLabel : Label
             int blockH = TextLayout.MeasureWrapped(displayText, Font, rect.Width).Height;
             if (blockH < rect.Height) rect = new Rectangle(rect.X, rect.Y + (rect.Height - blockH) / 2, rect.Width, blockH);
             rect.Offset(0, -offset);
-            var wrapFlags = Plain | HorizontalFlags() | TextFormatFlags.WordBreak;
+            var wrapFlags = Plain | HorizontalFlags() | TextLayout.RtlFlags(displayText) | TextFormatFlags.WordBreak;
             if (AutoEllipsis) wrapFlags |= TextFormatFlags.EndEllipsis;
             TextRenderer.DrawText(g, displayText, Font, rect, Enabled ? ForeColor : SystemColors.GrayText, wrapFlags);
         }

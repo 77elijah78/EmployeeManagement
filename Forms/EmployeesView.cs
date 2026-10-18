@@ -62,8 +62,32 @@ public class EmployeesView : UserControl
 
     private EmployeeGridLayoutService.Layout gridLayout = new();
     private bool applyingGridLayout;
+    private readonly HashSet<int> checkedEmployeeIds = [];
+    private List<Employee> filteredEmployees = [];
 
-    public EmployeesView(MainForm main) { mainForm = main; DoubleBuffered = true; BackColor = ThemeManager.BackDark;  BuildUI(); LoadEmployees(); }
+    public EmployeesView(MainForm main)
+    {
+        mainForm = main; DoubleBuffered = true; BackColor = ThemeManager.BackDark;
+        BuildUI(); LoadEmployees();
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(RefreshDepartmentFilter));
+            else RefreshDepartmentFilter();
+        };
+    }
+
+    /// <summary>Rebuilds the department filter after departments change elsewhere.</summary>
+    public void RefreshDepartmentFilter()
+    {
+        if (cmbDept is null) return;
+        string selected = cmbDept.Text;
+        cmbDept.Items.Clear();
+        cmbDept.Items.Add(S.All);
+        try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
+        int index = cmbDept.Items.IndexOf(selected);
+        cmbDept.SelectedIndex = index >= 0 ? index : 0;
+    }
 
     private void BuildUI()
     {
@@ -104,12 +128,16 @@ public class EmployeesView : UserControl
         var btnColumns = MakeBtn(S.CustomizeColumns);
         btnColumns.Click += (s, e) => ShowColumnsDialog();
 
+        var btnBulkDelete = MakeBtn(S.BulkDeleteEmployees);
+        btnBulkDelete.Click += (s, e) => BulkDeleteChecked();
+
         var actionRow = new FormKit.Row(toolbarPanel, FormKit.PagePad, row1y, FormKit.ControlH);
         if (AuthorizationService.Can(AppPermission.ManageEmployees)) actionRow.Add(btnAdd);
         if (AuthorizationService.Can(AppPermission.ExportData)) actionRow.Add(btnExport);
         if (AuthorizationService.Can(AppPermission.ManageTemplates)) actionRow.Add(btnTpl);
         actionRow.Add(btnToggle);
         actionRow.Add(btnColumns);
+        if (AuthorizationService.Can(AppPermission.DeleteEmployees)) actionRow.Add(btnBulkDelete);
         FormKit.WatchRight(toolbarPanel, FormKit.PagePad);
 
         // Row 2: search and filters, search first on the right.
@@ -150,11 +178,38 @@ public class EmployeesView : UserControl
         // needed day to day are shown; the rest can be added from «ستون‌ها». Widths and
         // order changed by the user are saved locally and restored on the next launch.
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+        grid.ReadOnly = false; // only the selection checkbox is editable (see ApplyGridColumns)
         grid.AllowUserToOrderColumns = true;
         gridLayout = EmployeeGridLayoutService.Load(DefaultVisibleColumns);
         ApplyGridColumns();
         grid.ColumnWidthChanged += (s, e) => SaveGridLayout();
         grid.ColumnDisplayIndexChanged += (s, e) => SaveGridLayout();
+        grid.CellContentClick += (s, e) =>
+        {
+            if (e.RowIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Select") return;
+            grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            if (grid.Rows[e.RowIndex].Tag is not Employee emp) return;
+            if (grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value is true) checkedEmployeeIds.Add(emp.Id);
+            else checkedEmployeeIds.Remove(emp.Id);
+        };
+        grid.CellValueChanged += (s, e) =>
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Select") return;
+            if (grid.Rows[e.RowIndex].Tag is not Employee emp) return;
+            if (grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value is true) checkedEmployeeIds.Add(emp.Id);
+            else checkedEmployeeIds.Remove(emp.Id);
+        };
+        grid.ColumnHeaderMouseClick += (s, e) =>
+        {
+            if (grid.Columns[e.ColumnIndex].Name != "Select") return;
+            bool allChecked = filteredEmployees.Count > 0 && filteredEmployees.All(emp => checkedEmployeeIds.Contains(emp.Id));
+            foreach (var emp in filteredEmployees)
+            {
+                if (allChecked) checkedEmployeeIds.Remove(emp.Id);
+                else checkedEmployeeIds.Add(emp.Id);
+            }
+            FilterEmployees();
+        };
 
         // Right-click menu
         var ctx = new ContextMenuStrip { BackColor = ThemeManager.BackCard, ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body, ShowImageMargin = false };
@@ -336,6 +391,7 @@ public class EmployeesView : UserControl
         if (cmbStatus.SelectedIndex == 1) list = list.Where(e => e.IsActive);
         else if (cmbStatus.SelectedIndex == 2) list = list.Where(e => !e.IsActive);
         var filtered = list.ToList();
+        filteredEmployees = filtered;
         lblCount.Text = $"{filtered.Count} {S.EmployeeCount}";
         BuildFilterRow(); // the count label re-fits to its new text, so re-flow the row
         if (showCards) RenderCards(filtered); else RenderGrid(filtered);
@@ -345,12 +401,15 @@ public class EmployeesView : UserControl
     {
         grid.Rows.Clear();
         var defs = grid.Columns.Cast<DataGridViewColumn>()
+            .Where(c => c.Name != "Select")
             .Select(c => ColumnsByName.TryGetValue(c.Name, out var d) ? d : null)
             .ToList();
+        bool hasSelect = grid.Columns.Cast<DataGridViewColumn>().Any(c => c.Name == "Select");
         foreach (var e in emps)
         {
-            var values = defs.Select(d => (object)(d?.Value(e) ?? "")).ToArray();
-            int row = grid.Rows.Add(values);
+            var values = defs.Select(d => (object)(d?.Value(e) ?? "")).ToList();
+            if (hasSelect) values.Insert(0, checkedEmployeeIds.Contains(e.Id));
+            int row = grid.Rows.Add(values.ToArray());
             grid.Rows[row].Tag = e;
         }
     }
@@ -374,6 +433,12 @@ public class EmployeesView : UserControl
                 .ToList();
 
             grid.Columns.Clear();
+            // Fixed selection column for bulk delete; not part of the personalised set.
+            grid.Columns.Add(new DataGridViewCheckBoxColumn
+            {
+                Name = "Select", HeaderText = "✓", Width = 42,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+            });
             foreach (string name in ordered)
             {
                 var def = ColumnsByName[name];
@@ -383,6 +448,7 @@ public class EmployeesView : UserControl
                     Name = def.Name,
                     HeaderText = def.Header,
                     Width = width,
+                    ReadOnly = true,
                     SortMode = DataGridViewColumnSortMode.Automatic,
                 });
             }
@@ -393,12 +459,42 @@ public class EmployeesView : UserControl
     private void SaveGridLayout()
     {
         if (applyingGridLayout || grid.Columns.Count == 0) return;
-        var orderedColumns = grid.Columns.Cast<DataGridViewColumn>().OrderBy(c => c.DisplayIndex).ToList();
-        foreach (var column in grid.Columns.Cast<DataGridViewColumn>())
+        var orderedColumns = grid.Columns.Cast<DataGridViewColumn>()
+            .Where(c => c.Name != "Select").OrderBy(c => c.DisplayIndex).ToList();
+        foreach (var column in orderedColumns)
             gridLayout.Widths[column.Name] = Math.Max(40, column.Width);
         gridLayout.VisibleColumns = orderedColumns.Select(c => c.Name).ToList();
         gridLayout.ColumnOrder = orderedColumns.Select(c => c.Name).ToList();
         EmployeeGridLayoutService.Save(gridLayout);
+    }
+
+    /// <summary>Moves every ticked employee to the recycle bin in one confirmed action.</summary>
+    private void BulkDeleteChecked()
+    {
+        var targets = filteredEmployees.Where(emp => checkedEmployeeIds.Contains(emp.Id)).ToList();
+        if (targets.Count == 0)
+        {
+            // Fall back to the multi-selected rows so the button also works for users
+            // who select rows instead of ticking them.
+            targets = grid.SelectedRows.Cast<DataGridViewRow>()
+                .Select(r => r.Tag as Employee).Where(emp => emp is not null).Cast<Employee>()
+                .DistinctBy(emp => emp.Id).ToList();
+        }
+        if (targets.Count == 0) { MessageBox.Show(S.NoCheckedRows, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        if (MessageBox.Show($"{S.ConfirmBulkDeleteEmployees} ({PersianDigits.ToPersian(targets.Count.ToString())})",
+                S.Confirm, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+
+        int deleted = 0;
+        string? firstError = null;
+        foreach (var emp in targets)
+        {
+            try { EmployeeService.Delete(emp.Id); checkedEmployeeIds.Remove(emp.Id); deleted++; }
+            catch (Exception ex) { firstError ??= ex.Message; }
+        }
+        mainForm.RefreshEmployees();
+        LoadEmployees();
+        if (firstError is not null) MessageBox.Show(firstError, S.Error, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        else lblCount.Text = $"{PersianDigits.ToPersian(deleted.ToString())} {S.EmployeesDeletedBulk}";
     }
 
     private void ShowColumnsDialog()

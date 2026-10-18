@@ -725,4 +725,28 @@ public static class S
     public const string NoCheckedRows           = "هیچ ردیفی با تیک انتخاب نشده است";
     public const string AutoResolvedReady       = "ردیف به‌صورت خودکار بی‌مشکل و آماده ورود شد";
     public const string DeletedSavedRows        = "ردیف از صف اصلاحات حذف شد";
+
+    // ── Departments without colour, bulk deletes, settings redesign, text fixes ──
+    public const string DeptsNoteNoColor        = "ساختار سازمانی و سرپرست هر دپارتمان.";
+    public const string DeleteDeptAskMembers    = "اعضای این دپارتمان چه شوند؟";
+    public const string DeleteDeptAndMembers    = "دپارتمان و اعضایش حذف شوند";
+    public const string DeleteDeptKeepMembers   = "فقط دپارتمان حذف شود؛ اعضا بدون دپارتمان بمانند";
+    public const string DeptMembersDeleted      = "دپارتمان و اعضایش به حذف‌شده‌ها منتقل شدند";
+    public const string DeptDeletedKeptMembers  = "دپارتمان حذف شد؛ اعضا بدون دپارتمان ماندند";
+    public const string BulkDeleteEmployees     = "حذف گروهی انتخاب‌شده‌ها";
+    public const string ConfirmBulkDeleteEmployees = "کارمندان تیک‌خورده به بخش حذف‌شده‌ها منتقل شوند؟";
+    public const string EmployeesDeletedBulk    = "کارمند به حذف‌شده‌ها منتقل شد";
+    public const string SettingsTitle           = "تنظیمات برنامه";
+    public const string SettingsHint            = "اطلاعات شرکت، قالب‌ها، اتصال دیتابیس و حساب‌های کاربری را از این‌جا مدیریت کنید.";
+    public const string CompanyNameLabel        = "نام شرکت";
+    public const string AppVersionLabel         = "نسخه برنامه";
+    public const string SettingsStatusReady     = "آماده";
+    public const string TemplateFolderUpdated   = "پوشه قالب‌ها به‌روزرسانی شد";
+    public const string ConnectedToSqlServer    = "متصل به SQL Server";
+    public const string DemoModeActive          = "حالت آزمایشی (داده‌های نمونه) فعال است";
+    public const string FailedPrefix            = "ناموفق";
+    public const string WordTemplateGenerated   = "قالب Word ساخته شد";
+    public const string EmployeeTemplateGenerated = "قالب اکسل کارمندان ساخته شد";
+    public const string TimeTemplateGenerated   = "قالب اکسل حضور و غیاب ساخته شد";
+    public const string SelectTemplateFolder    = "پوشه قالب‌ها را انتخاب کنید";
 }

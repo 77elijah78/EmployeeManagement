@@ -812,7 +812,11 @@ public class RoundedButton : Control
 
 public static class PaintHelper
 {
-    private static readonly StringFormat RightAlign = new() { Alignment = StringAlignment.Far };
+    private static readonly StringFormat RightAlign = new()
+    {
+        Alignment = StringAlignment.Far,
+        FormatFlags = StringFormatFlags.DirectionRightToLeft,
+    };
     public static void DrawRight(Graphics g, string text, Font font, Color color, int panelWidth, int margin, int y)
     {
         using var brush = new SolidBrush(color);

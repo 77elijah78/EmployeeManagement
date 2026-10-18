@@ -30,6 +30,21 @@ public class DashboardView : UserControl
         BackColor = ThemeManager.BackDark;
         AutoScroll = true;
         Resize += (s, e) => EnsureBuilt();
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(RefreshDashboardData));
+            else RefreshDashboardData();
+        };
+    }
+
+    /// <summary>Reloads stats/departments and rebuilds, e.g. after an import created departments.</summary>
+    public void RefreshDashboardData()
+    {
+        try { _stats = OrderService.GetDashboardStats(); _depts = EmployeeService.GetDepartments(); }
+        catch { }
+        _builtFor = -1;
+        EnsureBuilt();
     }
 
     protected override void OnLoad(EventArgs e)
