@@ -718,3 +718,4 @@ public static class S
     public const string FieldName               = "فیلد";
     public const string ColumnLayoutInvalid     = "شماره ستون‌ها باید عددهای متفاوت و بزرگ‌تر از صفر باشند";
     public const string SelectFieldsFirst       = "اول حداقل یک فیلد را انتخاب کنید";
+}
