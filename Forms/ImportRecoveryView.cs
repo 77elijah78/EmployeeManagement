@@ -15,6 +15,9 @@ public sealed class ImportRecoveryView : UserControl
     private DataGridView grid = null!;
     private ModernTextLabel lblCount = null!, lblMessage = null!;
     private RoundedButton btnImportValid = null!;
+    private ModernInput txtSearch = null!;
+    private Panel actionsPanel = null!;
+    private readonly List<Control> actionButtons = [];
     private List<ImportValidationService.ImportRow> rows = [];
 
     public ImportRecoveryView(MainForm mainForm)
@@ -85,6 +88,7 @@ public sealed class ImportRecoveryView : UserControl
         gridBox.Controls.Add(grid);
 
         var actions = new Panel { Dock = DockStyle.Bottom, Height = FormKit.ControlH + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackDark };
+        actionsPanel = actions;
         Controls.Add(actions);
         var row = new FormKit.Row(actions, FormKit.PagePad, FormKit.RowGapSm, FormKit.ControlH);
 
@@ -106,6 +110,7 @@ public sealed class ImportRecoveryView : UserControl
         btnExport.Click += BtnExport_Click;
         var btnBulk = UIFactory.GhostButton(S.BulkCorrectionImport, 0, 0, 165, FormKit.ControlH);
         btnBulk.Click += BtnBulkCorrection_Click;
+        actionButtons.AddRange([btnRefresh, btnSave, btnImportValid, btnEdit, btnExport, btnBulk, btnDelete]);
         row.Add(btnRefresh);
         row.Add(btnSave);
         row.Add(btnImportValid);
@@ -123,21 +128,50 @@ public sealed class ImportRecoveryView : UserControl
             AutoEllipsis = true,
         };
         actions.Controls.Add(lblMessage);
-        void LayoutMessage()
+        // Buttons flow from the right and wrap to a second row on narrow windows, so no
+        // action is ever pushed off the left edge; the status line gets its own row.
+        void LayoutActions()
         {
-            int messageWidth = Math.Max(140, actions.ClientSize.Width - row.Used - FormKit.PagePad * 3);
-            lblMessage.Size = new Size(messageWidth, FormKit.ControlH);
-            lblMessage.Location = new Point(FormKit.PagePad, FormKit.RowGapSm);
+            if (actions.ClientSize.Width <= 0) return;
+            int x = FormKit.PagePad; // distance of the cursor from the right edge
+            int y = FormKit.RowGapSm;
+            int rightLimit = Math.Max(FormKit.PagePad + 80, actions.ClientSize.Width - FormKit.PagePad);
+            foreach (Control button in actionButtons)
+            {
+                if (x + button.Width > rightLimit && x > FormKit.PagePad)
+                {
+                    x = FormKit.PagePad;
+                    y += FormKit.ControlH + FormKit.RowGapSm;
+                }
+                button.Location = new Point(Math.Max(0, actions.ClientSize.Width - x - button.Width), y);
+                x += button.Width + FormKit.ItemGap;
+            }
+            y += FormKit.ControlH + FormKit.RowGapSm;
+            lblMessage.Size = new Size(Math.Max(140, actions.ClientSize.Width - FormKit.PagePad * 2), FormKit.ControlH);
+            lblMessage.Location = new Point(FormKit.PagePad, y);
+            int needed = y + FormKit.ControlH + FormKit.RowGapSm;
+            if (actions.Height != needed) actions.Height = needed;
         }
-        actions.Resize += (sender, args) => LayoutMessage();
-        actions.HandleCreated += (sender, args) => LayoutMessage();
-        LayoutMessage();
+        actions.Resize += (sender, args) => LayoutActions();
+        actions.HandleCreated += (sender, args) => LayoutActions();
+        LayoutActions();
 
-        var top = new Panel { Dock = DockStyle.Top, Height = 116, BackColor = ThemeManager.BackDark };
+        var top = new Panel { Dock = DockStyle.Top, Height = 158, BackColor = ThemeManager.BackDark };
         Controls.Add(top);
         var stack = new Stack(top, FormKit.PagePad, FormKit.PagePad);
         stack.Title(S.CorrectionsPageTitle);
         stack.Note(S.CorrectionsPageHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+        txtSearch = UIFactory.ModernTextBox(0, 0, 420);
+        txtSearch.PlaceholderText = S.SearchCorrections;
+        txtSearch.TextChanged += (sender, args) => RenderRows();
+        FormKit.Right(top, txtSearch, FormKit.PagePad, stack.Y, 420);
+        top.Resize += (sender, args) =>
+        {
+            int w = Math.Max(240, Math.Min(420, top.ClientSize.Width - FormKit.PagePad * 2));
+            txtSearch.Width = w;
+            txtSearch.Left = Math.Max(0, top.ClientSize.Width - FormKit.PagePad - w);
+        };
+        stack.Gap(FormKit.InputH + FormKit.RowGapSm);
         lblCount = FormKit.Note(string.Empty, ThemeManager.SmallBold, ThemeManager.TextMuted);
         FormKit.Right(top, lblCount, FormKit.PagePad, stack.Y);
     }
@@ -162,19 +196,48 @@ public sealed class ImportRecoveryView : UserControl
         }
     }
 
+    private List<ImportValidationService.ImportRow> FilteredRows()
+    {
+        string query = txtSearch?.Text.Trim() ?? string.Empty;
+        if (query.Length == 0) return rows;
+        return rows.Where(row => row.Employee is not null &&
+            (PersianDigits.Contains(row.Employee.FirstName, query) ||
+             PersianDigits.Contains(row.Employee.LastName, query) ||
+             PersianDigits.Contains(row.Employee.FullName, query) ||
+             PersianDigits.Contains(row.Employee.NationalCode, query))).ToList();
+    }
+
+    private static string RowKey(ImportValidationService.ImportRow row)
+        => !string.IsNullOrWhiteSpace(row.StageId)
+            ? row.StageId
+            : $"{row.WorksheetName}\u001F{row.RowNumber}";
+
     private void RenderRows()
     {
         int valid = rows.Count(row => row.IsValid);
         int invalid = rows.Count - valid;
+        var shown = FilteredRows();
         lblCount.Text = rows.Count == 0
             ? S.SavedRowsEmpty
-            : $"{S.ValidRows}: {PersianDigits.ToPersian(valid.ToString())}   ·   {S.InvalidRows}: {PersianDigits.ToPersian(invalid.ToString())}";
+            : $"{S.ValidRows}: {PersianDigits.ToPersian(valid.ToString())}   ·   {S.InvalidRows}: {PersianDigits.ToPersian(invalid.ToString())}" +
+              (shown.Count != rows.Count ? $"   ·   {PersianDigits.ToPersian(shown.Count.ToString())} / {PersianDigits.ToPersian(rows.Count.ToString())}" : "");
         btnImportValid.Enabled = valid > 0;
         btnImportValid.Text = $"{S.ImportCorrectedRows} ({PersianDigits.ToPersian(valid.ToString())})";
 
+        // Preserve the operator's place: editing one row revalidates and re-renders the
+        // whole queue, and without this the view jumped back to the first row every time.
+        string? selectedKey = grid.SelectedRows.Count > 0 && grid.SelectedRows[0].Tag is ImportValidationService.ImportRow selected
+            ? RowKey(selected) : null;
+        string? sortColumn = grid.SortedColumn?.Name;
+        SortOrder sortOrder = grid.SortOrder;
+        int firstDisplayed = -1;
+        int horizontalOffset = 0;
+        try { firstDisplayed = grid.FirstDisplayedScrollingRowIndex; } catch { }
+        try { horizontalOffset = grid.HorizontalScrollingOffset; } catch { }
+
         grid.SuspendLayout();
         grid.Rows.Clear();
-        foreach (ImportValidationService.ImportRow row in rows)
+        foreach (ImportValidationService.ImportRow row in shown)
         {
             Employee employee = row.Employee ?? new Employee();
             int index = grid.Rows.Add(
@@ -201,20 +264,44 @@ public sealed class ImportRecoveryView : UserControl
                 employee.Address ?? string.Empty);
             grid.Rows[index].Tag = row;
         }
+
+        if (sortColumn is not null && sortOrder != SortOrder.None)
+        {
+            var column = grid.Columns.Cast<DataGridViewColumn>().FirstOrDefault(c => c.Name == sortColumn);
+            if (column is not null)
+            {
+                try { grid.Sort(column, sortOrder == SortOrder.Ascending ? System.ComponentModel.ListSortDirection.Ascending : System.ComponentModel.ListSortDirection.Descending); } catch { }
+            }
+        }
+
         grid.ResumeLayout();
+
+        int restoreIndex = -1;
+        if (selectedKey is not null)
+            for (int i = 0; i < grid.Rows.Count; i++)
+                if (grid.Rows[i].Tag is ImportValidationService.ImportRow candidate && RowKey(candidate) == selectedKey)
+                { restoreIndex = i; break; }
+
         grid.ClearSelection();
+        if (restoreIndex >= 0)
+        {
+            grid.Rows[restoreIndex].Selected = true;
+            int cellColumn = grid.Columns.Cast<DataGridViewColumn>().FirstOrDefault(c => c.Visible)?.Index ?? 0;
+            try { grid.CurrentCell = grid.Rows[restoreIndex].Cells[cellColumn]; } catch { }
+        }
+        try
+        {
+            if (grid.Rows.Count > 0)
+                grid.FirstDisplayedScrollingRowIndex = Math.Clamp(firstDisplayed < 0 ? (restoreIndex < 0 ? 0 : restoreIndex) : firstDisplayed, 0, grid.Rows.Count - 1);
+        }
+        catch { }
+        try { grid.HorizontalScrollingOffset = horizontalOffset; } catch { }
     }
 
     private static string BuildErrorText(ImportValidationService.ImportRow row)
-    {
-        if (!string.IsNullOrWhiteSpace(row.DuplicateReason))
-        {
-            if (row.DuplicateOfRow.HasValue)
-                return $"{row.DuplicateReason} — {S.Worksheet} {row.DuplicateOfWorksheet ?? row.WorksheetName}، {S.RowNum} {row.DuplicateOfRow}";
-            return row.DuplicateReason;
-        }
-        return row.ErrorSummary ?? string.Empty;
-    }
+        => row.IsDuplicate
+            ? ImportValidationService.DescribeDuplicate(row)
+            : row.ErrorSummary ?? string.Empty;
 
     private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
     {
@@ -452,6 +539,7 @@ public sealed class ImportRecoveryView : UserControl
     private sealed class RecoveryExportDialog : Form
     {
         private readonly IReadOnlyList<ImportValidationService.ImportRow> sourceRows;
+        private Dictionary<string, int> columnPositions = new(StringComparer.OrdinalIgnoreCase);
         private readonly CheckedListBox list = null!;
         private readonly ModernTextLabel lblInfo = null!;
 
@@ -499,6 +587,24 @@ public sealed class ImportRecoveryView : UserControl
             };
             stack.Add(lblInfo, width: 440);
 
+            var btnLayout = UIFactory.GhostButton(S.ColumnLayout, 0, 0, 170, FormKit.ControlH);
+            btnLayout.Click += (s, e) =>
+            {
+                var checkedFields = list.CheckedItems.Cast<FieldOption>().Select(o => o.Field).ToList();
+                if (checkedFields.Count == 0)
+                {
+                    lblInfo.ForeColor = ThemeManager.Danger;
+                    lblInfo.Text = S.SelectFieldsFirst;
+                    return;
+                }
+                using var layoutDialog = new ExportColumnLayoutDialog(
+                    checkedFields.Select(field => (field, ReportTemplateService.FriendlyFieldName(field))).ToList(),
+                    columnPositions);
+                if (layoutDialog.ShowDialog(this) != DialogResult.OK) return;
+                columnPositions = layoutDialog.Positions;
+            };
+            stack.Add(btnLayout, width: 170);
+
             var btnExcel = UIFactory.AccentButton(S.ExportToExcel, 0, 0, 170, FormKit.ControlH);
             btnExcel.Click += (s, e) => DoExport();
             var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 110, FormKit.ControlH);
@@ -528,7 +634,7 @@ public sealed class ImportRecoveryView : UserControl
 
             try
             {
-                ImportCorrectionWorkbookService.ExportBySheet(sfd.FileName, sourceRows, selected);
+                ImportCorrectionWorkbookService.ExportBySheet(sfd.FileName, sourceRows, selected, columnPositions);
                 lblInfo.ForeColor = ThemeManager.Success;
                 lblInfo.Text = $"{S.Exported} {Path.GetFileName(sfd.FileName)}";
             }

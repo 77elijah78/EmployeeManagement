@@ -1,6 +1,7 @@
 using ClosedXML.Excel;
 using EmployeeManagement.Helpers;
 using EmployeeManagement.Models;
+using EmployeeManagement.Forms;
 
 namespace EmployeeManagement.Services;
 
@@ -24,7 +25,7 @@ public static class ImportCorrectionWorkbookService
     // ───────────────────────── Export ─────────────────────────
 
     public static void ExportBySheet(string filePath, IReadOnlyList<ImportValidationService.ImportRow> rows,
-        IReadOnlyList<string> columns)
+        IReadOnlyList<string> columns, IReadOnlyDictionary<string, int>? columnPositions = null)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         using var wb = new XLWorkbook();
@@ -34,9 +35,17 @@ public static class ImportCorrectionWorkbookService
         {
             any = true;
             var ws = wb.Worksheets.Add(UniqueSheetName(wb, group.Key));
-            var headers = new List<string> { S.RowNum, S.Status, S.ErrorColumn };
-            headers.AddRange(columns.Select(ReportTemplateService.FriendlyFieldName));
-            WriteHeader(ws, headers);
+            // Metadata (row/status/error) owns the first three columns; chosen fields
+            // follow at their explicitly assigned positions after them.
+            WriteHeader(ws, [S.RowNum, S.Status, S.ErrorColumn]);
+            for (int c = 0; c < columns.Count; c++)
+            {
+                var header = ws.Cell(1, 3 + ExportColumnLayout.ColumnOf(columns[c], c, columnPositions));
+                header.Value = ReportTemplateService.FriendlyFieldName(columns[c]);
+                header.Style.Font.Bold = true;
+                header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
+                header.Style.Font.FontColor = XLColor.White;
+            }
 
             int r = 2;
             foreach (var row in group)
@@ -45,7 +54,7 @@ public static class ImportCorrectionWorkbookService
                 ws.Cell(r, 2).Value = row.IsValid ? S.RowValid : row.IsDuplicate ? S.RowDuplicate : S.RowInvalid;
                 ws.Cell(r, 3).Value = ErrorText(row);
                 for (int c = 0; c < columns.Count; c++)
-                    ws.Cell(r, c + 4).Value = FieldValue(row.Employee, columns[c]);
+                    ws.Cell(r, 3 + ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).Value = FieldValue(row.Employee, columns[c]);
                 r++;
             }
             ws.Columns().AdjustToContents();
@@ -75,13 +84,9 @@ public static class ImportCorrectionWorkbookService
     }
 
     private static string ErrorText(ImportValidationService.ImportRow row)
-    {
-        if (!string.IsNullOrWhiteSpace(row.DuplicateReason))
-            return row.DuplicateOfRow.HasValue
-                ? $"{row.DuplicateReason} — {S.Worksheet} {row.DuplicateOfWorksheet ?? row.WorksheetName}، {S.RowNum} {row.DuplicateOfRow}"
-                : row.DuplicateReason;
-        return row.ErrorSummary ?? string.Empty;
-    }
+        => row.IsDuplicate
+            ? ImportValidationService.DescribeDuplicate(row)
+            : row.ErrorSummary ?? string.Empty;
 
     private static string FieldValue(Employee emp, string col) => col switch
     {

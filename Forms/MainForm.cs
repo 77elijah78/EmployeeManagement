@@ -160,7 +160,12 @@ public class MainForm : Form
     private void InitializeComponent()
     {
         Text = S.AppTitle;
-        Size = new Size(1440, 870); MinimumSize = new Size(1200, 720);
+        // Fit the actual screen: a fixed 1440x870 window with a 1200px minimum used to
+        // push chrome off smaller displays. The shell now starts inside the working
+        // area and may shrink much further; the sidebar scrolls when it must.
+        var working = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 870);
+        Size = new Size(Math.Min(1440, Math.Max(720, working.Width)), Math.Min(870, Math.Max(520, working.Height)));
+        MinimumSize = new Size(Math.Min(960, Math.Max(720, working.Width)), Math.Min(620, Math.Max(520, working.Height)));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
         
@@ -203,23 +208,26 @@ public class MainForm : Form
         };
         sideBar.Controls.Add(logo);
 
+        // Excel Merge (index 7) is intentionally NOT listed: the feature stays in the
+        // codebase but is hidden from the whole app until it is needed again.
         var navItems = new[] {
-            (S.NavDashboard, S.NavDashboard), (S.NavEmployees, S.NavEmployees), (S.NavDepartments, S.NavDepartments),
-            (S.NavCreateOrder, S.NavCreateOrder), (S.NavOrderHistory, S.NavOrderHistory), (S.NavTimeTracking, S.NavTimeTracking),
-            (S.NavImport, S.NavImport), (S.NavExcelMerge, S.NavExcelMerge), (S.NavBackup, S.NavBackup), (S.NavSettings, S.NavSettings),
-            (S.NavDeletedEmployees, S.NavDeletedEmployees),
+            (Index: 0, Text: S.NavDashboard, Title: S.NavDashboard), (Index: 1, Text: S.NavEmployees, Title: S.NavEmployees),
+            (Index: 2, Text: S.NavDepartments, Title: S.NavDepartments), (Index: 3, Text: S.NavCreateOrder, Title: S.NavCreateOrder),
+            (Index: 4, Text: S.NavOrderHistory, Title: S.NavOrderHistory), (Index: 5, Text: S.NavTimeTracking, Title: S.NavTimeTracking),
+            (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
+            (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = navItems.Length * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.BackMedium };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
         {
-            var nb = new NavButton(navItems[i].Item1, i, navItems[i].Item2, ThemeManager.BackMedium);
+            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackMedium);
             // Nav items are buttons: same height and same horizontal inset as every other
             // button in the app, pitched by one gap. They were 36px tall on a 42px pitch,
             // which made the sidebar the one place with its own control metrics.
             nb.Location = new Point(FormKit.ToolbarPadX - 6, FormKit.RowGapSm + i * (FormKit.ControlH + FormKit.ItemGap));
-            nb.Size = new Size(220, FormKit.ControlH);
+            nb.Size = new Size(Math.Max(160, sideBar.Width - 20), FormKit.ControlH);
             nb.Click += (s, _) => { if (s is NavButton n) NavigateTo(n.Index); };
             navPanel.Controls.Add(nb); navButtons.Add(nb);
         }
@@ -354,6 +362,13 @@ public class MainForm : Form
     {
         base.OnResize(e);
         PositionExitChip();
+        if (sideBar is not null && navButtons is not null)
+        {
+            int desiredSidebar = ClientSize.Width < 1120 ? 208 : 240;
+            if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
+            foreach (var button in navButtons)
+                button.Width = Math.Max(150, sideBar.Width - 20);
+        }
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -398,8 +413,10 @@ public class MainForm : Form
                 FormKit.RowGapSm + visibleIndex * (FormKit.ControlH + FormKit.ItemGap));
             visibleIndex++;
         }
-        navPanel.Height = Math.Max(FormKit.RowGapSm * 2,
+        navPanel.AutoScrollMinSize = new Size(0,
             visibleIndex * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2);
+        foreach (NavButton button in navButtons)
+            button.Width = Math.Max(150, sideBar.Width - 20);
     }
 
     private int FirstAllowedNavigationIndex()
@@ -411,7 +428,7 @@ public class MainForm : Form
         if (isFullscreen) ExitFullscreen();
         currentView = index;
         foreach (var nb in navButtons) nb.IsActive = nb.Index == index;
-        lblPageTitle.Text = index < navButtons.Count ? navButtons[index].PageTitle : S.NavImportCorrections;
+        lblPageTitle.Text = navButtons.FirstOrDefault(button => button.Index == index)?.PageTitle ?? S.NavImportCorrections;
         PositionHeaderTitle();
         contentArea.Controls.Clear();
         if (index == 11 && v11 is not null) v11.RefreshQueue();

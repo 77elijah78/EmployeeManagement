@@ -703,4 +703,18 @@ public static class S
     public const string BulkCorrectionNone      = "هیچ ردیف منطبقی در فایل پیدا نشد";
     public const string SelectCorrectionFile    = "فایل اکسل اصلاح‌شده را انتخاب کنید";
     public const string CorrectionSheetRowHint  = "برای اصلاح گروهی، ردیف‌ها با نام شیت و شماره ردیف فایل خروجی تطبیق داده می‌شوند؛ ستون‌های وضعیت و خطا را تغییر ندهید.";
-}
+
+    // ── Search/duplicates, sheet picker, column placement, responsive shell ──
+    public const string SearchCorrections       = "جستجو نام، نام خانوادگی یا کد ملی";
+    public const string DuplicateWith           = "مشابه با کارمند";
+    public const string SelectImportSheets      = "انتخاب شیت‌های ورود اطلاعات";
+    public const string SelectImportSheetsHint  = "شیت‌هایی را انتخاب کنید که وارد سیستم شوند. نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود.";
+    public const string SheetRows               = "ردیف داده";
+    public const string NoSheetSelected         = "حداقل یک شیت را انتخاب کنید";
+    public const string ColumnLayout            = "چیدمان ستون‌ها";
+    public const string ColumnLayoutTitle       = "قرار دادن هر فیلد در ستون دلخواه";
+    public const string ColumnLayoutHint        = "برای هر فیلد شماره ستون اکسل را وارد کنید؛ شماره‌ها نباید تکراری باشند. ستون‌های بدون فیلد خالی می‌مانند.";
+    public const string ExcelColumnNumber       = "شماره ستون اکسل";
+    public const string FieldName               = "فیلد";
+    public const string ColumnLayoutInvalid     = "شماره ستون‌ها باید عددهای متفاوت و بزرگ‌تر از صفر باشند";
+    public const string SelectFieldsFirst       = "اول حداقل یک فیلد را انتخاب کنید";

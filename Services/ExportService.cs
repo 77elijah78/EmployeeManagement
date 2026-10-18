@@ -7,6 +7,7 @@ using QuestPDF.Infrastructure;
 using Xceed.Document.NET;
 using Xceed.Words.NET;
 using EmployeeManagement.Models;
+using EmployeeManagement.Forms;
 
 namespace EmployeeManagement.Services;
 
@@ -124,21 +125,26 @@ public static class ExportService
     // ════════════════════════════════════════════════════════════
     //  EMPLOYEE EXPORT — Excel with selected columns
     // ════════════════════════════════════════════════════════════
-    public static void ExportEmployeesToExcel(string filePath, List<Employee> employees, List<string> columns)
+    public static void ExportEmployeesToExcel(string filePath, List<Employee> employees, List<string> columns,
+        IReadOnlyDictionary<string, int>? columnPositions = null)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Employees");
+        // Explicit column placement: a field assigned column 5 lands in column E and
+        // columns nobody claimed stay blank.
         for (int i = 0; i < columns.Count; i++)
         {
-            ws.Cell(1, i + 1).Value = ReportTemplateService.FriendlyFieldName(columns[i]);
-            ws.Cell(1, i + 1).Style.Font.Bold = true;
-            ws.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
-            ws.Cell(1, i + 1).Style.Font.FontColor = XLColor.White;
+            int col = ExportColumnLayout.ColumnOf(columns[i], i, columnPositions);
+            var header = ws.Cell(1, col);
+            header.Value = ReportTemplateService.FriendlyFieldName(columns[i]);
+            header.Style.Font.Bold = true;
+            header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
+            header.Style.Font.FontColor = XLColor.White;
         }
         for (int r = 0; r < employees.Count; r++)
             for (int c = 0; c < columns.Count; c++)
-                ws.Cell(r + 2, c + 1).Value = GetEmployeeField(employees[r], columns[c]);
+                ws.Cell(r + 2, ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).Value = GetEmployeeField(employees[r], columns[c]);
         ws.Columns().AdjustToContents();
         ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(filePath);
@@ -188,7 +194,7 @@ public static class ExportService
     /// and period, every dated attendance row, overall day totals, and a per-employee day summary.
     /// </summary>
     public static void ExportTimeRecordExcel(string filePath, List<TimeRecord> records, string title,
-        string? periodDescription = null)
+        string? periodDescription = null, IReadOnlyDictionary<string, int>? columnPositions = null)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         var orderedRecords = OrderTimeRecords(records);
@@ -199,8 +205,19 @@ public static class ExportService
         var ws = wb.Worksheets.Add(S.TimeTracking);
         ws.RightToLeft = true;
 
-        const int columnCount = 6;
-        string[] headers = [S.Employee, S.Department, S.AttendanceType, S.AttendanceDate, S.NumberOfDays, S.AttendanceNotes];
+        // Detail fields can be placed on explicit Excel columns; unclaimed columns
+        // between them stay blank. Order/positions come from ExportColumnLayoutDialog.
+        var detailFields = new (string Key, string Header, Func<TimeRecord, string> Value, Action<IXLCell, TimeRecord>? Apply)[]
+        {
+            ("Employee", S.Employee, r => r.EmployeeName, null),
+            ("Department", S.Department, r => r.EmployeeDepartment, null),
+            ("Type", S.AttendanceType, r => CategoryLabel(r.Category), null),
+            ("Date", S.AttendanceDate, r => ShamsiDate.ToShamsi(r.RecordDate), null),
+            ("Days", S.NumberOfDays, r => r.Days.ToString("0.##", CultureInfo.InvariantCulture), (cell, r) => { cell.Value = r.Days; cell.Style.NumberFormat.Format = "0.##"; }),
+            ("Notes", S.AttendanceNotes, r => r.Notes, null),
+        };
+        int ColumnFor(int index) => ExportColumnLayout.ColumnOf(detailFields[index].Key, index, columnPositions);
+        int columnCount = detailFields.Select((_, i) => ColumnFor(i)).DefaultIfEmpty(6).Max();
 
         var titleRange = ws.Range(1, 1, 1, columnCount);
         titleRange.Merge();
@@ -226,10 +243,10 @@ public static class ExportService
         generatedRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
         const int detailsHeaderRow = 5;
-        for (int column = 0; column < headers.Length; column++)
+        for (int column = 0; column < detailFields.Length; column++)
         {
-            var cell = ws.Cell(detailsHeaderRow, column + 1);
-            cell.Value = headers[column];
+            var cell = ws.Cell(detailsHeaderRow, ColumnFor(column));
+            cell.Value = detailFields[column].Header;
             cell.Style.Font.Bold = true;
             cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             cell.Style.Font.FontColor = XLColor.White;
@@ -241,13 +258,12 @@ public static class ExportService
         {
             var record = orderedRecords[row];
             int sheetRow = detailsStartRow + row;
-            ws.Cell(sheetRow, 1).Value = record.EmployeeName;
-            ws.Cell(sheetRow, 2).Value = record.EmployeeDepartment;
-            ws.Cell(sheetRow, 3).Value = CategoryLabel(record.Category);
-            ws.Cell(sheetRow, 4).Value = ShamsiDate.ToShamsi(record.RecordDate);
-            ws.Cell(sheetRow, 5).Value = record.Days;
-            ws.Cell(sheetRow, 5).Style.NumberFormat.Format = "0.##";
-            ws.Cell(sheetRow, 6).Value = record.Notes;
+            for (int c = 0; c < detailFields.Length; c++)
+            {
+                var cell = ws.Cell(sheetRow, ColumnFor(c));
+                if (detailFields[c].Apply is { } apply) apply(cell, record);
+                else cell.Value = detailFields[c].Value(record);
+            }
             ws.Row(sheetRow).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         }
 
@@ -322,7 +338,7 @@ public static class ExportService
     /// a user-maintained Word template, so choosing Word from the attendance screen always works.
     /// </summary>
     public static void ExportTimeRecordWord(string filePath, List<TimeRecord> records, string title,
-        string? periodDescription = null)
+        string? periodDescription = null, IReadOnlyDictionary<string, int>? columnPositions = null)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         var orderedRecords = OrderTimeRecords(records);
@@ -365,22 +381,29 @@ public static class ExportService
         detailsHeading.Alignment = Xceed.Document.NET.Alignment.right;
         detailsHeading.Direction = Xceed.Document.NET.Direction.RightToLeft;
 
-        string[] headers = [S.Employee, S.Department, S.AttendanceType, S.AttendanceDate, S.NumberOfDays, S.AttendanceNotes];
-        var detailsTable = document.AddTable(orderedRecords.Count + 1, headers.Length);
+        var wordFields = new (string Key, string Header, Func<TimeRecord, string> Value)[]
+        {
+            ("Employee", S.Employee, r => r.EmployeeName),
+            ("Department", S.Department, r => r.EmployeeDepartment),
+            ("Type", S.AttendanceType, r => CategoryLabel(r.Category)),
+            ("Date", S.AttendanceDate, r => ShamsiDate.ToShamsi(r.RecordDate)),
+            ("Days", S.NumberOfDays, r => FormatDayCount(r.Days)),
+            ("Notes", S.AttendanceNotes, r => r.Notes),
+        };
+        var orderedWordFields = wordFields
+            .OrderBy(f => ExportColumnLayout.ColumnOf(f.Key, Array.IndexOf(wordFields, f), columnPositions))
+            .ToArray();
+        var detailsTable = document.AddTable(orderedRecords.Count + 1, orderedWordFields.Length);
         detailsTable.Design = TableDesign.LightGridAccent1;
-        for (int column = 0; column < headers.Length; column++)
-            WriteWordCell(detailsTable, 0, column, headers[column], bold: true, fontSize: 8);
+        for (int column = 0; column < orderedWordFields.Length; column++)
+            WriteWordCell(detailsTable, 0, column, orderedWordFields[column].Header, bold: true, fontSize: 8);
 
         for (int row = 0; row < orderedRecords.Count; row++)
         {
             var record = orderedRecords[row];
             int tableRow = row + 1;
-            WriteWordCell(detailsTable, tableRow, 0, record.EmployeeName, fontSize: 8);
-            WriteWordCell(detailsTable, tableRow, 1, record.EmployeeDepartment, fontSize: 8);
-            WriteWordCell(detailsTable, tableRow, 2, CategoryLabel(record.Category), fontSize: 8);
-            WriteWordCell(detailsTable, tableRow, 3, ShamsiDate.ToShamsi(record.RecordDate), fontSize: 8);
-            WriteWordCell(detailsTable, tableRow, 4, FormatDayCount(record.Days), fontSize: 8);
-            WriteWordCell(detailsTable, tableRow, 5, record.Notes, fontSize: 8);
+            for (int c = 0; c < orderedWordFields.Length; c++)
+                WriteWordCell(detailsTable, tableRow, c, orderedWordFields[c].Value(record), fontSize: 8);
         }
         document.InsertTable(detailsTable);
 

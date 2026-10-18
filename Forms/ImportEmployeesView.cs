@@ -56,6 +56,8 @@ public class ImportEmployeesView : UserControl
     private List<ImportValidationService.ImportRow> validatedRows = [];
     private List<ImportValidationService.ImportRow> shownRows = [];
     private Panel gridHost = null!;
+    private HashSet<string>? selectedImportSheets;
+    private bool chooseSheetsOnNextParse;
 
     public ImportEmployeesView(MainForm main)
     {
@@ -669,6 +671,8 @@ public class ImportEmployeesView : UserControl
         currentImportPath = ofd.FileName;
         skippedImportFields.Clear();
         importColsKey = "";
+        selectedImportSheets = null;
+        chooseSheetsOnNextParse = true;   // ask which sheets to import before reading rows
         ParseExcelFile(ofd.FileName);
     }
 
@@ -748,6 +752,41 @@ public class ImportEmployeesView : UserControl
                 lblExcelMsg.Text = S.ImportNeedNameCols;
                 return;
             }
+
+            // Before the first read of a newly chosen workbook, let the operator pick
+            // which sheets enter the system at all. Re-parses caused by the column
+            // picker reuse the same choice silently.
+            if (chooseSheetsOnNextParse)
+            {
+                chooseSheetsOnNextParse = false;
+                using var sheetDialog = new ImportSheetSelectionDialog(
+                    usableSheets.Select(sheet => (sheet.Sheet.Name ?? string.Empty, sheet.DataStartRow, sheet.Sheet.LastRowUsed()?.RowNumber() ?? sheet.DataStartRow - 1)).ToList());
+                if (sheetDialog.ShowDialog(FindForm()) != DialogResult.OK)
+                {
+                    ClearImportPreview();
+                    lblExcelMsg.ForeColor = ThemeManager.TextMuted;
+                    lblExcelMsg.Text = S.NoFileSelected;
+                    return;
+                }
+                selectedImportSheets = new HashSet<string>(sheetDialog.SelectedSheets, StringComparer.OrdinalIgnoreCase);
+            }
+            if (selectedImportSheets is not null)
+            {
+                usableSheets = usableSheets
+                    .Where(sheet => selectedImportSheets.Contains(sheet.Sheet.Name ?? string.Empty))
+                    .ToList();
+                if (usableSheets.Count == 0)
+                {
+                    ClearImportPreview();
+                    lblExcelMsg.ForeColor = ThemeManager.Danger;
+                    lblExcelMsg.Text = S.NoSheetSelected;
+                    return;
+                }
+            }
+
+            // Column picker follows the chosen sheets only.
+            allHeaders.Clear();
+            foreach (var sheet in usableSheets) allHeaders.AddRange(sheet.Headers);
 
             // The field picker is intentionally workbook-wide. A field checked here is read
             // from every worksheet that exposes it, even if a tab uses a different column order.
@@ -1022,10 +1061,8 @@ public class ImportEmployeesView : UserControl
             var emp = vr.Employee;
             string status = vr.IsDuplicate ? S.RowDuplicate : vr.IsValid ? S.RowValid : S.RowInvalid;
 
-            string note = vr.DuplicateReason != null
-                ? (vr.DuplicateOfRow.HasValue
-                    ? $"{vr.DuplicateReason} — {S.Worksheet} {vr.DuplicateOfWorksheet ?? vr.WorksheetName}، {S.RowNum} {vr.DuplicateOfRow}"
-                    : vr.DuplicateReason)
+            string note = vr.IsDuplicate
+                ? ImportValidationService.DescribeDuplicate(vr)
                 : vr.ErrorSummary;
 
             previewGrid.Rows.Add(vr.WorksheetName, vr.RowNumber, status, note,
@@ -1301,4 +1338,82 @@ public class ImportEmployeesView : UserControl
     /// </summary>
     private static void WriteImportTemplate(string path) =>
         TemplateExportService.GenerateExcelImportTemplate(path, S.ImportSheetName);
+
+    /// <summary>Pre-import worksheet picker: which sheets of the workbook enter the system.</summary>
+    private sealed class ImportSheetSelectionDialog : Form
+    {
+        private readonly CheckedListBox list = null!;
+        private readonly ModernTextLabel lblInfo = null!;
+        public IReadOnlyList<string> SelectedSheets { get; private set; } = [];
+
+        public ImportSheetSelectionDialog(IReadOnlyList<(string Name, int DataStartRow, int LastRow)> sheets)
+        {
+            Text = S.SelectImportSheets;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary;
+            RightToLeft = RightToLeft.Yes;
+            ClientSize = new Size(500, 500);
+
+            var stack = new Stack(this, FormKit.CardPad, FormKit.CardPad);
+            stack.Title(S.SelectImportSheets);
+            stack.Note(S.SelectImportSheetsHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+
+            list = new CheckedListBox
+            {
+                Size = new Size(452, 290), BackColor = ThemeManager.BackInput,
+                ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body,
+                RightToLeft = RightToLeft.Yes, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, IntegralHeight = false,
+                ItemHeight = TextLayout.LineHeight(ThemeManager.Body) + 6,
+            };
+            UIFactory.StyleInputList(list);
+            foreach (var (name, start, last) in sheets)
+            {
+                int count = Math.Max(0, last - start + 1);
+                list.Items.Add(new SheetOption(name, $"{name} — {PersianDigits.ToPersian(count.ToString())} {S.SheetRows}"), true);
+            }
+            stack.Add(list, width: 452);
+
+            lblInfo = new ModernTextLabel
+            {
+                Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
+                BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight,
+            };
+            stack.Add(lblInfo, width: 452);
+
+            var btnAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 110, 32);
+            btnAll.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); };
+            var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 110, 32);
+            btnNone.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); };
+            var pickRow = new FormKit.Row(this, FormKit.CardPad, stack.Y, 32);
+            pickRow.Add(btnAll); pickRow.Add(btnNone);
+            stack.Gap(32 + FormKit.RowGap);
+
+            var btnOk = UIFactory.AccentButton(S.Confirm, 0, 0, 140, FormKit.ControlH);
+            btnOk.Click += (s, e) =>
+            {
+                SelectedSheets = list.CheckedItems.Cast<SheetOption>().Select(o => o.Name).ToList();
+                if (SelectedSheets.Count == 0)
+                {
+                    lblInfo.ForeColor = ThemeManager.Danger;
+                    lblInfo.Text = S.NoSheetSelected;
+                    return;
+                }
+                DialogResult = DialogResult.OK; Close();
+            };
+            var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 110, FormKit.ControlH);
+            btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+            var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
+            row.Add(btnOk); row.Add(btnCancel);
+        }
+
+        private sealed class SheetOption(string name, string label)
+        {
+            public string Name { get; } = name;
+            private readonly string label = label;
+            public override string ToString() => label;
+        }
+    }
 }
