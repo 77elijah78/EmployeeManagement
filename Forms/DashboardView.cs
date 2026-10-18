@@ -16,6 +16,7 @@ public class DashboardView : UserControl
     private Panel _secKpi = null!, _secDept = null!;
     private int _kpiTop, _deptTop;
     private int _builtFor = -1;
+    private bool _built, _building;
 
     /// <summary>Loaded once and reused: a width change re-lays out the cards, it does not
     /// re-query the dashboard.</summary>
@@ -29,13 +30,26 @@ public class DashboardView : UserControl
         DoubleBuffered = true;
         BackColor = ThemeManager.BackDark;
         AutoScroll = true;
-        Resize += (s, e) => EnsureBuilt();
-        DepartmentService.DepartmentsChanged += () =>
-        {
-            if (IsDisposed) return;
-            if (InvokeRequired) BeginInvoke(new Action(RefreshDashboardData));
-            else RefreshDashboardData();
-        };
+        // Resize only re-lays out the existing cards. It used to rebuild the whole
+        // screen, and a rebuild re-entered itself when the scrollbar appeared or
+        // disappeared mid-build — the outer build then added a second copy of every
+        // card on top of the inner one, which is why departments showed up twice
+        // after the window grew.
+        Resize += (s, e) => { if (!_built) EnsureBuilt(); else LayoutCards(); };
+        DepartmentService.DepartmentsChanged += OnDepartmentsChanged;
+    }
+
+    private void OnDepartmentsChanged()
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired) BeginInvoke(new Action(RefreshDashboardData));
+        else RefreshDashboardData();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) DepartmentService.DepartmentsChanged -= OnDepartmentsChanged;
+        base.Dispose(disposing);
     }
 
     /// <summary>Reloads stats/departments and rebuilds, e.g. after an import created departments.</summary>
@@ -43,7 +57,13 @@ public class DashboardView : UserControl
     {
         try { _stats = OrderService.GetDashboardStats(); _depts = EmployeeService.GetDepartments(); }
         catch { }
-        _builtFor = -1;
+        if (_built)
+        {
+            while (Controls.Count > 0) { var c = Controls[0]; Controls.RemoveAt(0); c.Dispose(); }
+            _kpiCards.Clear();
+            _deptCards.Clear();
+            _built = false;
+        }
         EnsureBuilt();
     }
 
@@ -55,13 +75,17 @@ public class DashboardView : UserControl
 
     private void EnsureBuilt()
     {
-        int w = FormKit.FullContentWidth(this);
-        if (w == _builtFor) return;
-        _builtFor = w;
-        Controls.Clear();
-        _kpiCards.Clear();
-        _deptCards.Clear();
-        BuildUI();
+        if (_built || _building) return;
+        if (ClientSize.Width < FormKit.MinContentW) return; // still at placeholder size
+        _building = true;
+        try
+        {
+            _builtFor = FormKit.FullContentWidth(this);
+            BuildUI();
+            _built = true;
+            LayoutCards();
+        }
+        finally { _building = false; }
     }
 
     private void BuildUI()
@@ -185,8 +209,6 @@ public class DashboardView : UserControl
             Controls.Add(card);
         }
 
-        Resize += (s, e) => LayoutCards();
-        Load += (s, e) => LayoutCards();
     }
 
     /// <summary>How many lines <paramref name="cards"/> need at the current content width.</summary>

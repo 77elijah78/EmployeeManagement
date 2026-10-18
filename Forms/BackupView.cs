@@ -77,7 +77,7 @@ public class BackupView : UserControl
         lblMsg = new ModernTextLabel
         {
             Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(cw, FormKit.CaptionH * 2 + 4),
+            MaximumSize = new Size(cw, TextLayout.LineHeight(ThemeManager.Body) * 3 + 6),
         };
         FormKit.Right(card, lblMsg, FormKit.CardPad, c.Y);
         c.Gap(FormKit.SectionGap);

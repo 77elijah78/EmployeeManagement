@@ -210,10 +210,10 @@ public class SettingsView : UserControl
         {
             Font = ThemeManager.Body, ForeColor = ThemeManager.Success, BackColor = ThemeManager.BackMedium,
             Padding = new Padding(FormKit.CellPadX, FormKit.CellPadY, FormKit.CellPadX, FormKit.CellPadY),
-            MaximumSize = new Size(cardW, FormKit.CaptionH * 2 + FormKit.CellPadY * 2 + 4),
+            MaximumSize = new Size(cardW, TextLayout.LineHeight(ThemeManager.Body) * 3 + FormKit.CellPadY * 2 + 4),
         };
         FormKit.Right(this, lblStatus, FormKit.PagePad, s.Y, cardW);
-        s.Gap(FormKit.CaptionH * 2 + FormKit.CellPadY * 2 + FormKit.CardPad);
+        s.Gap(TextLayout.LineHeight(ThemeManager.Body) * 3 + FormKit.CellPadY * 2 + FormKit.CardPad);
 
         RefreshTemplateLists();
     }

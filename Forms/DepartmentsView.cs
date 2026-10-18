@@ -95,10 +95,10 @@ public class DepartmentsView : UserControl
         lblMsg = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Success, BackColor = Color.Transparent,
-            MaximumSize = new Size(cardW - FormKit.CardPad * 2, FormKit.CaptionH * 2 + 4),
+            MaximumSize = new Size(cardW - FormKit.CardPad * 2, TextLayout.LineHeight(ThemeManager.Small) * 3 + 6),
         };
         FormKit.Right(formCard, lblMsg, FormKit.CardPad, f.Y, cardW - FormKit.CardPad * 2);
-        f.Gap(FormKit.CaptionH * 2 + FormKit.RowGapSm);
+        f.Gap(TextLayout.LineHeight(ThemeManager.Small) * 3 + FormKit.RowGapSm);
 
         formCard.Height = f.Y + FormKit.CardPad;
         s.Below(formCard);

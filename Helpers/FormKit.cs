@@ -257,7 +257,22 @@ public static class FormKit
         if (Placements.TryGetValue(host, out var list))
             foreach (var (child, m) in list)
                 if (child.Parent == host && child.Dock == DockStyle.None)
+                {
+                    // A label measured wider than the host (built before the host had
+                    // its real size) would be clamped to Left=0 with its right edge —
+                    // the reading edge in RTL — outside the page. Re-wrap it to the
+                    // width that actually fits instead.
+                    if (child is ModernTextLabel label && label.MaximumSize.Width > 0)
+                    {
+                        int avail = w - m - PagePad;
+                        if (avail >= 120 && label.Width > w - m)
+                        {
+                            label.MaximumSize = new Size(avail, label.MaximumSize.Height);
+                            label.FitToText();
+                        }
+                    }
                     child.Location = new Point(Math.Max(0, w - m - child.Width), child.Location.Y);
+                }
 
         // Anything placed without the kit (docked chrome, grids, legacy screens).
         foreach (Control c in host.Controls)

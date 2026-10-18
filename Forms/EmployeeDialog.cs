@@ -159,7 +159,7 @@ public class EmployeeDialog : Form
         lblError = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Danger, BackColor = Color.Transparent,
-            MaximumSize = new Size(cw, FormKit.CaptionH * 2 + 4),
+            MaximumSize = new Size(cw, TextLayout.LineHeight(ThemeManager.Small) * 4 + 6),
         };
         FormKit.Right(this, lblError, FormKit.CardPad, f.Y);
         f.Gap(FormKit.SectionGap);

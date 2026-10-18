@@ -217,7 +217,7 @@ public class MainForm : Form
             (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
             (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = false, BackColor = ThemeManager.BackMedium };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
@@ -231,6 +231,7 @@ public class MainForm : Form
             nb.Click += (s, _) => { if (s is NavButton n) NavigateTo(n.Index); };
             navPanel.Controls.Add(nb); navButtons.Add(nb);
         }
+        navPanel.Resize += (s, e) => LayoutNavButtons();
         ApplyNavigationPermissions();
 
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
@@ -366,8 +367,6 @@ public class MainForm : Form
         {
             int desiredSidebar = ClientSize.Width < 1120 ? 208 : 240;
             if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
-            foreach (var button in navButtons)
-                button.Width = Math.Max(150, sideBar.Width - 20);
         }
     }
 
@@ -402,21 +401,42 @@ public class MainForm : Form
     private void ApplyNavigationPermissions()
     {
         if (navPanel is null) return;
-        int visibleIndex = 0;
         foreach (NavButton button in navButtons)
         {
             bool allowed = AuthorizationService.Can(NavigationPermission(button.Index));
             button.Visible = allowed;
             button.Enabled = allowed;
-            if (!allowed) continue;
-            button.Location = new Point(FormKit.ToolbarPadX - 6,
-                FormKit.RowGapSm + visibleIndex * (FormKit.ControlH + FormKit.ItemGap));
-            visibleIndex++;
         }
-        navPanel.AutoScrollMinSize = new Size(0,
-            visibleIndex * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2);
-        foreach (NavButton button in navButtons)
-            button.Width = Math.Max(150, sideBar.Width - 20);
+        LayoutNavButtons();
+    }
+
+    /// <summary>
+    /// Fits every visible destination into the sidebar's actual height — no scrollbar,
+    /// horizontal or vertical, at any window size. Buttons take the standard height
+    /// when there is room and shrink evenly (down to a readable floor) when there is
+    /// not; widths always follow the panel, so nothing can stick out sideways either.
+    /// </summary>
+    private void LayoutNavButtons()
+    {
+        if (navPanel is null) return;
+        var visible = navButtons.Where(b => b.Visible).ToList();
+        if (visible.Count == 0) return;
+        int availH = navPanel.ClientSize.Height - FormKit.RowGapSm * 2;
+        int availW = navPanel.ClientSize.Width;
+        if (availH <= 0 || availW <= 0) return;
+        int pitch = Math.Max(24, availH / visible.Count);
+        int gap = Math.Clamp(pitch / 6, 2, FormKit.ItemGap);
+        int btnH = Math.Clamp(pitch - gap, 22, FormKit.ControlH);
+        int total = visible.Count * btnH + (visible.Count - 1) * gap;
+        int y = Math.Max(FormKit.RowGapSm, (navPanel.ClientSize.Height - total) / 2);
+        int w = Math.Max(110, availW - 20);
+        int x = Math.Max(0, (availW - w) / 2);
+        foreach (var button in visible)
+        {
+            button.Location = new Point(x, y);
+            button.Size = new Size(w, btnH);
+            y += btnH + gap;
+        }
     }
 
     private int FirstAllowedNavigationIndex()

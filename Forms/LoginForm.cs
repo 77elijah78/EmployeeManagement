@@ -37,7 +37,7 @@ public class LoginForm : Form
         int titleH = TextLayout.LineHeight(ThemeManager.HeadingLarge) + 6 + TextLayout.LineHeight(ThemeManager.Small);
         int bodyTop = titleTop + titleH + FormKit.SectionGap;
         int fieldsH = FormKit.FieldH * 3 + FormKit.RowGap * 2;
-        int errorH = FormKit.CaptionH * 3 + 4;
+        int errorH = TextLayout.LineHeight(ThemeManager.Small) * 4 + 6;
         int btnTop = bodyTop + fieldsH + TextLayout.LineHeight(ThemeManager.Tiny) * 2 + 4 + errorH + FormKit.SectionGap / 2;
         int footTop = btnTop + FormKit.ControlH + FormKit.SectionGap / 2;
 

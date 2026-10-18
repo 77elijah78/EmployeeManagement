@@ -628,7 +628,7 @@ public class ImportEmployeesView : UserControl
         btnImportAll.Location = new Point(x, (bh - btnImportAll.Height) / 2);
 
         int msgW = Math.Max(180, x - FormKit.ItemGap - FormKit.CardPad);
-        int msgH = FormKit.CaptionH * 2 + 6;
+        int msgH = TextLayout.LineHeight(ThemeManager.Small) * 3 + 8;
         lblExcelMsg.MaximumSize = new Size(msgW, msgH);
         lblExcelMsg.Size = new Size(msgW, msgH);
         lblExcelMsg.Location = new Point(FormKit.CardPad, (bh - msgH) / 2);

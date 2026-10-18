@@ -186,9 +186,10 @@ public sealed class ImportRecoveryView : UserControl
                 x += button.Width + FormKit.ItemGap;
             }
             y += FormKit.ControlH + FormKit.RowGapSm;
-            lblMessage.Size = new Size(Math.Max(140, actions.ClientSize.Width - FormKit.PagePad * 2), FormKit.ControlH);
+            int msgH = TextLayout.LineHeight(ThemeManager.Small) * 2 + 16;
+            lblMessage.Size = new Size(Math.Max(140, actions.ClientSize.Width - FormKit.PagePad * 2), msgH);
             lblMessage.Location = new Point(FormKit.PagePad, y);
-            int needed = y + FormKit.ControlH + FormKit.RowGapSm;
+            int needed = y + msgH + FormKit.RowGapSm;
             if (actions.Height != needed) actions.Height = needed;
         }
         actions.Resize += (sender, args) => LayoutActions();
@@ -200,6 +201,10 @@ public sealed class ImportRecoveryView : UserControl
         var stack = new Stack(top, FormKit.PagePad, FormKit.PagePad);
         stack.Title(S.CorrectionsPageTitle);
         var hint = stack.Note(S.CorrectionsPageHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 4);
+        // No height cap for this hint: its height is whatever the wrapped text needs
+        // at the current width (the resize handler below re-wraps and re-lays out).
+        hint.MaximumSize = new Size(hint.MaximumSize.Width, 0);
+        hint.FitToText();
         txtSearch = UIFactory.ModernTextBox(0, 0, 420);
         txtSearch.PlaceholderText = S.SearchCorrections;
         txtSearch.TextChanged += (sender, args) => RenderRows();
