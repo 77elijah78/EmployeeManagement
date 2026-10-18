@@ -725,3 +725,4 @@ public static class S
     public const string NoCheckedRows           = "هیچ ردیفی با تیک انتخاب نشده است";
     public const string AutoResolvedReady       = "ردیف به‌صورت خودکار بی‌مشکل و آماده ورود شد";
     public const string DeletedSavedRows        = "ردیف از صف اصلاحات حذف شد";
+}
