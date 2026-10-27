@@ -208,13 +208,12 @@ public class MainForm : Form
         };
         sideBar.Controls.Add(logo);
 
-        // Excel Merge (index 7) is intentionally NOT listed: the feature stays in the
-        // codebase but is hidden from the whole app until it is needed again.
         var navItems = new[] {
             (Index: 0, Text: S.NavDashboard, Title: S.NavDashboard), (Index: 1, Text: S.NavEmployees, Title: S.NavEmployees),
             (Index: 2, Text: S.NavDepartments, Title: S.NavDepartments), (Index: 3, Text: S.NavCreateOrder, Title: S.NavCreateOrder),
             (Index: 4, Text: S.NavOrderHistory, Title: S.NavOrderHistory), (Index: 5, Text: S.NavTimeTracking, Title: S.NavTimeTracking),
-            (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
+            (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 7, Text: S.NavExcelMerge, Title: S.NavExcelMerge),
+            (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
             (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
         navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = false, BackColor = ThemeManager.BackMedium };
