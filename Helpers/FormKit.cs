@@ -257,7 +257,22 @@ public static class FormKit
         if (Placements.TryGetValue(host, out var list))
             foreach (var (child, m) in list)
                 if (child.Parent == host && child.Dock == DockStyle.None)
+                {
+                    // A label measured wider than the host (built before the host had
+                    // its real size) would be clamped to Left=0 with its right edge —
+                    // the reading edge in RTL — outside the page. Re-wrap it to the
+                    // width that actually fits instead.
+                    if (child is ModernTextLabel label && label.MaximumSize.Width > 0)
+                    {
+                        int avail = w - m - PagePad;
+                        if (avail >= 120 && label.Width > w - m)
+                        {
+                            label.MaximumSize = new Size(avail, label.MaximumSize.Height);
+                            label.FitToText();
+                        }
+                    }
                     child.Location = new Point(Math.Max(0, w - m - child.Width), child.Location.Y);
+                }
 
         // Anything placed without the kit (docked chrome, grids, legacy screens).
         foreach (Control c in host.Controls)
@@ -605,7 +620,12 @@ public sealed class Stack
     public ModernTextLabel Note(string text, Font? font = null, Color? color = null, int lines = 1)
     {
         var lbl = FormKit.Note(text, font, color);
-        lbl.MaximumSize = new Size(Width, lines <= 1 ? FormKit.CaptionH * 2 + 4 : lines * FormKit.CaptionH + 4);
+        // The cap must use the line height of the font the note is actually drawn in.
+        // It used to use CaptionH (the Tiny font) for every note, so a note set in the
+        // larger Small font was capped below the height its own lines needed and the
+        // last line was clipped away.
+        int lineH = TextLayout.LineHeight(font ?? ThemeManager.Tiny);
+        lbl.MaximumSize = new Size(Width, lines <= 1 ? lineH * 2 + 4 : lines * lineH + 4);
         FormKit.Right(_host, lbl, Margin, Y);
         Y += lbl.Height + 10;
         return lbl;

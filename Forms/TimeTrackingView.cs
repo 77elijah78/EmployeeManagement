@@ -26,7 +26,25 @@ public class TimeTrackingView : UserControl
         BackColor = ThemeManager.BackDark;
         AutoScroll = true;
         BuildUI();
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(RefreshDepartmentFilter));
+            else RefreshDepartmentFilter();
+        };
         FormKit.WatchRight(this, FormKit.PagePad);
+    }
+
+    /// <summary>Rebuilds the department filter after departments change elsewhere.</summary>
+    public void RefreshDepartmentFilter()
+    {
+        if (cmbDept is null) return;
+        string selected = cmbDept.Text;
+        cmbDept.Items.Clear();
+        cmbDept.Items.Add(S.All);
+        try { foreach (var department in EmployeeService.GetDepartments()) cmbDept.Items.Add(department.Name); } catch { }
+        int index = cmbDept.Items.IndexOf(selected);
+        cmbDept.SelectedIndex = index >= 0 ? index : 0;
     }
 
     /// <summary>Data surfaces use the full page width, matching the Employees page.</summary>

@@ -11,13 +11,22 @@ namespace EmployeeManagement.Forms;
 public class ExportDialog : Form
 {
     private readonly List<Employee> employees;
+    private List<Employee> exportEmployees;
+    private readonly bool allowScopeSelection;
     private CheckedListBox chkColumns = null!;
     private ModernInput txtInfo = null!;
+    private ModernTextLabel lblScopeCount = null!;
+    private ComboBox cmbScope = null!, cmbScopeDepartment = null!;
+    private RoundedButton btnScopeEmployees = null!;
+    private readonly HashSet<int> scopeSelectedIds = [];
+    private Dictionary<string, int> employeeColumnPositions = new(StringComparer.OrdinalIgnoreCase);
 
-    public ExportDialog(List<Employee> empList)
+    public ExportDialog(List<Employee> empList, bool allowScopeSelection = false)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         employees = empList;
+        exportEmployees = empList;
+        this.allowScopeSelection = allowScopeSelection;
         BuildUI();
     }
 
@@ -38,7 +47,51 @@ public class ExportDialog : Form
         var f = new Stack(this, FormKit.CardPad, FormKit.CardPad);
 
         f.Title(S.ExportEmployeeData);
-        f.Line($"{PersianDigits.ToPersian(employees.Count.ToString())} {S.Employees} — {S.SelectColumns}", ThemeManager.Small, ThemeManager.TextSecondary);
+
+        if (allowScopeSelection)
+        {
+            // Export scope: the page's current (filtered) list, exactly one department,
+            // or a hand-picked set of employees. Everything below exports exportEmployees.
+            f.Line(S.ExportScope, ThemeManager.SmallBold, ThemeManager.TextSecondary);
+            cmbScope = UIFactory.ModernCombo(0, 0, listW);
+            cmbScope.Items.AddRange([S.ExportCurrentList, S.ExportOneDepartment, S.ExportSelectedEmployees]);
+            cmbScope.SelectedIndex = 0;
+            f.Add(cmbScope, width: listW);
+
+            cmbScopeDepartment = UIFactory.ModernCombo(0, 0, listW);
+            try { foreach (var d in EmployeeService.GetDepartments()) cmbScopeDepartment.Items.Add(d.Name); } catch { }
+            if (cmbScopeDepartment.Items.Count > 0) cmbScopeDepartment.SelectedIndex = 0;
+            f.Add(cmbScopeDepartment, width: listW);
+
+            btnScopeEmployees = UIFactory.GhostButton(S.SelectEmployees, 0, 0, listW, FormKit.InputH);
+            btnScopeEmployees.Click += (s, e) =>
+            {
+                List<Employee> all;
+                try { all = EmployeeService.GetAll(); } catch { all = employees; }
+                if (all.Count == 0) { ShowInfo(S.NoEmployeesAvailable, ThemeManager.Danger); return; }
+                using var picker = new EmployeeSelectionDialog(all, scopeSelectedIds);
+                if (picker.ShowDialog(this) != DialogResult.OK) return;
+                scopeSelectedIds.Clear();
+                scopeSelectedIds.UnionWith(picker.SelectedEmployeeIds);
+                RefreshScope();
+            };
+            f.Add(btnScopeEmployees, width: listW);
+
+            cmbScope.SelectedIndexChanged += (s, e) => RefreshScope();
+            cmbScopeDepartment.SelectedIndexChanged += (s, e) => RefreshScope();
+
+            lblScopeCount = new ModernTextLabel
+            {
+                Font = ThemeManager.Small, ForeColor = ThemeManager.TextSecondary,
+                BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight,
+            };
+            f.Add(lblScopeCount, width: listW);
+            RefreshScope();
+        }
+        else
+        {
+            f.Line($"{PersianDigits.ToPersian(employees.Count.ToString())} {S.Employees} — {S.SelectColumns}", ThemeManager.Small, ThemeManager.TextSecondary);
+        }
 
         chkColumns = new CheckedListBox
         {
@@ -69,9 +122,21 @@ public class ExportDialog : Form
         btnAll.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, true); };
         var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 110, 32);
         btnNone.Click += (s, e) => { for (int i = 0; i < chkColumns.Items.Count; i++) chkColumns.SetItemChecked(i, false); };
+        var btnLayout = UIFactory.GhostButton(S.ColumnLayout, 0, 0, 150, 32);
+        btnLayout.Click += (s, e) =>
+        {
+            var checkedFields = chkColumns.CheckedItems.Cast<ExportColumnOption>().Select(o => o.Field).ToList();
+            if (checkedFields.Count == 0) { ShowInfo(S.SelectFieldsFirst, ThemeManager.Danger); return; }
+            using var layoutDialog = new ExportColumnLayoutDialog(
+                checkedFields.Select(field => (field, ReportTemplateService.FriendlyFieldName(field))).ToList(),
+                employeeColumnPositions);
+            if (layoutDialog.ShowDialog(this) != DialogResult.OK) return;
+            employeeColumnPositions = layoutDialog.Positions;
+        };
         var pickRow = new FormKit.Row(this, FormKit.CardPad, f.Y, 32);
         pickRow.Add(btnAll);
         pickRow.Add(btnNone);
+        pickRow.Add(btnLayout);
         f.Gap(32 + FormKit.RowGap);
 
         // A real multiline input keeps a long export exception inside its own outlined box,
@@ -108,9 +173,34 @@ public class ExportDialog : Form
         ClientSize = new Size(listW + FormKit.CardPad * 2, f.Y + FormKit.CardPad);
     }
 
+    /// <summary>Recomputes the export target from the chosen scope.</summary>
+    private void RefreshScope()
+    {
+        if (!allowScopeSelection) { exportEmployees = employees; return; }
+        switch (cmbScope.SelectedIndex)
+        {
+            case 1:
+                string dept = cmbScopeDepartment.Text;
+                try { exportEmployees = EmployeeService.GetAll().Where(e => e.Department == dept).ToList(); }
+                catch { exportEmployees = employees.Where(e => e.Department == dept).ToList(); }
+                break;
+            case 2:
+                try { exportEmployees = EmployeeService.GetAll().Where(e => scopeSelectedIds.Contains(e.Id)).ToList(); }
+                catch { exportEmployees = employees.Where(e => scopeSelectedIds.Contains(e.Id)).ToList(); }
+                btnScopeEmployees.Text = $"{S.SelectEmployees} ({PersianDigits.ToPersian(scopeSelectedIds.Count.ToString())})";
+                break;
+            default:
+                exportEmployees = employees;
+                break;
+        }
+        cmbScopeDepartment.Visible = cmbScope.SelectedIndex == 1;
+        btnScopeEmployees.Visible = cmbScope.SelectedIndex == 2;
+        lblScopeCount.Text = $"{PersianDigits.ToPersian(exportEmployees.Count.ToString())} {S.Employees} — {S.SelectColumns}";
+    }
+
     private void DoTemplateExport()
     {
-        if (employees.Count == 0)
+        if (exportEmployees.Count == 0)
         {
             ShowInfo(S.NoRecords, ThemeManager.Danger);
             return;
@@ -135,7 +225,7 @@ public class ExportDialog : Form
 
         try
         {
-            ReportTemplateService.ExportEmployees(designer.SelectedLayout, save.FileName, employees);
+            ReportTemplateService.ExportEmployees(designer.SelectedLayout, save.FileName, exportEmployees);
             ShowInfo($"{S.Exported} {Path.GetFileName(save.FileName)}", ThemeManager.Success);
         }
         catch (Exception exception)
@@ -146,6 +236,11 @@ public class ExportDialog : Form
 
     private void DoExport(string format)
     {
+        if (exportEmployees.Count == 0)
+        {
+            ShowInfo(S.NoRecords, ThemeManager.Danger);
+            return;
+        }
         var selected = chkColumns.CheckedItems.Cast<ExportColumnOption>().Select(option => option.Field).ToList();
         if (selected.Count == 0)
         {
@@ -165,9 +260,10 @@ public class ExportDialog : Form
         try
         {
             if (format == "excel")
-                ExportService.ExportEmployeesToExcel(sfd.FileName, employees, selected);
+                ExportService.ExportEmployeesToExcel(sfd.FileName, exportEmployees, selected, employeeColumnPositions);
             else
-                ExportService.ExportEmployeesToPdf(sfd.FileName, employees, selected);
+                ExportService.ExportEmployeesToPdf(sfd.FileName, exportEmployees,
+                    ExportColumnLayout.OrderedFields(selected, employeeColumnPositions));
 
             ShowInfo($"{S.Exported} {Path.GetFileName(sfd.FileName)}", ThemeManager.Success);
         }
@@ -223,6 +319,7 @@ public class TimeExportDialog : Form
     private RoundedButton btnSelectEmployees = null!;
     private ModernTextLabel lblTarget = null!, lblAllTarget = null!, lblFrom = null!, lblTo = null!, lblLastDays = null!, lblDayAmount = null!;
     private ModernInput txtInfo = null!;
+    private Dictionary<string, int> timeColumnPositions = new(StringComparer.OrdinalIgnoreCase);
 
     public TimeExportDialog()
     {
@@ -342,6 +439,21 @@ public class TimeExportDialog : Form
         // ── Result / output format ──
         var lblFormat = AddCaption(S.ExportFormat, y);
         y += lblFormat.Height + FormKit.LabelGap;
+
+        var btnColumnLayout = UIFactory.GhostButton(S.ColumnLayout, 0, 0, ContentW, FormKit.ControlH);
+        btnColumnLayout.Click += (sender, args) =>
+        {
+            var fields = new (string Field, string Label)[]
+            {
+                ("Employee", S.Employee), ("Department", S.Department), ("Type", S.AttendanceType),
+                ("Date", S.AttendanceDate), ("Days", S.NumberOfDays), ("Notes", S.AttendanceNotes),
+            };
+            using var layoutDialog = new ExportColumnLayoutDialog(fields, timeColumnPositions);
+            if (layoutDialog.ShowDialog(this) != DialogResult.OK) return;
+            timeColumnPositions = layoutDialog.Positions;
+        };
+        Place(btnColumnLayout, y, ContentW);
+        y += FormKit.ControlH + FormKit.RowGapSm;
 
         var btnTemplate = UIFactory.GhostButton(S.ExportWithTemplate, 0, 0, ContentW, FormKit.ControlH);
         btnTemplate.Click += (sender, args) => ExportWithTemplate();
@@ -489,9 +601,9 @@ public class TimeExportDialog : Form
         try
         {
             if (word)
-                ExportService.ExportTimeRecordWord(sfd.FileName, records, title, period);
+                ExportService.ExportTimeRecordWord(sfd.FileName, records, title, period, timeColumnPositions);
             else
-                ExportService.ExportTimeRecordExcel(sfd.FileName, records, title, period);
+                ExportService.ExportTimeRecordExcel(sfd.FileName, records, title, period, timeColumnPositions);
 
             ShowInfo($"{S.Exported} {Path.GetFileName(sfd.FileName)}", ThemeManager.Success);
         }

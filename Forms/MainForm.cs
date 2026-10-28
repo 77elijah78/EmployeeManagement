@@ -35,13 +35,137 @@ public class MainForm : Form
     {
         Icon = AppBranding.LoadApplicationIcon();
         InitializeComponent();
+        FormClosing += MainForm_FormClosing;
         NavigateTo(0);
+    }
+
+    private bool exitBackupHandled;
+
+    /// <summary>
+    /// On exit, offer a database backup under a name the user chooses. This is the last
+    /// line of defence for the production database: if the server/database is damaged
+    /// later, this .bak is what brings the data back. Users without the backup
+    /// permission (and demo mode) close without a prompt.
+    /// </summary>
+    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (exitBackupHandled || AppSettings.UseMockData) return;
+        if (!AuthorizationService.Can(AppPermission.ManageBackup)) return;
+
+        using var dialog = new Form
+        {
+            Text = S.BackupBeforeExit,
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            RightToLeft = RightToLeft.Yes,
+            ClientSize = new Size(480, 276),
+            BackColor = ThemeManager.BackDark,
+            ForeColor = ThemeManager.TextPrimary,
+            Font = ThemeManager.Body,
+        };
+
+        // Vertical rhythm: hint 12-46, name label 52, name box 70-106, folder label 114,
+        // folder box 132-168, buttons 190. The previous layout let the two-line hint run
+        // into the "file name" caption, so the caption was painted over the hint text.
+        var hint = new Label
+        {
+            Text = S.BackupBeforeExitHint,
+            Location = new Point(16, 12),
+            Size = new Size(448, 34),
+            ForeColor = ThemeManager.TextSecondary,
+        };
+        dialog.Controls.Add(hint);
+
+        var txtName = UIFactory.ModernTextBox(16, 70, 448, rtl: false, usePersianDigits: false);
+        txtName.Text = BackupService.GenerateBackupFileName();
+        dialog.Controls.Add(txtName);
+        dialog.Controls.Add(new Label { Text = S.BackupFileName, Location = new Point(16, 52), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+
+        var txtFolder = UIFactory.ModernTextBox(16, 134, 348, rtl: false, usePersianDigits: false);
+        txtFolder.Text = BackupService.GetBackupFolder();
+        dialog.Controls.Add(txtFolder);
+        dialog.Controls.Add(new Label { Text = S.BackupFolder, Location = new Point(16, 114), Size = new Size(448, 18), ForeColor = ThemeManager.TextSecondary });
+
+        var btnBrowseFolder = UIFactory.GhostButton(S.Browse, 374, 134, 90, FormKit.InputH);
+        btnBrowseFolder.Click += (s2, e2) =>
+        {
+            using var fbd = new FolderBrowserDialog { InitialDirectory = txtFolder.Text };
+            if (fbd.ShowDialog(dialog) == DialogResult.OK) txtFolder.Text = fbd.SelectedPath;
+        };
+        dialog.Controls.Add(btnBrowseFolder);
+
+        // Excel backup too (same base name, .xlsx in the program's ExcelBackups folder).
+        var chkExcel = new CheckBox
+        {
+            Text = S.ExcelBackupAlso, Checked = true, AutoSize = true,
+            Location = new Point(16, 178), ForeColor = ThemeManager.TextSecondary,
+            Font = ThemeManager.Small, RightToLeft = RightToLeft.Yes,
+        };
+        dialog.Controls.Add(chkExcel);
+
+        var btnBackupExit = UIFactory.AccentButton(S.BackupAndExit, 16, 214, 170, FormKit.ControlH);
+        var btnExit = UIFactory.GhostButton(S.ExitWithoutBackup, 196, 214, 150, FormKit.ControlH);
+        var btnCancel = UIFactory.GhostButton(S.Cancel, 356, 214, 108, FormKit.ControlH);
+        dialog.Controls.Add(btnBackupExit);
+        dialog.Controls.Add(btnExit);
+        dialog.Controls.Add(btnCancel);
+
+        var choice = 0; // 0 = cancel closing, 1 = exit without backup, 2 = backup then exit
+        btnBackupExit.Click += (s2, e2) => { choice = 2; dialog.Close(); };
+        btnExit.Click += (s2, e2) => { choice = 1; dialog.Close(); };
+        btnCancel.Click += (s2, e2) => { choice = 0; dialog.Close(); };
+        dialog.ShowDialog(this);
+
+        if (choice == 0) { e.Cancel = true; return; }
+        if (choice == 1) { exitBackupHandled = true; return; }
+
+        // choice == 2: run the backup under the user-chosen name before letting go.
+        string fileName = txtName.Text.Trim();
+        if (fileName.Length == 0) fileName = BackupService.GenerateBackupFileName();
+        if (!fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) fileName += ".bak";
+        string folder = txtFolder.Text.Trim();
+        if (folder.Length == 0) folder = BackupService.GetBackupFolder();
+        try
+        {
+            BackupService.BackupSqlDatabase(Path.Combine(folder, fileName));
+            BackupService.RememberBackupFolder(folder);
+            // The Excel twin of this backup: same base name, in the program's own
+            // ExcelBackups folder, one sheet per department + all remaining data.
+            // A failure here does not cancel a backup that already succeeded — it is
+            // reported through the same "exit anyway?" prompt below only when the
+            // SQL backup itself failed; an Excel-only failure shows as a warning.
+            if (chkExcel.Checked)
+            {
+                try { ExcelBackupService.CreateExcelBackup(fileName); }
+                catch (Exception excelEx)
+                {
+                    MessageBox.Show(S.LabelValue(S.Error, excelEx.Message), S.ExcelBackup,
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            exitBackupHandled = true;
+        }
+        catch (Exception ex)
+        {
+            bool exitAnyway = MessageBox.Show(
+                $"{S.LabelValue(S.Error, ex.Message)}\n\n{S.BackupFailedExitAnyway}",
+                S.BackupBeforeExit, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+            if (exitAnyway) exitBackupHandled = true;
+            else e.Cancel = true;
+        }
     }
 
     private void InitializeComponent()
     {
         Text = S.AppTitle;
-        Size = new Size(1440, 870); MinimumSize = new Size(1200, 720);
+        // Fit the actual screen: a fixed 1440x870 window with a 1200px minimum used to
+        // push chrome off smaller displays. The shell now starts inside the working
+        // area and may shrink much further; the sidebar scrolls when it must.
+        var working = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 870);
+        Size = new Size(Math.Min(1440, Math.Max(720, working.Width)), Math.Min(870, Math.Max(520, working.Height)));
+        MinimumSize = new Size(Math.Min(960, Math.Max(720, working.Width)), Math.Min(620, Math.Max(520, working.Height)));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
         
@@ -85,25 +209,28 @@ public class MainForm : Form
         sideBar.Controls.Add(logo);
 
         var navItems = new[] {
-            (S.NavDashboard, S.NavDashboard), (S.NavEmployees, S.NavEmployees), (S.NavDepartments, S.NavDepartments),
-            (S.NavCreateOrder, S.NavCreateOrder), (S.NavOrderHistory, S.NavOrderHistory), (S.NavTimeTracking, S.NavTimeTracking),
-            (S.NavImport, S.NavImport), (S.NavExcelMerge, S.NavExcelMerge), (S.NavBackup, S.NavBackup), (S.NavSettings, S.NavSettings),
-            (S.NavDeletedEmployees, S.NavDeletedEmployees),
+            (Index: 0, Text: S.NavDashboard, Title: S.NavDashboard), (Index: 1, Text: S.NavEmployees, Title: S.NavEmployees),
+            (Index: 2, Text: S.NavDepartments, Title: S.NavDepartments), (Index: 3, Text: S.NavCreateOrder, Title: S.NavCreateOrder),
+            (Index: 4, Text: S.NavOrderHistory, Title: S.NavOrderHistory), (Index: 5, Text: S.NavTimeTracking, Title: S.NavTimeTracking),
+            (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 7, Text: S.NavExcelMerge, Title: S.NavExcelMerge),
+            (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
+            (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = navItems.Length * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = false, BackColor = ThemeManager.BackMedium };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
         {
-            var nb = new NavButton(navItems[i].Item1, i, navItems[i].Item2, ThemeManager.BackMedium);
+            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackMedium);
             // Nav items are buttons: same height and same horizontal inset as every other
             // button in the app, pitched by one gap. They were 36px tall on a 42px pitch,
             // which made the sidebar the one place with its own control metrics.
             nb.Location = new Point(FormKit.ToolbarPadX - 6, FormKit.RowGapSm + i * (FormKit.ControlH + FormKit.ItemGap));
-            nb.Size = new Size(220, FormKit.ControlH);
+            nb.Size = new Size(Math.Max(160, sideBar.Width - 20), FormKit.ControlH);
             nb.Click += (s, _) => { if (s is NavButton n) NavigateTo(n.Index); };
             navPanel.Controls.Add(nb); navButtons.Add(nb);
         }
+        navPanel.Resize += (s, e) => LayoutNavButtons();
         ApplyNavigationPermissions();
 
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
@@ -117,7 +244,9 @@ public class MainForm : Form
                 ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
         };
         var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
-        logout.Click += (s, e) => { AuthService.Logout(); Close(); };
+        // Sign-out closes without the exit-backup prompt: cancelling that prompt after
+        // Logout() would leave a signed-out main window open.
+        logout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
         headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };
@@ -233,6 +362,11 @@ public class MainForm : Form
     {
         base.OnResize(e);
         PositionExitChip();
+        if (sideBar is not null && navButtons is not null)
+        {
+            int desiredSidebar = ClientSize.Width < 1120 ? 208 : 240;
+            if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
+        }
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -266,19 +400,42 @@ public class MainForm : Form
     private void ApplyNavigationPermissions()
     {
         if (navPanel is null) return;
-        int visibleIndex = 0;
         foreach (NavButton button in navButtons)
         {
             bool allowed = AuthorizationService.Can(NavigationPermission(button.Index));
             button.Visible = allowed;
             button.Enabled = allowed;
-            if (!allowed) continue;
-            button.Location = new Point(FormKit.ToolbarPadX - 6,
-                FormKit.RowGapSm + visibleIndex * (FormKit.ControlH + FormKit.ItemGap));
-            visibleIndex++;
         }
-        navPanel.Height = Math.Max(FormKit.RowGapSm * 2,
-            visibleIndex * (FormKit.ControlH + FormKit.ItemGap) + FormKit.RowGapSm * 2);
+        LayoutNavButtons();
+    }
+
+    /// <summary>
+    /// Fits every visible destination into the sidebar's actual height — no scrollbar,
+    /// horizontal or vertical, at any window size. Buttons take the standard height
+    /// when there is room and shrink evenly (down to a readable floor) when there is
+    /// not; widths always follow the panel, so nothing can stick out sideways either.
+    /// </summary>
+    private void LayoutNavButtons()
+    {
+        if (navPanel is null) return;
+        var visible = navButtons.Where(b => b.Visible).ToList();
+        if (visible.Count == 0) return;
+        int availH = navPanel.ClientSize.Height - FormKit.RowGapSm * 2;
+        int availW = navPanel.ClientSize.Width;
+        if (availH <= 0 || availW <= 0) return;
+        int pitch = Math.Max(24, availH / visible.Count);
+        int gap = Math.Clamp(pitch / 6, 2, FormKit.ItemGap);
+        int btnH = Math.Clamp(pitch - gap, 22, FormKit.ControlH);
+        int total = visible.Count * btnH + (visible.Count - 1) * gap;
+        int y = Math.Max(FormKit.RowGapSm, (navPanel.ClientSize.Height - total) / 2);
+        int w = Math.Max(110, availW - 20);
+        int x = Math.Max(0, (availW - w) / 2);
+        foreach (var button in visible)
+        {
+            button.Location = new Point(x, y);
+            button.Size = new Size(w, btnH);
+            y += btnH + gap;
+        }
     }
 
     private int FirstAllowedNavigationIndex()
@@ -290,7 +447,7 @@ public class MainForm : Form
         if (isFullscreen) ExitFullscreen();
         currentView = index;
         foreach (var nb in navButtons) nb.IsActive = nb.Index == index;
-        lblPageTitle.Text = index < navButtons.Count ? navButtons[index].PageTitle : S.NavImportCorrections;
+        lblPageTitle.Text = navButtons.FirstOrDefault(button => button.Index == index)?.PageTitle ?? S.NavImportCorrections;
         PositionHeaderTitle();
         contentArea.Controls.Clear();
         if (index == 11 && v11 is not null) v11.RefreshQueue();

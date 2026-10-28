@@ -11,6 +11,8 @@ static class Program
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         ThemeManager.Initialize();
+        // Small, even wheel steps on scrollable pages instead of the default jumps.
+        Application.AddMessageFilter(new SmoothScrollMessageFilter());
 
         // Set entire app to RTL
 

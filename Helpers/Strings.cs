@@ -651,4 +651,106 @@ public static class S
     public const string SourceFile           = "فایل منبع";
     public const string MergeFileCol         = "فایل";
     public const string MergeSheetCol        = "شیت";
+
+    // ═══════════════════════════════════════════════════════════
+    //  ADDED STRINGS — all strings added in the production fixes
+    //  (kept together at the end of this file so they are easy to find and edit)
+    // ═══════════════════════════════════════════════════════════
+    public const string ServerInstance          = "سرور / اینستنس SQL Server";
+    public const string ServerInstanceHint      = "مثل: .\\SQLEXPRESS یا 192.168.1.100\\SQLEXPRESS یا 192.168.1.100,1433";
+    public const string SchemaIncomplete        = "ساختار دیتابیس کامل نیست؛ اسکریپت Database/09_ProductionFixes.sql را در SSMS اجرا کنید. مورد گمشده";
+    public const string DeleteDeptWithEmployees = "این دپارتمان کارمند دارد؛ با حذف آن، کارمندانش بدون دپارتمان می‌شوند (حذف نمی‌شوند). ادامه می‌دهید؟";
+    public const string DeleteButton            = "حذف انتخاب‌شده";
+    public const string BackupBeforeExit        = "پشتیبان‌گیری قبل از خروج";
+    public const string BackupBeforeExitHint    = "پیشنهاد می‌شود قبل از بستن برنامه از دیتابیس نسخه پشتیبان بگیرید تا در صورت بروز مشکل در دیتابیس، اطلاعات قابل برگشت باشد.";
+    public const string BackupFileName          = "نام فایل پشتیبان";
+    public const string BackupAndExit           = "پشتیبان‌گیری و خروج";
+    public const string ExitWithoutBackup       = "خروج بدون پشتیبان";
+    public const string BackupFailedExitAnyway  = "پشتیبان‌گیری انجام نشد. بدون پشتیبان خارج می‌شوید؟";
+    public const string SheetIsDepartment       = "نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود و برای آن دپارتمان ساخته می‌شود";
+    public const string ExcelBackup             = "بکاپ اکسل";
+    public const string ExcelBackupAlso         = "بکاپ اکسل هم گرفته شود (یک شیت برای هر دپارتمان، در پوشه ExcelBackups کنار برنامه)";
+    public const string ExcelBackupDone         = "بکاپ اکسل ذخیره شد";
+    public const string ExcelSheetDeleted       = "کارکنان حذف‌شده";
+    public const string ExcelSheetOrders        = "همه احکام";
+    public const string ExcelSheetAttendance    = "همه حضور و غیاب‌ها";
+    public const string ExcelSheetDepartments   = "فهرست دپارتمان‌ها";
+    public const string ExcelSheetUsers         = "کاربران سیستم";
+    public const string ExcelNoDepartment       = "بدون دپارتمان";
+    public const string DeleteUser              = "حذف کاربر انتخاب‌شده";
+    public const string ConfirmDeleteUser       = "این کاربر برای همیشه حذف شود؟ (احکام ساخته‌شده توسط او به نام مدیر اصلی منتقل می‌شود)";
+    public const string UserDeleted             = "کاربر حذف شد";
+    public const string RootCannotDelete        = "کاربر اصلی (admin) قابل حذف نیست";
+    public const string UpdateDuplicates        = "کارمندانی که در سیستم هستند به‌روزرسانی شوند";
+    public const string UpdatedRows             = "ردیف به‌روزرسانی شد";
+
+    // ── Employee grid personalisation / export scope / import corrections ──
+    public const string CustomizeColumns        = "ستون‌ها";
+    public const string CustomizeColumnsTitle   = "شخصی‌سازی ستون‌های کارکنان";
+    public const string CustomizeColumnsHint    = "ستون‌هایی را که می‌خواهید در جدول کارکنان دیده شوند انتخاب کنید. عرض و ترتیب ستون‌ها هم برای اجراهای بعدی ذخیره می‌شود.";
+    public const string ExportScope             = "محدوده خروجی";
+    public const string ExportCurrentList       = "فهرست فعلی (با فیلترهای صفحه)";
+    public const string ExportOneDepartment     = "فقط یک دپارتمان";
+    public const string ExportSelectedEmployees = "کارمندان انتخاب‌شده";
+    public const string RequiredField           = "الزامی است";
+    public const string CompanyCodeRequired     = "کد شرکت الزامی است";
+    public const string PhoneInvalid            = "شماره تلفن معتبر نیست";
+    public const string EditSavedRow            = "ویرایش ردیف انتخاب‌شده";
+    public const string ExportSavedRows         = "خروجی ردیف‌های مشکل‌دار";
+    public const string ExportSavedRowsTitle    = "خروجی اکسل ردیف‌های مشکل‌دار (هر شیت جدا)";
+    public const string BulkCorrectionImport    = "ورود گروهی اصلاحات";
+    public const string BulkCorrectionDone      = "ردیف اصلاح‌شده از فایل اعمال شد";
+    public const string BulkCorrectionNone      = "هیچ ردیف منطبقی در فایل پیدا نشد";
+    public const string SelectCorrectionFile    = "فایل اکسل اصلاح‌شده را انتخاب کنید";
+    public const string CorrectionSheetRowHint  = "برای اصلاح گروهی، ردیف‌ها با نام شیت و شماره ردیف فایل خروجی تطبیق داده می‌شوند؛ ستون‌های وضعیت و خطا را تغییر ندهید.";
+
+    // ── Search/duplicates, sheet picker, column placement, responsive shell ──
+    public const string SearchCorrections       = "جستجو نام، نام خانوادگی یا کد ملی";
+    public const string DuplicateWith           = "مشابه با کارمند";
+    public const string SelectImportSheets      = "انتخاب شیت‌های ورود اطلاعات";
+    public const string SelectImportSheetsHint  = "شیت‌هایی را انتخاب کنید که وارد سیستم شوند. نام هر شیت به‌عنوان دپارتمان در نظر گرفته می‌شود.";
+    public const string SheetRows               = "ردیف داده";
+    public const string NoSheetSelected         = "حداقل یک شیت را انتخاب کنید";
+    public const string ColumnLayout            = "چیدمان ستون‌ها";
+    public const string ColumnLayoutTitle       = "قرار دادن هر فیلد در ستون دلخواه";
+    public const string ColumnLayoutHint        = "برای هر فیلد شماره ستون اکسل را وارد کنید؛ شماره‌ها نباید تکراری باشند. ستون‌های بدون فیلد خالی می‌مانند.";
+    public const string ExcelColumnNumber       = "شماره ستون اکسل";
+    public const string FieldName               = "فیلد";
+    public const string ColumnLayoutInvalid     = "شماره ستون‌ها باید عددهای متفاوت و بزرگ‌تر از صفر باشند";
+    public const string SelectFieldsFirst       = "اول حداقل یک فیلد را انتخاب کنید";
+
+    // ── Bulk delete in the correction queue / auto-resolved rows ──
+    public const string BulkDeleteSavedRows     = "حذف گروهی انتخاب‌شده‌ها";
+    public const string ConfirmBulkDeleteRows   = "ردیف‌های تیک‌خورده برای همیشه از صف اصلاحات حذف شوند؟";
+    public const string NoCheckedRows           = "هیچ ردیفی با تیک انتخاب نشده است";
+    public const string AutoResolvedReady       = "ردیف به‌صورت خودکار بی‌مشکل و آماده ورود شد";
+    public const string DeletedSavedRows        = "ردیف از صف اصلاحات حذف شد";
+
+    // ── Departments without colour, bulk deletes, settings redesign, text fixes ──
+    public const string DeptsNoteNoColor        = "ساختار سازمانی و سرپرست هر دپارتمان.";
+    public const string DeleteDeptAskMembers    = "اعضای این دپارتمان چه شوند؟";
+    public const string DeleteDeptAndMembers    = "دپارتمان و اعضایش حذف شوند";
+    public const string DeleteDeptKeepMembers   = "فقط دپارتمان حذف شود؛ اعضا بدون دپارتمان بمانند";
+    public const string DeptMembersDeleted      = "دپارتمان و اعضایش به حذف‌شده‌ها منتقل شدند";
+    public const string DeptDeletedKeptMembers  = "دپارتمان حذف شد؛ اعضا بدون دپارتمان ماندند";
+    public const string BulkDeleteEmployees     = "حذف گروهی انتخاب‌شده‌ها";
+    public const string ConfirmBulkDeleteEmployees = "کارمندان تیک‌خورده به بخش حذف‌شده‌ها منتقل شوند؟";
+    public const string EmployeesDeletedBulk    = "کارمند به حذف‌شده‌ها منتقل شد";
+    public const string SettingsTitle           = "تنظیمات برنامه";
+    public const string SettingsHint            = "اطلاعات شرکت، قالب‌ها، اتصال دیتابیس و حساب‌های کاربری را از این‌جا مدیریت کنید.";
+    public const string CompanyNameLabel        = "نام شرکت";
+    public const string AppVersionLabel         = "نسخه برنامه";
+    public const string SettingsStatusReady     = "آماده";
+    public const string TemplateFolderUpdated   = "پوشه قالب‌ها به‌روزرسانی شد";
+    public const string ConnectedToSqlServer    = "متصل به SQL Server";
+    public const string DemoModeActive          = "حالت آزمایشی (داده‌های نمونه) فعال است";
+    public const string FailedPrefix            = "ناموفق";
+    public const string WordTemplateGenerated   = "قالب Word ساخته شد";
+    public const string EmployeeTemplateGenerated = "قالب اکسل کارمندان ساخته شد";
+    public const string TimeTemplateGenerated   = "قالب اکسل حضور و غیاب ساخته شد";
+    public const string SelectTemplateFolder    = "پوشه قالب‌ها را انتخاب کنید";
+
+    // ── Bank account optional-but-24-digits / numeric company code ──
+    public const string BankAccount24Digits     = "شماره حساب باید ۲۴ رقم باشد";
+    public const string CompanyCodeNumeric      = "کد شرکت باید فقط عدد باشد";
 }

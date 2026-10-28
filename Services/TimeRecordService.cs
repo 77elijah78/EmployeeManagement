@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using EmployeeManagement.Data;
 using EmployeeManagement.Models;
@@ -173,17 +174,27 @@ public static class TimeRecordService
     private static List<TimeRecord> SqlByEmp(int empId)
     { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.EmployeeId=@E ORDER BY t.LogDate DESC", new { E = empId }).AsList(); }
 
+    private static DynamicParameters RangeParams(DateTime? from, DateTime? to)
+    {
+        var p = new DynamicParameters();
+        p.Add("@F", from?.Date, DbType.Date);
+        p.Add("@T", to?.Date, DbType.Date);
+        return p;
+    }
+
     private static List<TimeRecord> SqlByDept(string dept, DateTime? from, DateTime? to)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
         var sql = $"{Sel} WHERE e.Department=@D";
         if (from.HasValue) sql += " AND t.LogDate>=@F";
         if (to.HasValue) sql += " AND t.LogDate<=@T";
-        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", new { D = dept, F = from, T = to }).AsList();
+        var p = RangeParams(from, to);
+        p.Add("@D", dept);
+        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", p).AsList();
     }
 
     private static List<TimeRecord> SqlByRange(DateTime from, DateTime to)
-    { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.LogDate>=@F AND t.LogDate<=@T ORDER BY t.LogDate DESC", new { F = from, T = to }).AsList(); }
+    { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} WHERE t.LogDate>=@F AND t.LogDate<=@T ORDER BY t.LogDate DESC", RangeParams(from, to)).AsList(); }
 
     private static List<TimeRecord> SqlAll(DateTime? from, DateTime? to)
     {
@@ -191,18 +202,26 @@ public static class TimeRecordService
         var sql = Sel + " WHERE 1=1";
         if (from.HasValue) sql += " AND t.LogDate>=@F";
         if (to.HasValue) sql += " AND t.LogDate<=@T";
-        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", new { F = from, T = to }).AsList();
+        return c.Query<TimeRecord>(sql + " ORDER BY t.LogDate DESC", RangeParams(from, to)).AsList();
     }
 
     private static IEnumerable<TimeRecord> SqlAllRaw()
     { using var c = DatabaseHelper.GetConnection(); c.Open(); return c.Query<TimeRecord>($"{Sel} ORDER BY t.LogDate DESC").AsList(); }
 
+    /// <summary>LogDate is a DATE column: send it as DbType.Date (never the legacy datetime,
+    /// whose 1753 floor overflows for out-of-range values) and keep Notes non-null.</summary>
     private static int SqlCreate(TimeRecord rec)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
+        var p = new DynamicParameters();
+        p.Add("@EmployeeId", rec.EmployeeId);
+        p.Add("@Category", (rec.Category ?? string.Empty).Trim());
+        p.Add("@RecordDate", rec.RecordDate.Date, DbType.Date);
+        p.Add("@Days", rec.Days);
+        p.Add("@Notes", rec.Notes ?? string.Empty);
         return c.ExecuteScalar<int>(
             @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
-              VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT SCOPE_IDENTITY();", rec);
+              VALUES(@EmployeeId,@Category,@RecordDate,@Days,@Notes); SELECT CONVERT(int,SCOPE_IDENTITY());", p);
     }
 
     private static int SqlReplaceDailyAttendance(IReadOnlyList<DailyAttendanceUpdate> updates)
@@ -216,13 +235,17 @@ public static class TimeRecordService
             {
                 // TimeLogs historically allowed several rows for a day. The matrix is one daily
                 // state, so clear every prior entry for this employee/date before writing it.
+                var dayParams = new DynamicParameters();
+                dayParams.Add("@EmployeeId", update.EmployeeId);
+                dayParams.Add("@Category", update.Category);
+                dayParams.Add("@RecordDate", update.RecordDate.Date, DbType.Date);
                 connection.Execute(
                     "DELETE FROM dbo.TimeLogs WHERE EmployeeId=@EmployeeId AND LogDate=@RecordDate",
-                    new { update.EmployeeId, RecordDate = update.RecordDate.Date }, transaction);
+                    dayParams, transaction);
                 connection.Execute(
                     @"INSERT INTO dbo.TimeLogs(EmployeeId,Category,LogDate,Hours,Notes)
                       VALUES(@EmployeeId,@Category,@RecordDate,1,N'')",
-                    new { update.EmployeeId, update.Category, RecordDate = update.RecordDate.Date }, transaction);
+                    dayParams, transaction);
             }
             transaction.Commit();
             return updates.Count;

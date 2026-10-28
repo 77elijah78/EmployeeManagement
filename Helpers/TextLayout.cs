@@ -43,6 +43,15 @@ public static class TextLayout
         return Get(font).InkBias;
     }
 
+    /// <summary>
+    /// GDI lays mixed Persian/Latin text in reading order unless it is explicitly told
+    /// the paragraph is right-to-left; without this flag trailing punctuation (., :)
+    /// jumps to the start of the line. Any Arabic-script character marks the text RTL.
+    /// </summary>
+    public static TextFormatFlags RtlFlags(string? text)
+        => !string.IsNullOrEmpty(text) && text.Any(c => c is >= '\u0590' and <= '\u08FF')
+            ? TextFormatFlags.RightToLeft : TextFormatFlags.Default;
+
     /// <summary>Draws <paramref name="text"/> optically centred in <paramref name="rect"/>.</summary>
     public static void DrawCentered(Graphics g, string text, Font font, Color color, Rectangle rect,
         TextFormatFlags flags = TextFormatFlags.HorizontalCenter, bool ellipsis = true)
@@ -52,19 +61,19 @@ public static class TextLayout
         rect.Offset(0, -OpticalOffset(text, font));
         if (ellipsis) flags |= TextFormatFlags.EndEllipsis;
         TextRenderer.DrawText(g, text, font, rect, color,
-            flags | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
+            flags | RtlFlags(text) | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine
             | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
     }
 
     /// <summary>Width the text needs on one line, in the same metric <see cref="DrawCentered"/> paints with.</summary>
     public static Size MeasureOneLine(string text, Font font)
         => TextRenderer.MeasureText(PersianDigits.ToPersian(text), font, new Size(10000, 10000),
-            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            RtlFlags(text) | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
 
     /// <summary>Size the text needs when it may wrap inside <paramref name="width"/>.</summary>
     public static Size MeasureWrapped(string text, Font font, int width)
         => TextRenderer.MeasureText(PersianDigits.ToPersian(text), font, new Size(Math.Max(1, width), 10000),
-            TextFormatFlags.NoPadding | TextFormatFlags.WordBreak);
+            RtlFlags(text) | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak);
 
     private static Metrics Get(Font font)
     {

@@ -16,12 +16,44 @@ public class EmployeeDialog : Form
     private CheckBox chkActive = null!, chkHasExit = null!;
     private Label lblError = null!;
 
+    /// <summary>
+    /// True when this dialog edits a staged import-correction row instead of a database
+    /// employee: saving then only returns the corrected data (<see cref="CorrectionResult"/>)
+    /// and never writes to the database — the correction page decides when to import.
+    /// </summary>
+    private readonly bool importCorrectionMode;
+
+    /// <summary>The corrected employee, set when an import-correction edit is confirmed.</summary>
+    public Employee? CorrectionResult { get; private set; }
+
     public EmployeeDialog(Employee? emp)
     {
         existing = emp;
         InitializeComponent();
         if (existing != null) PopulateFields();
     }
+
+    /// <summary>Opens the same form for a staged import row, on a private copy of its data.</summary>
+    public EmployeeDialog(Employee stagedEmployee, bool importCorrection)
+    {
+        importCorrectionMode = importCorrection;
+        existing = importCorrection ? CloneEmployee(stagedEmployee) : stagedEmployee;
+        InitializeComponent();
+        PopulateFields();
+    }
+
+    private static Employee CloneEmployee(Employee e) => new()
+    {
+        Id = e.Id, EmployeeNumber = e.EmployeeNumber, FirstName = e.FirstName, LastName = e.LastName,
+        FatherName = e.FatherName, NationalCode = e.NationalCode, PassportNumber = e.PassportNumber,
+        BirthDate = e.BirthDate, Address = e.Address, Phone = e.Phone, Email = e.Email,
+        Department = e.Department, Position = e.Position, BankAccount = e.BankAccount,
+        CompanyCode = e.CompanyCode, HireDate = e.HireDate, ExitDate = e.ExitDate,
+        Education = e.Education, AcademicDegree = e.AcademicDegree,
+        MilitaryServiceStatus = e.MilitaryServiceStatus, MilitaryExemptionType = e.MilitaryExemptionType,
+        MilitaryServiceEndDate = e.MilitaryServiceEndDate, IsActive = e.IsActive,
+        IsDeleted = e.IsDeleted, DeletedAt = e.DeletedAt, AvatarColor = e.AvatarColor,
+    };
 
     private void InitializeComponent()
     {
@@ -88,7 +120,7 @@ public class EmployeeDialog : Form
         if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
 
         f.BeginFieldRow();
-        txtCompanyCode = f.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
+        txtCompanyCode = f.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0], required: importCorrectionMode);
         dtpHire = f.RowField(S.HireDate, UIFactory.OptionalShamsiDateBox(0, 0, fieldW), fieldW, cols[1]);
         f.EndFieldRow();
 
@@ -127,12 +159,12 @@ public class EmployeeDialog : Form
         lblError = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Danger, BackColor = Color.Transparent,
-            MaximumSize = new Size(cw, FormKit.CaptionH * 2 + 4),
+            MaximumSize = new Size(cw, TextLayout.LineHeight(ThemeManager.Small) * 4 + 6),
         };
         FormKit.Right(this, lblError, FormKit.CardPad, f.Y);
         f.Gap(FormKit.SectionGap);
 
-        var btnSave = UIFactory.AccentButton(existing == null ? S.AddEmployee : S.Save, 0, 0, 180, FormKit.ControlH);
+        var btnSave = UIFactory.AccentButton(importCorrectionMode ? S.Confirm : existing == null ? S.AddEmployee : S.Save, 0, 0, 180, FormKit.ControlH);
         btnSave.Click += BtnSave_Click;
         var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 120, FormKit.ControlH);
         btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
@@ -187,8 +219,17 @@ public class EmployeeDialog : Form
             dtpExit.Text = ShamsiDate.ToShamsi(existing.ExitDate.Value);
             dtpExit.Tag = existing.ExitDate.Value;
         }
+        bool deptFound = false;
         for (int i = 0; i < cmbDept.Items.Count; i++)
-            if (cmbDept.Items[i]?.ToString() == existing.Department) { cmbDept.SelectedIndex = i; break; }
+            if (cmbDept.Items[i]?.ToString() == existing.Department) { cmbDept.SelectedIndex = i; deptFound = true; break; }
+        // A staged row's department is its source sheet, which may not exist as a
+        // department yet (it is created when the corrected row is imported). Keep the
+        // name visible/selectable instead of silently swapping in the first department.
+        if (!deptFound && importCorrectionMode && !string.IsNullOrWhiteSpace(existing.Department))
+        {
+            cmbDept.Items.Add(existing.Department);
+            cmbDept.SelectedItem = existing.Department;
+        }
     }
 
     private void BtnSave_Click(object? sender, EventArgs e)
@@ -207,8 +248,10 @@ public class EmployeeDialog : Form
             var dup = EmployeeService.FindByNationalCode(nc);
             if (dup != null) { lblError.Text = S.LabelValue(S.DuplicateInSystem, dup.FullName); txtNatCode.Focus(); return; }
         }
-        var ba = txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", "");
-        if (!string.IsNullOrEmpty(ba) && ba.Length != 24) { lblError.Text = S.BankAccount24; txtBankAccount.Focus(); return; }
+        if (importCorrectionMode && string.IsNullOrWhiteSpace(txtCompanyCode.Text))
+        { lblError.Text = S.CompanyCodeRequired; txtCompanyCode.Focus(); return; }
+        var ba = PersianDigits.ToLatin(txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", ""));
+        if (!string.IsNullOrEmpty(ba) && (ba.Length != 24 || !ba.All(char.IsDigit))) { lblError.Text = S.BankAccount24Digits; txtBankAccount.Focus(); return; }
 
         DateTime? hireDate = UIFactory.GetOptionalShamsiDate(dtpHire);
         DateTime? exitDate = chkHasExit.Checked ? UIFactory.GetOptionalShamsiDate(dtpExit) : null;
@@ -231,6 +274,16 @@ public class EmployeeDialog : Form
         emp.MilitaryServiceEndDate = UIFactory.GetOptionalShamsiDate(dtpMilitaryEnd);
         string[] cols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         if (existing == null) emp.AvatarColor = cols[Random.Shared.Next(cols.Length)];
+
+        // Correction mode never writes to the database from here: the caller stores the
+        // corrected row back into the durable queue, and its own import step writes it.
+        if (importCorrectionMode)
+        {
+            CorrectionResult = emp;
+            DialogResult = DialogResult.OK;
+            Close();
+            return;
+        }
 
         try { if (existing == null) EmployeeService.Create(emp); else EmployeeService.Update(emp); DialogResult = DialogResult.OK; Close(); }
         catch (Exception ex) { lblError.Text = ex.Message; }

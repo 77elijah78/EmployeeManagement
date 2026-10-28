@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using EmployeeManagement.Data;
@@ -302,15 +303,21 @@ public static class EmployeeService
     private static List<Employee> SqlSearch(string query)
     {
         using var connection = OpenSqlConnection();
+        // Mock search treats the text literally; SQL LIKE would treat %, _ and [ as wildcards
+        // and return different (wrong) results in production. Escape them with '\'.
+        string escaped = query.Replace("\\", "\\\\", StringComparison.Ordinal)
+                              .Replace("%", "\\%", StringComparison.Ordinal)
+                              .Replace("_", "\\_", StringComparison.Ordinal)
+                              .Replace("[", "\\[", StringComparison.Ordinal);
         return connection.Query<Employee>(
             @"SELECT * FROM dbo.Employees
               WHERE IsDeleted=0 AND
-                    (NationalCode LIKE @Query OR FirstName LIKE @Query OR LastName LIKE @Query
-                     OR Email LIKE @Query OR Department LIKE @Query OR CompanyCode LIKE @Query
-                     OR Education LIKE @Query OR AcademicDegree LIKE @Query
-                     OR CAST(EmployeeNumber AS NVARCHAR) LIKE @Query)
+                    (NationalCode LIKE @Query ESCAPE '\' OR FirstName LIKE @Query ESCAPE '\' OR LastName LIKE @Query ESCAPE '\'
+                     OR Email LIKE @Query ESCAPE '\' OR Department LIKE @Query ESCAPE '\' OR CompanyCode LIKE @Query ESCAPE '\'
+                     OR Education LIKE @Query ESCAPE '\' OR AcademicDegree LIKE @Query ESCAPE '\'
+                     OR CAST(EmployeeNumber AS NVARCHAR) LIKE @Query ESCAPE '\')
               ORDER BY FirstName,LastName",
-            new { Query = $"%{query}%" }).AsList();
+            new { Query = $"%{escaped}%" }).AsList();
     }
 
     private static Employee? SqlGetById(int id)
@@ -328,9 +335,61 @@ public static class EmployeeService
             new { NationalCode = nationalCode });
     }
 
+    /// <summary>
+    /// Builds SQL parameters explicitly instead of handing Dapper the entity. Two production-only
+    /// failures hide in the naive version and can never occur against the mock store:
+    ///  1. Dapper infers DbType.DateTime (SQL <c>datetime</c>, range 1753–9999) for DateTime,
+    ///     while the date columns are <c>DATE</c> (range 0001–9999). A missing/ancient date such
+    ///     as DateTime.MinValue then dies with a SqlDateTime overflow on INSERT.
+    ///  2. A null string property becomes a NULL write into a NOT NULL column, and an over-long
+    ///     Excel value dies with "String or binary data would be truncated".
+    /// So dates are sent as DbType.Date, nulls become empty strings, and text is clipped to the
+    /// exact column lengths declared in Database/02_CreateTables.sql.
+    /// </summary>
+    private static DynamicParameters SqlParameters(Employee emp, bool includeId)
+    {
+        static string T(string? value, int max)
+        {
+            string v = (value ?? string.Empty).Trim();
+            return v.Length > max ? v[..max] : v;
+        }
+        var p = new DynamicParameters();
+        if (includeId) p.Add("@Id", emp.Id);
+        p.Add("@EmployeeNumber", emp.EmployeeNumber);
+        p.Add("@FirstName", T(emp.FirstName, 100));
+        p.Add("@LastName", T(emp.LastName, 100));
+        p.Add("@FatherName", T(emp.FatherName, 100));
+        p.Add("@NationalCode", T(emp.NationalCode, 20));
+        p.Add("@PassportNumber", T(emp.PassportNumber, 30));
+        p.Add("@BirthDate", emp.BirthDate, DbType.Date);
+        p.Add("@Address", T(emp.Address, 500));
+        p.Add("@Phone", T(emp.Phone, 50));
+        p.Add("@Email", T(emp.Email, 200));
+        p.Add("@Department", T(emp.Department, 200));
+        p.Add("@Position", T(emp.Position, 200));
+        p.Add("@BankAccount", T(emp.BankAccount, 50));
+        p.Add("@CompanyCode", T(emp.CompanyCode, 30));
+        p.Add("@HireDate", emp.HireDate, DbType.Date);
+        p.Add("@ExitDate", emp.ExitDate, DbType.Date);
+        p.Add("@Education", T(emp.Education, 500));
+        p.Add("@AcademicDegree", T(emp.AcademicDegree, 200));
+        p.Add("@MilitaryServiceStatus", T(emp.MilitaryServiceStatus, 100));
+        p.Add("@MilitaryExemptionType", T(emp.MilitaryExemptionType, 200));
+        p.Add("@MilitaryServiceEndDate", emp.MilitaryServiceEndDate, DbType.Date);
+        p.Add("@IsActive", emp.IsActive);
+        p.Add("@AvatarColor", T(emp.AvatarColor, 10));
+        return p;
+    }
+
     private static int SqlCreate(Employee emp)
     {
         using var connection = OpenSqlConnection();
+        // Insert + employee-number assignment are one unit: if the second statement fails
+        // (connection drop, timeout), a half-created employee with EmployeeNumber=0 must not
+        // be left behind in production data.
+        using var transaction = connection.BeginTransaction();
+        try
+        {
         int id = connection.ExecuteScalar<int>(
             @"INSERT INTO dbo.Employees
                 (FirstName,LastName,FatherName,NationalCode,PassportNumber,BirthDate,Address,Phone,Email,
@@ -341,9 +400,12 @@ public static class EmployeeService
                 (@FirstName,@LastName,@FatherName,@NationalCode,@PassportNumber,@BirthDate,@Address,@Phone,@Email,
                  @Department,@Position,@BankAccount,@CompanyCode,@HireDate,@ExitDate,@Education,@AcademicDegree,
                  @MilitaryServiceStatus,@MilitaryExemptionType,@MilitaryServiceEndDate,0,@IsActive,0,NULL,@AvatarColor);
-              SELECT CONVERT(int,SCOPE_IDENTITY());", emp);
-        connection.Execute("UPDATE dbo.Employees SET EmployeeNumber=1000+@Id WHERE Id=@Id", new { Id = id });
+              SELECT CONVERT(int,SCOPE_IDENTITY());", SqlParameters(emp, includeId: false), transaction);
+        connection.Execute("UPDATE dbo.Employees SET EmployeeNumber=1000+@Id WHERE Id=@Id", new { Id = id }, transaction);
+        transaction.Commit();
         return id;
+        }
+        catch { transaction.Rollback(); throw; }
     }
 
     private static void SqlUpdate(Employee emp)
@@ -358,7 +420,7 @@ public static class EmployeeService
                 AcademicDegree=@AcademicDegree,MilitaryServiceStatus=@MilitaryServiceStatus,
                 MilitaryExemptionType=@MilitaryExemptionType,MilitaryServiceEndDate=@MilitaryServiceEndDate,
                 IsActive=@IsActive,AvatarColor=@AvatarColor
-              WHERE Id=@Id AND IsDeleted=0", emp);
+              WHERE Id=@Id AND IsDeleted=0", SqlParameters(emp, includeId: true));
     }
 
     private static void SqlDelete(int id)

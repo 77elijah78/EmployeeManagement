@@ -29,8 +29,15 @@ BEGIN
     WHERE dc.parent_object_id = OBJECT_ID('dbo.Employees')
       AND c.name = 'HireDate';
 
+    -- EXEC accepts only string literals/variables, so QUOTENAME(...) cannot be called
+    -- inside EXEC(...) — build the statement in a variable first (that invalid form was
+    -- what produced "Incorrect syntax near 'QUOTENAME'" on real servers).
     IF @HireDateDefault IS NOT NULL
-        EXEC(N'ALTER TABLE dbo.Employees DROP CONSTRAINT ' + QUOTENAME(@HireDateDefault));
+    BEGIN
+        DECLARE @DropHireDateDefault NVARCHAR(MAX) =
+            N'ALTER TABLE dbo.Employees DROP CONSTRAINT ' + QUOTENAME(@HireDateDefault) + N';';
+        EXEC (@DropHireDateDefault);
+    END
 
     ALTER TABLE dbo.Employees ALTER COLUMN HireDate DATE NULL;
 END

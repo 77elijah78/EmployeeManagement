@@ -42,6 +42,7 @@ public class ImportEmployeesView : UserControl
     private ModernTextLabel lblFilePath = null!, lblExcelMsg = null!, lblPreviewCount = null!;
     private DataGridView previewGrid = null!;
     private RoundedButton btnImportAll = null!, btnShowAll = null!, btnShowDupes = null!;
+    private CheckBox chkUpdateDuplicates = null!;
     private RoundedButton btnColsAll = null!, btnColsNone = null!;
     private List<EmployeeImportCandidate> parsedEmployees = [];
     private CheckedListBox clbImportCols = null!;
@@ -55,6 +56,8 @@ public class ImportEmployeesView : UserControl
     private List<ImportValidationService.ImportRow> validatedRows = [];
     private List<ImportValidationService.ImportRow> shownRows = [];
     private Panel gridHost = null!;
+    private HashSet<string>? selectedImportSheets;
+    private bool chooseSheetsOnNextParse;
 
     public ImportEmployeesView(MainForm main)
     {
@@ -64,7 +67,27 @@ public class ImportEmployeesView : UserControl
         AutoScroll = true;
 
         BuildUI();
+        // Departments created by this very import (sheet names) — or anywhere else —
+        // refresh the single-entry department list without reopening the app.
+        DepartmentService.DepartmentsChanged += () =>
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) BeginInvoke(new Action(RefreshSingleDepartments));
+            else RefreshSingleDepartments();
+        };
         FormKit.WatchRight(this, FormKit.PagePad);
+    }
+
+    /// <summary>Rebuilds the single-entry form's department combo, keeping the selection.</summary>
+    public void RefreshSingleDepartments()
+    {
+        if (cmbDept is null) return;
+        string selected = cmbDept.Text;
+        cmbDept.Items.Clear();
+        try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
+        int index = cmbDept.Items.IndexOf(selected);
+        if (index >= 0) cmbDept.SelectedIndex = index;
+        else if (cmbDept.Items.Count > 0) cmbDept.SelectedIndex = 0;
     }
 
     private void BuildUI()
@@ -220,7 +243,7 @@ public class ImportEmployeesView : UserControl
         s.BeginFieldRow();
         cmbDept = s.RowField(S.Department, UIFactory.ModernCombo(0, 0, ColW), ColW, cols[0], required: true);
         txtPosition = s.RowField(S.Position, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[1]);
-        txtCompanyCode = s.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[2]);
+        txtCompanyCode = s.RowField(S.CompanyCode, UIFactory.ModernTextBox(0, 0, ColW), ColW, cols[2], required: true);
         dtpHire = s.RowField(S.HireDate, UIFactory.OptionalShamsiDateBox(0, 0, ColW), ColW, cols[3]);
         s.EndFieldRow();
         try { foreach (var d in EmployeeService.GetDepartments()) cmbDept.Items.Add(d.Name); } catch { }
@@ -286,6 +309,7 @@ public class ImportEmployeesView : UserControl
         lblSingleMsg.Text = ""; lblSingleMsg.ForeColor = ThemeManager.Success;
         if (string.IsNullOrWhiteSpace(txtFirst.Text)) { Fail(S.FirstNameRequired); txtFirst.Focus(); return; }
         if (string.IsNullOrWhiteSpace(txtLast.Text)) { Fail(S.LastNameRequired); txtLast.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(txtCompanyCode.Text)) { Fail(S.CompanyCodeRequired); txtCompanyCode.Focus(); return; }
         if (cmbDept.SelectedItem == null) { Fail(S.SelectDepartment); return; }
 
         var nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
@@ -432,6 +456,7 @@ public class ImportEmployeesView : UserControl
             new DataGridViewTextBoxColumn { Name = "BankAccount", HeaderText = S.BankAccount,  Width = 196 },
             new DataGridViewTextBoxColumn { Name = "Department",  HeaderText = S.Department,   Width = 130 },
             new DataGridViewTextBoxColumn { Name = "Position",    HeaderText = S.Position,     Width = 130 },
+            new DataGridViewTextBoxColumn { Name = "CompanyCode", HeaderText = S.CompanyCode,  Width = 110 },
             new DataGridViewTextBoxColumn { Name = "Education",   HeaderText = S.Education,    Width = 160 },
             new DataGridViewTextBoxColumn { Name = "Degree",      HeaderText = S.AcademicDegree, Width = 140 },
             new DataGridViewTextBoxColumn { Name = "Military",    HeaderText = S.MilitaryStatus, Width = 130 },
@@ -552,6 +577,17 @@ public class ImportEmployeesView : UserControl
         segRow.Add(btnShowAll, 150);
         segRow.Add(btnShowDupes, 190);
 
+        // Opt-in: rows whose national code already exists in the system UPDATE that
+        // employee instead of being skipped as duplicates (see BtnImportAll_Click).
+        chkUpdateDuplicates = new CheckBox
+        {
+            Text = S.UpdateDuplicates, Checked = false, AutoSize = true,
+            ForeColor = ThemeManager.TextSecondary, Font = ThemeManager.Small,
+            BackColor = Color.Transparent, RightToLeft = RightToLeft.Yes,
+        };
+        segRow.Space(FormKit.ItemGap);
+        segRow.Add(chkUpdateDuplicates);
+
         // Read off the row's own cursor: the counts sit where the buttons end, not at a fixed
         // 220px that belonged to a second button that was never added.
         lblPreviewCount = FormKit.Note("", ThemeManager.SmallBold, ThemeManager.TextSecondary);
@@ -592,7 +628,7 @@ public class ImportEmployeesView : UserControl
         btnImportAll.Location = new Point(x, (bh - btnImportAll.Height) / 2);
 
         int msgW = Math.Max(180, x - FormKit.ItemGap - FormKit.CardPad);
-        int msgH = FormKit.CaptionH * 2 + 6;
+        int msgH = TextLayout.LineHeight(ThemeManager.Small) * 3 + 8;
         lblExcelMsg.MaximumSize = new Size(msgW, msgH);
         lblExcelMsg.Size = new Size(msgW, msgH);
         lblExcelMsg.Location = new Point(FormKit.CardPad, (bh - msgH) / 2);
@@ -655,6 +691,8 @@ public class ImportEmployeesView : UserControl
         currentImportPath = ofd.FileName;
         skippedImportFields.Clear();
         importColsKey = "";
+        selectedImportSheets = null;
+        chooseSheetsOnNextParse = true;   // ask which sheets to import before reading rows
         ParseExcelFile(ofd.FileName);
     }
 
@@ -735,6 +773,41 @@ public class ImportEmployeesView : UserControl
                 return;
             }
 
+            // Before the first read of a newly chosen workbook, let the operator pick
+            // which sheets enter the system at all. Re-parses caused by the column
+            // picker reuse the same choice silently.
+            if (chooseSheetsOnNextParse)
+            {
+                chooseSheetsOnNextParse = false;
+                using var sheetDialog = new ImportSheetSelectionDialog(
+                    usableSheets.Select(sheet => (sheet.Sheet.Name ?? string.Empty, sheet.DataStartRow, sheet.Sheet.LastRowUsed()?.RowNumber() ?? sheet.DataStartRow - 1)).ToList());
+                if (sheetDialog.ShowDialog(FindForm()) != DialogResult.OK)
+                {
+                    ClearImportPreview();
+                    lblExcelMsg.ForeColor = ThemeManager.TextMuted;
+                    lblExcelMsg.Text = S.NoFileSelected;
+                    return;
+                }
+                selectedImportSheets = new HashSet<string>(sheetDialog.SelectedSheets, StringComparer.OrdinalIgnoreCase);
+            }
+            if (selectedImportSheets is not null)
+            {
+                usableSheets = usableSheets
+                    .Where(sheet => selectedImportSheets.Contains(sheet.Sheet.Name ?? string.Empty))
+                    .ToList();
+                if (usableSheets.Count == 0)
+                {
+                    ClearImportPreview();
+                    lblExcelMsg.ForeColor = ThemeManager.Danger;
+                    lblExcelMsg.Text = S.NoSheetSelected;
+                    return;
+                }
+            }
+
+            // Column picker follows the chosen sheets only.
+            allHeaders.Clear();
+            foreach (var sheet in usableSheets) allHeaders.AddRange(sheet.Headers);
+
             // The field picker is intentionally workbook-wide. A field checked here is read
             // from every worksheet that exposes it, even if a tab uses a different column order.
             var pickerHeaders = allHeaders
@@ -767,6 +840,7 @@ public class ImportEmployeesView : UserControl
                 // every visual/template row as an invalid employee.
                 if (!colMap.ContainsKey("FirstName") && !colMap.ContainsKey("LastName")) continue;
 
+                string sheetName = (worksheet.Name ?? string.Empty).Trim();
                 int dataStartRow = initialDataStartRow;
                 int lastRow = worksheet.LastRowUsed()?.RowNumber() ?? dataStartRow - 1;
                 if (dataStartRow <= lastRow
@@ -811,7 +885,11 @@ public class ImportEmployeesView : UserControl
                         NationalCode = Get("NationalCode"),
                         PassportNumber = Get("PassportNumber"),
                         Phone = Get("Phone"),
-                        Department = Get("Department"),
+                        // The worksheet name IS the department (any "Department" column in
+                        // the sheet is ignored on purpose): every employee on this sheet
+                        // belongs to the department named after the sheet, and that
+                        // department is created at import time when it does not exist.
+                        Department = sheetName,
                         Position = Get("Position"),
                         BankAccount = Get("BankAccount"),
                         CompanyCode = Get("CompanyCode"),
@@ -835,8 +913,8 @@ public class ImportEmployeesView : UserControl
                         // Stable across restarts/re-parses of the same source row. The separate
                         // correction queue can therefore update this row without replacing errors
                         // staged from a different workbook that happens to use the same sheet name.
-                        StageId = CreateStageId(filePath, worksheet.Name, rowNumber),
-                        WorksheetName = worksheet.Name,
+                        StageId = CreateStageId(filePath, sheetName, rowNumber),
+                        WorksheetName = sheetName,
                         RowNumber = rowNumber,
                         Employee = employee,
                     });
@@ -858,6 +936,8 @@ public class ImportEmployeesView : UserControl
             }
             if (usableSheets.Count > 1 && validatedRows.Count > 0)
                 lblExcelMsg.Text = $"{usableSheets.Count} {S.Worksheet} — {lblExcelMsg.Text}";
+            if (validatedRows.Count > 0)
+                lblExcelMsg.Text = $"{lblExcelMsg.Text} · {S.SheetIsDepartment}";
         }
         catch (Exception ex)
         {
@@ -1001,17 +1081,15 @@ public class ImportEmployeesView : UserControl
             var emp = vr.Employee;
             string status = vr.IsDuplicate ? S.RowDuplicate : vr.IsValid ? S.RowValid : S.RowInvalid;
 
-            string note = vr.DuplicateReason != null
-                ? (vr.DuplicateOfRow.HasValue
-                    ? $"{vr.DuplicateReason} — {S.Worksheet} {vr.DuplicateOfWorksheet ?? vr.WorksheetName}، {S.RowNum} {vr.DuplicateOfRow}"
-                    : vr.DuplicateReason)
+            string note = vr.IsDuplicate
+                ? ImportValidationService.DescribeDuplicate(vr)
                 : vr.ErrorSummary;
 
             previewGrid.Rows.Add(vr.WorksheetName, vr.RowNumber, status, note,
                 emp.FirstName, emp.LastName, emp.FatherName,
                 ImportValidationService.NormalizeNationalCode(emp.NationalCode),
                 emp.PassportNumber, ShamsiDate.ToShamsi(emp.BirthDate), emp.Phone,
-                emp.BankAccount, emp.Department, emp.Position, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
+                emp.BankAccount, emp.Department, emp.Position, emp.CompanyCode, emp.Education, emp.AcademicDegree, emp.MilitaryServiceStatus,
                 ShamsiDate.ToShamsi(emp.HireDate, ""), ShamsiDate.ToShamsi(emp.ExitDate, ""), emp.Address);
         }
         previewGrid.ResumeLayout();
@@ -1139,14 +1217,55 @@ public class ImportEmployeesView : UserControl
 
     private void BtnImportAll_Click(object? sender, EventArgs e)
     {
-        int imported = 0, skipped = 0, duplicates = 0;
+        int imported = 0, skipped = 0, duplicates = 0, updated = 0;
+        string? firstDbError = null;
         var remaining = new List<ImportValidationService.ImportRow>();
         var successfullyImportedIds = new List<string>();
+
+        // A "duplicate" may be updated instead of skipped when: the checkbox is on, the
+        // duplicate is against the SYSTEM (not a second copy inside the same file), and
+        // the row has no other validation errors.
+        bool IsUpdatable(ImportValidationService.ImportRow row)
+            => chkUpdateDuplicates is { Checked: true }
+               && row.IsDuplicate
+               && row.Errors.Count == 0
+               && string.Equals(row.DuplicateReason, S.DuplicateInSystem, StringComparison.Ordinal);
+
+        // Sheet name = department: create every department this workbook needs before the
+        // first employee is written, so no employee can land in a non-existent department.
+        foreach (string sheetDepartment in validatedRows
+                     .Where(row => row.IsValid || IsUpdatable(row))
+                     .Select(row => row.Employee.Department.Trim())
+                     .Where(name => name.Length > 0)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            DepartmentService.EnsureExistsForImport(sheetDepartment);
+        }
 
         foreach (var row in validatedRows)
         {
             if (row.IsDuplicate)
             {
+                if (IsUpdatable(row))
+                {
+                    try
+                    {
+                        var existing = EmployeeService.FindByNationalCode(row.Employee.NationalCode);
+                        // Recycle-bin employees are NOT silently resurrected: restoring is
+                        // an explicit action on the deleted-employees screen.
+                        if (existing is { IsDeleted: false })
+                        {
+                            row.Employee.Id = existing.Id;
+                            row.Employee.EmployeeNumber = existing.EmployeeNumber;
+                            row.Employee.AvatarColor = existing.AvatarColor;
+                            EmployeeService.Update(row.Employee);
+                            successfullyImportedIds.Add(RecoveryKey(row));
+                            updated++;
+                            continue;
+                        }
+                    }
+                    catch (Exception ex) { firstDbError ??= ex.Message; }
+                }
                 duplicates++;
                 remaining.Add(row);
                 continue;
@@ -1164,10 +1283,13 @@ public class ImportEmployeesView : UserControl
                 successfullyImportedIds.Add(RecoveryKey(row));
                 imported++;
             }
-            catch
+            catch (Exception ex)
             {
                 // A late database constraint/network error is also a correction task. Keep it
-                // in the durable queue rather than exposing an editable import preview.
+                // in the durable queue rather than exposing an editable import preview — but
+                // never swallow the real SQL error: on SQL Server this is usually the only
+                // place a missing column / permission / truncation problem shows its message.
+                firstDbError ??= ex.Message;
                 skipped++;
                 remaining.Add(row);
             }
@@ -1184,7 +1306,9 @@ public class ImportEmployeesView : UserControl
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Warning;
             lblExcelMsg.Text = S.LabelValue(S.ImportComplete,
-                $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : ""))
+                $"{imported} — {skipped} {S.InvalidRows}" + (duplicates > 0 ? $" — {duplicates} {S.DuplicateRows}" : "")
+                + (updated > 0 ? $" — {updated} {S.UpdatedRows}" : ""))
+                + (firstDbError != null ? $" — {S.LabelValue(S.Error, firstDbError)}" : "")
                 + $" — {S.CorrectionsPageHint}";
         }
         else
@@ -1194,7 +1318,8 @@ public class ImportEmployeesView : UserControl
             shownRows.Clear();
             RenderPreview();
             lblExcelMsg.ForeColor = ThemeManager.Success;
-            lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported);
+            lblExcelMsg.Text = S.LabelValue(S.ImportComplete, imported)
+                + (updated > 0 ? $" — {updated} {S.UpdatedRows}" : "");
         }
 
         mainForm.RefreshEmployees();
@@ -1233,4 +1358,82 @@ public class ImportEmployeesView : UserControl
     /// </summary>
     private static void WriteImportTemplate(string path) =>
         TemplateExportService.GenerateExcelImportTemplate(path, S.ImportSheetName);
+
+    /// <summary>Pre-import worksheet picker: which sheets of the workbook enter the system.</summary>
+    private sealed class ImportSheetSelectionDialog : Form
+    {
+        private readonly CheckedListBox list = null!;
+        private readonly ModernTextLabel lblInfo = null!;
+        public IReadOnlyList<string> SelectedSheets { get; private set; } = [];
+
+        public ImportSheetSelectionDialog(IReadOnlyList<(string Name, int DataStartRow, int LastRow)> sheets)
+        {
+            Text = S.SelectImportSheets;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary;
+            RightToLeft = RightToLeft.Yes;
+            ClientSize = new Size(500, 500);
+
+            var stack = new Stack(this, FormKit.CardPad, FormKit.CardPad);
+            stack.Title(S.SelectImportSheets);
+            stack.Note(S.SelectImportSheetsHint, ThemeManager.Small, ThemeManager.TextSecondary, lines: 2);
+
+            list = new CheckedListBox
+            {
+                Size = new Size(452, 290), BackColor = ThemeManager.BackInput,
+                ForeColor = ThemeManager.TextPrimary, Font = ThemeManager.Body,
+                RightToLeft = RightToLeft.Yes, BorderStyle = BorderStyle.None,
+                CheckOnClick = true, IntegralHeight = false,
+                ItemHeight = TextLayout.LineHeight(ThemeManager.Body) + 6,
+            };
+            UIFactory.StyleInputList(list);
+            foreach (var (name, start, last) in sheets)
+            {
+                int count = Math.Max(0, last - start + 1);
+                list.Items.Add(new SheetOption(name, $"{name} — {PersianDigits.ToPersian(count.ToString())} {S.SheetRows}"), true);
+            }
+            stack.Add(list, width: 452);
+
+            lblInfo = new ModernTextLabel
+            {
+                Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
+                BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight,
+            };
+            stack.Add(lblInfo, width: 452);
+
+            var btnAll = UIFactory.GhostButton(S.SelectAll, 0, 0, 110, 32);
+            btnAll.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, true); };
+            var btnNone = UIFactory.GhostButton(S.SelectNone, 0, 0, 110, 32);
+            btnNone.Click += (s, e) => { for (int i = 0; i < list.Items.Count; i++) list.SetItemChecked(i, false); };
+            var pickRow = new FormKit.Row(this, FormKit.CardPad, stack.Y, 32);
+            pickRow.Add(btnAll); pickRow.Add(btnNone);
+            stack.Gap(32 + FormKit.RowGap);
+
+            var btnOk = UIFactory.AccentButton(S.Confirm, 0, 0, 140, FormKit.ControlH);
+            btnOk.Click += (s, e) =>
+            {
+                SelectedSheets = list.CheckedItems.Cast<SheetOption>().Select(o => o.Name).ToList();
+                if (SelectedSheets.Count == 0)
+                {
+                    lblInfo.ForeColor = ThemeManager.Danger;
+                    lblInfo.Text = S.NoSheetSelected;
+                    return;
+                }
+                DialogResult = DialogResult.OK; Close();
+            };
+            var btnCancel = UIFactory.GhostButton(S.Cancel, 0, 0, 110, FormKit.ControlH);
+            btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+            var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
+            row.Add(btnOk); row.Add(btnCancel);
+        }
+
+        private sealed class SheetOption(string name, string label)
+        {
+            public string Name { get; } = name;
+            private readonly string label = label;
+            public override string ToString() => label;
+        }
+    }
 }

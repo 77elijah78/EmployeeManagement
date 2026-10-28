@@ -49,6 +49,12 @@ public static class ImportValidationService
         public int? DuplicateOfRow { get; set; }
         /// <summary>Worksheet of the earlier duplicate when the workbook has multiple sheets.</summary>
         public string? DuplicateOfWorksheet { get; set; }
+        /// <summary>Full name of the employee this row's national code belongs to (system or file).</summary>
+        public string? DuplicateEmployeeName { get; set; }
+        /// <summary>Department of that matching employee, when known.</summary>
+        public string? DuplicateEmployeeDepartment { get; set; }
+        /// <summary>The national code both rows share.</summary>
+        public string? DuplicateNationalCode { get; set; }
         public bool IsValid => Errors.Count == 0 && !IsDuplicate;
         public string ErrorSummary => string.Join(" | ", Errors);
 
@@ -102,19 +108,19 @@ public static class ImportValidationService
 
         // National codes already in the system. Use an unrestricted internal read so a scoped
         // operator cannot accidentally add a second national code that exists in another unit.
-        var systemNCs = new HashSet<string>(StringComparer.Ordinal);
+        var systemByNC = new Dictionary<string, Employee>(StringComparer.Ordinal);
         try
         {
             foreach (var e in EmployeeService.GetAllForImportValidation())
             {
                 var nc = NormalizeNationalCode(e.NationalCode);
-                if (nc.Length > 0) systemNCs.Add(nc);
+                if (nc.Length > 0 && !systemByNC.ContainsKey(nc)) systemByNC[nc] = e;
             }
         }
         catch { }
 
         // National codes seen earlier in this workbook.
-        var fileNCs = new Dictionary<string, (int RowNumber, string WorksheetName)>(StringComparer.Ordinal);
+        var fileNCs = new Dictionary<string, (int RowNumber, string WorksheetName, Employee Employee)>(StringComparer.Ordinal);
         var results = new List<ImportRow>(sourceRows.Count);
 
         foreach (EmployeeImportCandidate candidate in sourceRows)
@@ -129,33 +135,45 @@ public static class ImportValidationService
             };
 
             // ── Required fields ──
+            // Each message names its own field: the text after the colon is the generic
+            // "الزامی است", never another field's message (a missing bank account used to
+            // be reported as "کد ملی الزامی است" because NCRequired was reused for all).
             if (string.IsNullOrWhiteSpace(emp.FirstName))
-                row.Errors.Add(S.LabelValue(S.FirstName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.FirstName, S.RequiredField));
 
             if (string.IsNullOrWhiteSpace(emp.LastName))
-                row.Errors.Add(S.LabelValue(S.LastName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.LastName, S.RequiredField));
 
             if (string.IsNullOrWhiteSpace(emp.FatherName))
-                row.Errors.Add(S.LabelValue(S.FatherName, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.FatherName, S.RequiredField));
 
             var phone = emp.Phone?.Trim() ?? "";
             if (string.IsNullOrWhiteSpace(phone))
-                row.Errors.Add(S.LabelValue(S.Phone, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.Phone, S.RequiredField));
 
             var bankAcc = NormalizeBankAccount(emp.BankAccount);
-            if (string.IsNullOrWhiteSpace(bankAcc))
-                row.Errors.Add(S.LabelValue(S.BankAccount, S.NCRequired));
+            // Company code is mandatory for imported employees: without it a row is a
+            // correction task, never a database write. It must also be purely numeric —
+            // letters or symbols in it make the row a correction task too.
+            var companyCode = PersianDigits.ToLatin(emp.CompanyCode?.Trim());
+            if (string.IsNullOrWhiteSpace(companyCode))
+                row.Errors.Add(S.LabelValue(S.CompanyCode, S.RequiredField));
+            else if (!companyCode.All(char.IsDigit))
+                row.Errors.Add(S.LabelValue(S.CompanyCode, S.CompanyCodeNumeric));
 
             // ── National code: the one and only duplicate key ──
             var nc = NormalizeNationalCode(emp.NationalCode);
             if (nc.Length == 0)
-                row.Errors.Add(S.LabelValue(S.NationalCode, S.NCRequired));
+                row.Errors.Add(S.LabelValue(S.NationalCode, S.RequiredField));
             else if (nc.Length != 10)
                 row.Errors.Add(S.LabelValue(S.NationalCode, S.NC10Digits));
-            else if (systemNCs.Contains(nc))
+            else if (systemByNC.TryGetValue(nc, out var systemEmployee))
             {
                 row.IsDuplicate = true;
                 row.DuplicateReason = S.DuplicateInSystem;
+                row.DuplicateEmployeeName = systemEmployee.FullName;
+                row.DuplicateEmployeeDepartment = systemEmployee.Department;
+                row.DuplicateNationalCode = nc;
             }
             else if (fileNCs.TryGetValue(nc, out var first))
             {
@@ -163,20 +181,25 @@ public static class ImportValidationService
                 row.DuplicateOfRow = first.RowNumber;
                 row.DuplicateOfWorksheet = first.WorksheetName;
                 row.DuplicateReason = S.DuplicateInFile;
+                row.DuplicateEmployeeName = first.Employee.FullName;
+                row.DuplicateEmployeeDepartment = first.Employee.Department;
+                row.DuplicateNationalCode = nc;
             }
             else
             {
-                fileNCs[nc] = (row.RowNumber, row.WorksheetName);
+                fileNCs[nc] = (row.RowNumber, row.WorksheetName, emp);
             }
 
             // ── Bank account format ──
-            if (bankAcc.Length > 0 && bankAcc.Length != 24)
-                row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24));
+            // Optional since now: blank is fine, but a provided account (Excel import)
+            // must be exactly 24 digits — anything else is a correction task.
+            if (bankAcc.Length > 0 && (bankAcc.Length != 24 || !bankAcc.All(char.IsDigit)))
+                row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24Digits));
 
             // ── Phone format ──
             var ph = StripSeparators(phone);
             if (ph.Length > 0 && (ph.Length < 8 || !ph.All(char.IsDigit)))
-                row.Errors.Add(S.LabelValue(S.Phone, S.NC10Digits));
+                row.Errors.Add(S.LabelValue(S.Phone, S.PhoneInvalid));
 
             // ── Dates ──
             // BirthDate is a non-nullable model field because the SQL schema requires it. The
@@ -194,6 +217,24 @@ public static class ImportValidationService
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Human-readable duplicate explanation naming the exact employee the national code
+    /// belongs to, so the operator can find that person instead of hunting for the code.
+    /// </summary>
+    public static string DescribeDuplicate(ImportRow row)
+    {
+        if (!row.IsDuplicate) return row.ErrorSummary ?? string.Empty;
+        string nc = NormalizeNationalCode(row.DuplicateNationalCode ?? row.Employee.NationalCode);
+        string who = string.IsNullOrWhiteSpace(row.DuplicateEmployeeName) ? "" : row.DuplicateEmployeeName.Trim();
+        string dept = string.IsNullOrWhiteSpace(row.DuplicateEmployeeDepartment) ? "" : row.DuplicateEmployeeDepartment.Trim();
+        string match = who.Length == 0 ? "" : $" — {S.DuplicateWith}: {who}" +
+            (dept.Length == 0 ? "" : $" ({dept})") +
+            (nc.Length == 0 ? "" : $" — {S.NationalCode} {nc}");
+        if (row.DuplicateOfRow.HasValue)
+            return $"{row.DuplicateReason} — {S.Worksheet} {row.DuplicateOfWorksheet ?? row.WorksheetName}، {S.RowNum} {row.DuplicateOfRow}{match}";
+        return $"{row.DuplicateReason}{match}";
     }
 
     private static string StripSeparators(string value)

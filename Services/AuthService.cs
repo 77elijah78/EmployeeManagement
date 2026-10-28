@@ -31,6 +31,49 @@ public static class AuthService
             Permissions = AppPermission.ViewDashboard | AppPermission.ViewEmployees,
         });
 
+    /// <summary>
+    /// Deletes a managed (non-root) account. Root-only, like creation. The seeded root
+    /// account and the caller's own account can never be deleted. Orders created by the
+    /// deleted user are kept and re-attributed to the root caller, because
+    /// Orders.CreatedByUserId is a foreign key to Users and history must not be lost.
+    /// </summary>
+    public static bool DeleteManagedUser(int userId)
+    {
+        AuthorizationService.DemandRoot();
+        if (CurrentUser is null || userId == CurrentUser.Id) return false;
+
+        if (AppSettings.UseMockData)
+        {
+            var mock = MockDataStore.Users.FirstOrDefault(u => u.Id == userId);
+            if (mock is null || mock.IsRoot || string.Equals(mock.Username, "admin", StringComparison.OrdinalIgnoreCase)) return false;
+            foreach (var order in MockDataStore.Orders.Where(o => o.CreatedByUserId == userId))
+                order.CreatedByUserId = CurrentUser.Id;
+            MockDataStore.Users.Remove(mock);
+            return true;
+        }
+
+        using var conn = DatabaseHelper.GetConnection();
+        conn.Open();
+        using var transaction = conn.BeginTransaction();
+        try
+        {
+            var target = conn.QueryFirstOrDefault<AppUser>(
+                "SELECT * FROM dbo.Users WHERE Id = @Id", new { Id = userId }, transaction);
+            if (target is null || target.IsRoot
+                || string.Equals(target.Username, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                transaction.Rollback();
+                return false;
+            }
+            conn.Execute("UPDATE dbo.Orders SET CreatedByUserId = @RootId WHERE CreatedByUserId = @Id",
+                new { RootId = CurrentUser.Id, Id = userId }, transaction);
+            conn.Execute("DELETE FROM dbo.Users WHERE Id = @Id", new { Id = userId }, transaction);
+            transaction.Commit();
+            return true;
+        }
+        catch { transaction.Rollback(); throw; }
+    }
+
     public static IReadOnlyList<AppUser> GetManagedUsers()
     {
         AuthorizationService.DemandRoot();
