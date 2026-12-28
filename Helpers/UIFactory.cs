@@ -42,11 +42,11 @@ public static class UIFactory
         => MakeBtn(text, x, y, w, h, Color.Transparent, ThemeManager.ButtonSecondaryHover,
             ThemeManager.TextSecondary, ThemeManager.InputBorder, ThemeManager.ButtonSecondaryPressed);
     public static RoundedButton SuccessButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
-        => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(62, 120, 46), Color.White,
-            pressed: Color.FromArgb(49, 95, 37));
+        => MakeBtn(text, x, y, w, h, ThemeManager.Success, Color.FromArgb(21, 128, 61), Color.White,
+            pressed: Color.FromArgb(21, 101, 52));
     public static RoundedButton DangerButton(string text, int x, int y, int w = 160, int h = FormKit.ControlH)
-        => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(166, 61, 61), Color.White,
-            pressed: Color.FromArgb(130, 47, 47));
+        => MakeBtn(text, x, y, w, h, ThemeManager.Danger, Color.FromArgb(185, 28, 28), Color.White,
+            pressed: Color.FromArgb(153, 27, 27));
 
     /// <summary>
     /// Creates the standard outlined text input. Its value and empty-state hint are centred on
@@ -311,11 +311,37 @@ public class ModernComboBox : ComboBox
             RightToLeft = RightToLeft.Yes,
             Text = ShamsiDate.ToShamsi(date), Tag = date,
         };
-        tb.Leave += (s, e) => { var parsed = ShamsiDate.FromShamsi(tb.Text); if (parsed.HasValue) tb.Tag = parsed.Value; else tb.Text = ShamsiDate.ToShamsi((DateTime)(tb.Tag ?? DateTime.Now)); };
+        tb.Leave += (s, e) =>
+        {
+            DateTime? parsed = ShamsiDate.FromShamsi(tb.Text);
+            if (parsed.HasValue)
+            {
+                tb.Text = ShamsiDate.ToShamsi(parsed.Value);
+                tb.Tag = parsed.Value;
+            }
+            else tb.Tag = null; // never fall back to a stale date on Save
+        };
+        LiveValidation.Attach(tb, () => ShamsiDate.FromShamsi(tb.Text).HasValue ? null : S.EnterDate,
+            showMessage: false);
         return tb;
     }
 
-    public static DateTime GetShamsiDate(ModernInput tb) => ShamsiDate.FromShamsi(tb.Text) ?? (DateTime)(tb.Tag ?? DateTime.Now);
+    public static bool TryGetShamsiDate(ModernInput tb, out DateTime value)
+    {
+        DateTime? parsed = ShamsiDate.FromShamsi(tb.Text);
+        if (!parsed.HasValue)
+        {
+            value = default;
+            tb.Tag = null;
+            return false;
+        }
+        value = parsed.Value;
+        tb.Tag = value;
+        return true;
+    }
+
+    public static DateTime GetShamsiDate(ModernInput tb)
+        => TryGetShamsiDate(tb, out DateTime value) ? value : throw new FormatException(S.EnterDate);
 
     /// <summary>
     /// Creates a deliberately blank Shamsi date input. Optional dates (notably the hire date)
@@ -347,19 +373,42 @@ public class ModernComboBox : ComboBox
             }
             else
             {
-                tb.Text = string.Empty;
+                // Keep malformed text visible so the in-field validator can explain the
+                // problem; clearing it here would make a bad value look like a blank optional date.
                 tb.Tag = null;
             }
         };
+        LiveValidation.Attach(tb, () =>
+            string.IsNullOrWhiteSpace(tb.Text) || ShamsiDate.FromShamsi(tb.Text).HasValue
+                ? null : S.EnterDate, showMessage: false);
         return tb;
     }
 
-    /// <summary>Returns null for an empty or invalid optional Shamsi date input.</summary>
-    public static DateTime? GetOptionalShamsiDate(ModernInput tb)
+    /// <summary>Attempts to read an optional date. False means nonblank malformed text.</summary>
+    public static bool TryGetOptionalShamsiDate(ModernInput tb, out DateTime? value)
     {
-        if (string.IsNullOrWhiteSpace(tb.Text)) return null;
-        return ShamsiDate.FromShamsi(tb.Text) ?? (tb.Tag is DateTime value ? value : null);
+        value = null;
+        if (string.IsNullOrWhiteSpace(tb.Text))
+        {
+            tb.Tag = null;
+            return true;
+        }
+
+        DateTime? parsed = ShamsiDate.FromShamsi(tb.Text);
+        if (!parsed.HasValue)
+        {
+            tb.Tag = null;
+            return false;
+        }
+        value = parsed.Value;
+        tb.Tag = value;
+        return true;
     }
+
+    /// <summary>Returns null for a blank optional date; malformed input is rejected explicitly.</summary>
+    public static DateTime? GetOptionalShamsiDate(ModernInput tb)
+        => TryGetOptionalShamsiDate(tb, out DateTime? value)
+            ? value : throw new FormatException(S.EnterDate);
 
     /// <summary>Spinner sized like every other input on the scale.</summary>
     public static NumericUpDown ModernNumeric(int x, int y, int w = 120)
@@ -590,6 +639,15 @@ public class RoundedButton : Control
             (int)Math.Round(color.B * (1F - amount)));
     }
 
+    private static Color Lighten(Color color, float amount)
+    {
+        amount = Math.Clamp(amount, 0F, 1F);
+        return Color.FromArgb(color.A,
+            (int)Math.Round(color.R + (255 - color.R) * amount),
+            (int)Math.Round(color.G + (255 - color.G) * amount),
+            (int)Math.Round(color.B + (255 - color.B) * amount));
+    }
+
     private Color SurfaceColor()
     {
         // Transparent tab bars and overlay panels do not have a usable colour of their own.
@@ -664,8 +722,19 @@ public class RoundedButton : Control
             {
                 if (fill.A != 0)
                 {
-                    using var brush = new SolidBrush(fill);
-                    g.FillPath(brush, fillPath);
+                    if (fill.A == 255 && width > 1F && height > 1F)
+                    {
+                        // A restrained vertical sheen gives primary actions depth without the
+                        // heavy shadows and bright glow that made the old buttons look dated.
+                        using var brush = new LinearGradientBrush(outerBounds,
+                            Lighten(fill, .10F), Darken(fill, .055F), LinearGradientMode.Vertical);
+                        g.FillPath(brush, fillPath);
+                    }
+                    else
+                    {
+                        using var brush = new SolidBrush(fill);
+                        g.FillPath(brush, fillPath);
+                    }
                 }
             }
 

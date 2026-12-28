@@ -260,6 +260,35 @@ public class ImportEmployeesView : UserControl
         s.EndFieldRow();
         dtpMilitaryEnd = s.Field(S.MilitaryServiceEndDate, UIFactory.OptionalShamsiDateBox(0, 0, ColW), ColW);
 
+        // Live validation for the single-add form (same rules as the employee dialog).
+        LiveValidation.Attach(txtFirst, () =>
+            string.IsNullOrWhiteSpace(txtFirst.Text) ? S.FirstNameRequired : null);
+        LiveValidation.Attach(txtLast, () =>
+            string.IsNullOrWhiteSpace(txtLast.Text) ? S.LastNameRequired : null);
+        LiveValidation.Attach(txtNatCode, () =>
+        {
+            string nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
+            if (nc.Length == 0) return S.NCRequired;
+            if (!ImportValidationService.IsValidNationalCode(nc)) return S.NC10Digits;
+            try
+            {
+                var dup = EmployeeService.FindByNationalCode(nc);
+                if (dup != null) return S.LabelValue(S.DuplicateInSystem, dup.FullName);
+            }
+            catch { }
+            return null;
+        });
+        LiveValidation.Attach(txtPhone, () =>
+            ImportValidationService.IsValidPhone(txtPhone.Text) ? null : S.PhoneInvalid);
+        LiveValidation.Attach(txtBankAccount, () =>
+            ImportValidationService.IsValidBankAccount(txtBankAccount.Text) ? null : S.BankAccount24Digits);
+        LiveValidation.Attach(txtCompanyCode, () =>
+        {
+            string cc = PersianDigits.ToLatin(txtCompanyCode.Text.Trim());
+            if (cc.Length == 0) return S.CompanyCodeRequired;
+            return !ImportValidationService.IsValidCompanyCode(cc) ? S.CompanyCodeNumeric : null;
+        });
+
         int full = ColW * 4 + FormKit.ColGap * 3;
         txtAddress = s.Field(S.Address, UIFactory.ModernTextBox(0, 0, full), full);
         txtAddress.PlaceholderText = S.PlaceholderAddress;
@@ -313,26 +342,42 @@ public class ImportEmployeesView : UserControl
         if (cmbDept.SelectedItem == null) { Fail(S.SelectDepartment); return; }
 
         var nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
-        if (nc.Length != 10) { Fail(S.NC10Digits); txtNatCode.Focus(); return; }
+        if (nc.Length == 0) { Fail(S.NCRequired); txtNatCode.Focus(); return; }
+        if (!ImportValidationService.IsValidNationalCode(nc)) { Fail(S.NC10Digits); txtNatCode.Focus(); return; }
 
         // National code is the app's only duplicate key — checked before anything is written.
         var existing = EmployeeService.FindByNationalCode(nc);
         if (existing != null) { Fail(S.LabelValue(S.DuplicateInSystem, existing.FullName)); txtNatCode.Focus(); return; }
+
+        string companyCode = PersianDigits.ToLatin(txtCompanyCode.Text.Trim());
+        if (companyCode.Length == 0) { Fail(S.CompanyCodeRequired); txtCompanyCode.Focus(); return; }
+        if (!ImportValidationService.IsValidCompanyCode(companyCode)) { Fail(S.CompanyCodeNumeric); txtCompanyCode.Focus(); return; }
+        if (!ImportValidationService.IsValidPhone(txtPhone.Text))
+        { Fail(S.PhoneInvalid); txtPhone.Focus(); return; }
+        if (!ImportValidationService.IsValidBankAccount(txtBankAccount.Text))
+        { Fail(S.BankAccount24Digits); txtBankAccount.Focus(); return; }
+        if (!UIFactory.TryGetShamsiDate(dtpBirth, out DateTime birthDate))
+        { Fail(S.EnterDate); dtpBirth.Focus(); return; }
+        if (birthDate > DateTime.Today) { Fail(S.BirthInPast); dtpBirth.Focus(); return; }
+        if (!UIFactory.TryGetOptionalShamsiDate(dtpHire, out DateTime? hireDate))
+        { Fail(S.EnterDate); dtpHire.Focus(); return; }
+        if (!UIFactory.TryGetOptionalShamsiDate(dtpMilitaryEnd, out DateTime? militaryEnd))
+        { Fail(S.EnterDate); dtpMilitaryEnd.Focus(); return; }
 
         string[] colors = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         var emp = new Employee
         {
             FirstName = txtFirst.Text.Trim(), LastName = txtLast.Text.Trim(),
             FatherName = txtFather.Text.Trim(), NationalCode = nc,
-            PassportNumber = txtPassport.Text.Trim(), BirthDate = UIFactory.GetShamsiDate(dtpBirth),
+            PassportNumber = txtPassport.Text.Trim(), BirthDate = birthDate,
             Phone = txtPhone.Text.Trim(), BankAccount = txtBankAccount.Text.Trim(),
             Department = cmbDept.Text, Position = txtPosition.Text.Trim(),
-            CompanyCode = txtCompanyCode.Text.Trim(), Address = txtAddress.Text.Trim(),
-            HireDate = UIFactory.GetOptionalShamsiDate(dtpHire), IsActive = chkActive.Checked,
+            CompanyCode = companyCode, Address = txtAddress.Text.Trim(),
+            HireDate = hireDate, IsActive = chkActive.Checked,
             Education = txtEducation.Text.Trim(), AcademicDegree = txtAcademicDegree.Text.Trim(),
             MilitaryServiceStatus = cmbMilitaryStatus.Text,
             MilitaryExemptionType = txtMilitaryExemption.Text.Trim(),
-            MilitaryServiceEndDate = UIFactory.GetOptionalShamsiDate(dtpMilitaryEnd),
+            MilitaryServiceEndDate = militaryEnd,
             AvatarColor = colors[Random.Shared.Next(colors.Length)],
         };
 
@@ -1427,6 +1472,7 @@ public class ImportEmployeesView : UserControl
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
             row.Add(btnOk); row.Add(btnCancel);
+            ResponsiveDialog.Fit(this, 500, Math.Max(500, stack.Y + FormKit.ControlH + FormKit.CardPad));
         }
 
         private sealed class SheetOption(string name, string label)

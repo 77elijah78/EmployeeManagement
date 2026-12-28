@@ -45,21 +45,39 @@ public static class TimeRecordService
         AuthorizationService.DemandAny(AppPermission.ViewDashboard | AppPermission.ManageAttendance);
         var records = FilterByScope(AppSettings.UseMockData ? MockDataStore.TimeRecords : SqlAllRaw()).AsEnumerable();
         if (empId.HasValue) records = records.Where(r => r.EmployeeId == empId.Value);
-        if (!string.IsNullOrEmpty(dept)) records = records.Where(r => r.EmployeeDepartment == dept);
+        if (!string.IsNullOrEmpty(dept)) records = records.Where(r => string.Equals(r.EmployeeDepartment?.Trim(), dept.Trim(), StringComparison.OrdinalIgnoreCase));
         if (from.HasValue) records = records.Where(r => r.RecordDate >= from.Value);
         if (to.HasValue) records = records.Where(r => r.RecordDate <= to.Value);
 
         var list = records.ToList();
         return (
-            list.Where(r => r.Category == "Remote").Sum(r => r.Days),
-            list.Where(r => r.Category == "InCompany").Sum(r => r.Days)
+            list.Where(r => IsRemoteCategory(r.Category)).Sum(r => r.Days),
+            list.Where(r => IsInCompanyCategory(r.Category)).Sum(r => r.Days)
         );
     }
+
+    public static bool IsRemoteCategory(string? category)
+        => string.Equals(category?.Trim(), "Remote", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsInCompanyCategory(string? category)
+        => string.Equals(category?.Trim(), "InCompany", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsValidCategory(string? category)
+        => IsRemoteCategory(category) || IsInCompanyCategory(category);
+
+    public static bool IsValidDays(double days)
+        => double.IsFinite(days) && days > 0 && days <= 366;
 
     public static int Create(TimeRecord rec)
     {
         ArgumentNullException.ThrowIfNull(rec);
         AuthorizationService.Demand(AppPermission.ManageAttendance);
+        if (rec.EmployeeId <= 0) throw new InvalidOperationException(S.SelectEmployee);
+        if (!IsValidCategory(rec.Category)) throw new InvalidOperationException(S.AttendanceType);
+        if (rec.RecordDate == default) throw new InvalidOperationException(S.EnterDate);
+        if (!IsValidDays(rec.Days)) throw new InvalidOperationException(S.EnterValidAttendanceDays);
+        rec.Category = IsRemoteCategory(rec.Category) ? "Remote" : "InCompany";
+        rec.Notes ??= string.Empty;
         DemandEmployeeScope(rec.EmployeeId);
         return AppSettings.UseMockData ? MockCreate(rec) : SqlCreate(rec);
     }
@@ -73,16 +91,21 @@ public static class TimeRecordService
     {
         AuthorizationService.Demand(AppPermission.ManageAttendance);
         ArgumentNullException.ThrowIfNull(updates);
-        var normalized = updates
-            .Where(update => update.EmployeeId > 0
-                && (string.Equals(update.Category, "Remote", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(update.Category, "InCompany", StringComparison.OrdinalIgnoreCase)))
+        List<DailyAttendanceUpdate> source = updates.ToList();
+        foreach (DailyAttendanceUpdate update in source)
+        {
+            if (update.EmployeeId <= 0) throw new InvalidOperationException(S.SelectEmployee);
+            if (!IsValidCategory(update.Category)) throw new InvalidOperationException(S.AttendanceType);
+            if (update.RecordDate == default) throw new InvalidOperationException(S.EnterDate);
+        }
+
+        var normalized = source
             .GroupBy(update => (update.EmployeeId, Date: update.RecordDate.Date))
             .Select(group =>
             {
                 DailyAttendanceUpdate last = group.Last();
                 return new DailyAttendanceUpdate(last.EmployeeId, last.RecordDate.Date,
-                    string.Equals(last.Category, "Remote", StringComparison.OrdinalIgnoreCase) ? "Remote" : "InCompany");
+                    IsRemoteCategory(last.Category) ? "Remote" : "InCompany");
             })
             .ToList();
         foreach (DailyAttendanceUpdate update in normalized) DemandEmployeeScope(update.EmployeeId);
@@ -100,12 +123,22 @@ public static class TimeRecordService
     }
 
     private static List<TimeRecord> FilterByScope(IEnumerable<TimeRecord> records)
-        => records.Where(record => AuthorizationService.CanAccessDepartment(record.EmployeeDepartment)).ToList();
+    {
+        var result = records.Where(record => AuthorizationService.CanAccessDepartment(record.EmployeeDepartment)).ToList();
+        // Older rows may use different casing. Normalize known categories at the read
+        // boundary so summaries and exports agree with the write-side validator.
+        foreach (TimeRecord record in result)
+        {
+            if (IsRemoteCategory(record.Category)) record.Category = "Remote";
+            else if (IsInCompanyCategory(record.Category)) record.Category = "InCompany";
+        }
+        return result;
+    }
 
     private static void DemandEmployeeScope(int employeeId)
     {
         Employee? employee = EmployeeService.GetAllForImportValidation().FirstOrDefault(item => item.Id == employeeId);
-        if (employee is null || !AuthorizationService.CanAccessDepartment(employee.Department))
+        if (employee is null || employee.IsDeleted || !AuthorizationService.CanAccessDepartment(employee.Department))
             throw new UnauthorizedAccessException("به کارمند انتخاب‌شده دسترسی ندارید.");
     }
 
@@ -115,7 +148,10 @@ public static class TimeRecordService
 
     private static List<TimeRecord> MockByDept(string dept, DateTime? from, DateTime? to)
     {
-        var empIds = MockDataStore.Employees.Where(e => e.Department == dept).Select(e => e.Id).ToHashSet();
+        string wanted = dept.Trim();
+        var empIds = MockDataStore.Employees
+            .Where(e => string.Equals(e.Department?.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Id).ToHashSet();
         var q = MockDataStore.TimeRecords.Where(r => empIds.Contains(r.EmployeeId));
         if (from.HasValue) q = q.Where(r => r.RecordDate >= from.Value);
         if (to.HasValue) q = q.Where(r => r.RecordDate <= to.Value);
@@ -185,7 +221,7 @@ public static class TimeRecordService
     private static List<TimeRecord> SqlByDept(string dept, DateTime? from, DateTime? to)
     {
         using var c = DatabaseHelper.GetConnection(); c.Open();
-        var sql = $"{Sel} WHERE e.Department=@D";
+        var sql = $"{Sel} WHERE UPPER(LTRIM(RTRIM(e.Department)))=UPPER(LTRIM(RTRIM(@D)))";
         if (from.HasValue) sql += " AND t.LogDate>=@F";
         if (to.HasValue) sql += " AND t.LogDate<=@T";
         var p = RangeParams(from, to);

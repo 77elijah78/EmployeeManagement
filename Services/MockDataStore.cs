@@ -8,7 +8,9 @@ public static class MockDataStore
 
     public static List<AppUser> Users { get; } =
     [
-        new() { Id=1, Username="admin", PasswordHash="", FullName="System Administrator", Role="Root", IsRoot=true,
+        // Development/demo mode only. The hash is for the documented local demo password;
+        // production always uses SQL Server and never falls back to this account.
+        new() { Id=1, Username="admin", PasswordHash="$2a$12$63FrF9kOuvsRfdO3vChLJ.v30APgOnqGwZKUK77yfYEV41fodDrpG", FullName="System Administrator", Role="Root", IsRoot=true,
                 Permissions="All", DepartmentScopes="[]", CreatedAt=new(2025,1,1) }
     ];
 

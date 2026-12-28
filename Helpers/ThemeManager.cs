@@ -3,16 +3,18 @@ using System.Runtime.InteropServices;
 
 namespace EmployeeManagement.Helpers;
 
-/// <summary>Classic light theme — light gray page, white surfaces, dark text, classic Office-blue accent.</summary>
+/// <summary>Soft light theme with white surfaces, slate text, and an indigo action accent.</summary>
 public static class ThemeManager
 {
     // ── Backgrounds ───────────────────────────────────────────
-    public static readonly Color BackDark       = Color.FromArgb(241, 243, 246);
+    public static readonly Color BackDark       = Color.FromArgb(244, 247, 251);
     public static readonly Color BackMedium     = Color.FromArgb(255, 255, 255);
     public static readonly Color BackCard        = Color.FromArgb(255, 255, 255);
-    public static readonly Color BackCardHover   = Color.FromArgb(229, 231, 236);
+    public static readonly Color BackCardHover   = Color.FromArgb(238, 242, 255);
     public static readonly Color BackInput       = Color.FromArgb(255, 255, 255);
-    public static readonly Color BackSurface     = Color.FromArgb(248, 249, 251);
+    public static readonly Color BackSurface     = Color.FromArgb(249, 251, 255);
+    public static readonly Color BackSidebar     = Color.FromArgb(252, 253, 255);
+    public static readonly Color BackHeader      = Color.FromArgb(255, 255, 255);
 
     // ── Row outcome tints (grids that report validation) ──
     /// <summary>Row that failed validation.</summary>
@@ -24,34 +26,32 @@ public static class ThemeManager
 
     /// <summary>Table header and row-number gutter. A shade darker than a row so the header
     /// reads as a separate surface without needing a heavy border.</summary>
-    public static readonly Color GridHeader      = Color.FromArgb(233, 235, 239);
+    public static readonly Color GridHeader      = Color.FromArgb(237, 241, 248);
 
     // ── Accent ────────────────────────────────────────────────
-    public static readonly Color Accent          = Color.FromArgb(46, 117, 182);  // #2E75B6
-    // A darker hover keeps primary actions formal and avoids the bright, playful glow the
-    // previous lighter-blue hover created around selected buttons.
-    public static readonly Color AccentHover     = Color.FromArgb(37, 95, 145);   // #255F91
-    public static readonly Color AccentDeep      = Color.FromArgb(31, 78, 121);   // #1F4E79
+    public static readonly Color Accent          = Color.FromArgb(79, 70, 229);   // #4F46E5
+    // A darker hover keeps primary actions formal and avoids a bright, playful glow.
+    public static readonly Color AccentHover     = Color.FromArgb(67, 56, 202);   // #4338CA
+    public static readonly Color AccentDeep      = Color.FromArgb(49, 46, 129);   // #312E81
+    public static readonly Color AccentSoft      = Color.FromArgb(238, 240, 255); // #EEF0FF
 
     // ── Status ────────────────────────────────────────────────
-    public static readonly Color Success         = Color.FromArgb(84, 130, 53);
-    public static readonly Color Warning         = Color.FromArgb(191, 144, 0);
-    public static readonly Color Danger          = Color.FromArgb(192, 0, 0);
+    public static readonly Color Success         = Color.FromArgb(22, 163, 74);
+    public static readonly Color Warning         = Color.FromArgb(217, 119, 6);
+    public static readonly Color Danger          = Color.FromArgb(220, 38, 38);
 
     // ── Text ──────────────────────────────────────────────────
-    public static readonly Color TextPrimary     = Color.FromArgb(31, 31, 31);
-    public static readonly Color TextSecondary   = Color.FromArgb(89, 89, 89);
+    public static readonly Color TextPrimary     = Color.FromArgb(15, 23, 42);
+    public static readonly Color TextSecondary   = Color.FromArgb(71, 85, 105);
     // Muted text still needs enough contrast to be readable at the app's compact caption sizes.
-    public static readonly Color TextMuted       = Color.FromArgb(112, 112, 112);
+    public static readonly Color TextMuted       = Color.FromArgb(100, 116, 139);
 
     // ── Borders ───────────────────────────────────────────────
-    // Cool slate-blue outlines replace the earlier violet treatment. They read as more
-    // restrained and administrative on white forms, while the deep navy focus state remains
-    // unmistakable without competing with the Office-blue action buttons.
+    // Cool slate outlines keep inputs quiet; the indigo focus ring matches the action accent.
     public static readonly Color Border          = Color.FromArgb(196, 207, 219); // #C4CFDB
     public static readonly Color BorderLight     = Color.FromArgb(222, 228, 235); // #DEE4EB
     public static readonly Color InputBorder     = Color.FromArgb(126, 145, 165); // #7E91A5
-    public static readonly Color InputFocusBorder = Color.FromArgb(31, 78, 121);  // #1F4E79
+    public static readonly Color InputFocusBorder = AccentDeep;
 
     // ── Button states ──────────────────────────────────────────
     // Secondary buttons use quiet blue-gray surfaces rather than a generic gray flash. The
@@ -60,9 +60,9 @@ public static class ThemeManager
     public static readonly Color ButtonSecondaryHover          = Color.FromArgb(237, 243, 248); // #EDF3F8
     public static readonly Color ButtonSecondaryPressed        = Color.FromArgb(221, 232, 241); // #DDE8F1
     public static readonly Color ButtonSecondaryHoverBorder    = Color.FromArgb(93, 120, 147);  // #5D7893
-    public static readonly Color ButtonSecondaryPressedBorder  = Color.FromArgb(31, 78, 121);   // #1F4E79
+    public static readonly Color ButtonSecondaryPressedBorder  = AccentDeep;
     public static readonly Color ButtonDisabled                = Color.FromArgb(241, 244, 247); // #F1F4F7
-    public static readonly Color ButtonSelected                = Color.FromArgb(231, 240, 248); // #E7F0F8
+    public static readonly Color ButtonSelected                = AccentSoft;
 
     public static readonly Color Transparent     = Color.Transparent;
 

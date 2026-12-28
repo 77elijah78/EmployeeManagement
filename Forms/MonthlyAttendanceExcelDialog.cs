@@ -103,6 +103,15 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         Place(txtHeaderRow, y + headerLabel.Height + FormKit.LabelGap, third, FormKit.CardPad);
         Place(txtDataStartRow, y + dataLabel.Height + FormKit.LabelGap, third, middleMargin);
         Place(txtDataEndRow, y + endLabel.Height + FormKit.LabelGap, third, leftMargin);
+        LiveValidation.Attach(txtHeaderRow, () =>
+            !TryParseOptionalPositive(txtHeaderRow.Text, out int value) || value <= 0
+                ? S.InvalidPositiveNumber : null, showMessage: false);
+        LiveValidation.Attach(txtDataStartRow, () =>
+            !TryParseOptionalPositive(txtDataStartRow.Text, out int value) || value <= 0
+                ? S.InvalidPositiveNumber : null, showMessage: false);
+        LiveValidation.Attach(txtDataEndRow, () =>
+            !TryParseOptionalPositive(txtDataEndRow.Text, out _)
+                ? S.MonthlyAttendanceInvalidEndRow : null, showMessage: false);
         y += Math.Max(headerLabel.Height, Math.Max(dataLabel.Height, endLabel.Height))
              + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
@@ -134,7 +143,10 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         actions.Add(btnConfirm);
         actions.Add(btnCancel);
 
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, y + FormKit.ControlH + FormKit.CardPad);
+        int designWidth = ContentW + FormKit.CardPad * 2;
+        int designHeight = y + FormKit.ControlH + FormKit.CardPad;
+        ClientSize = new Size(designWidth, designHeight);
+        ResponsiveDialog.Fit(this, designWidth, designHeight);
     }
 
     private void ApplyInitialLayout()
@@ -228,8 +240,18 @@ public sealed class MonthlyAttendanceExcelDialog : Form
             return;
         }
 
-        int headerRow = ParsePositive(txtHeaderRow.Text, 1);
-        int dataStartRow = ParsePositive(txtDataStartRow.Text, 2);
+        if (!TryParseOptionalPositive(txtHeaderRow.Text, out int headerRow) || headerRow <= 0)
+        {
+            ShowInfo(S.InvalidPositiveNumber, ThemeManager.Danger);
+            txtHeaderRow.Focus();
+            return;
+        }
+        if (!TryParseOptionalPositive(txtDataStartRow.Text, out int dataStartRow) || dataStartRow <= 0)
+        {
+            ShowInfo(S.InvalidPositiveNumber, ThemeManager.Danger);
+            txtDataStartRow.Focus();
+            return;
+        }
         if (!TryParseOptionalPositive(txtDataEndRow.Text, out int dataEndRow))
         {
             ShowInfo(S.MonthlyAttendanceInvalidEndRow, ThemeManager.Danger);
@@ -286,9 +308,6 @@ public sealed class MonthlyAttendanceExcelDialog : Form
         input.TextAlign = HorizontalAlignment.Center;
         return input;
     }
-
-    private static int ParsePositive(string? value, int fallback)
-        => int.TryParse(PersianDigits.ToLatin(value).Trim(), out int parsed) && parsed > 0 ? parsed : fallback;
 
     private static bool TryParseOptionalPositive(string? value, out int parsed)
     {

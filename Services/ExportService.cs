@@ -137,14 +137,14 @@ public static class ExportService
         {
             int col = ExportColumnLayout.ColumnOf(columns[i], i, columnPositions);
             var header = ws.Cell(1, col);
-            header.Value = ReportTemplateService.FriendlyFieldName(columns[i]);
+            header.SetSafeText(ReportTemplateService.FriendlyFieldName(columns[i]));
             header.Style.Font.Bold = true;
             header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             header.Style.Font.FontColor = XLColor.White;
         }
         for (int r = 0; r < employees.Count; r++)
             for (int c = 0; c < columns.Count; c++)
-                ws.Cell(r + 2, ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).Value = GetEmployeeField(employees[r], columns[c]);
+                ws.Cell(r + 2, ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).SetSafeText(GetEmployeeField(employees[r], columns[c]));
         ws.Columns().AdjustToContents();
         ExcelOutputLayout.ApplyPersianLayout(wb);
         wb.SaveAs(filePath);
@@ -221,7 +221,7 @@ public static class ExportService
 
         var titleRange = ws.Range(1, 1, 1, columnCount);
         titleRange.Merge();
-        ws.Cell(1, 1).Value = title;
+        ws.Cell(1, 1).SetSafeText(title);
         titleRange.Style.Font.Bold = true;
         titleRange.Style.Font.FontSize = 15;
         titleRange.Style.Font.FontColor = XLColor.White;
@@ -232,13 +232,13 @@ public static class ExportService
 
         var periodRange = ws.Range(2, 1, 2, columnCount);
         periodRange.Merge();
-        ws.Cell(2, 1).Value = $"{S.ReportPeriod}: {periodDescription ?? S.AllTime}";
+        ws.Cell(2, 1).SetSafeText($"{S.ReportPeriod}: {periodDescription ?? S.AllTime}");
         periodRange.Style.Font.FontColor = XLColor.FromArgb(65, 85, 116);
         periodRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
         var generatedRange = ws.Range(3, 1, 3, columnCount);
         generatedRange.Merge();
-        ws.Cell(3, 1).Value = $"{S.ReportCreatedAt}: {ShamsiDate.ToShamsiDateTime(DateTime.Now)}   |   {S.RecordCount}: {PersianDigits.ToPersian(orderedRecords.Count.ToString())}";
+        ws.Cell(3, 1).SetSafeText($"{S.ReportCreatedAt}: {ShamsiDate.ToShamsiDateTime(DateTime.Now)}   |   {S.RecordCount}: {PersianDigits.ToPersian(orderedRecords.Count.ToString())}");
         generatedRange.Style.Font.FontColor = XLColor.FromArgb(95, 112, 140);
         generatedRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
@@ -246,7 +246,7 @@ public static class ExportService
         for (int column = 0; column < detailFields.Length; column++)
         {
             var cell = ws.Cell(detailsHeaderRow, ColumnFor(column));
-            cell.Value = detailFields[column].Header;
+            cell.SetSafeText(detailFields[column].Header);
             cell.Style.Font.Bold = true;
             cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             cell.Style.Font.FontColor = XLColor.White;
@@ -262,7 +262,7 @@ public static class ExportService
             {
                 var cell = ws.Cell(sheetRow, ColumnFor(c));
                 if (detailFields[c].Apply is { } apply) apply(cell, record);
-                else cell.Value = detailFields[c].Value(record);
+                else cell.SetSafeText(detailFields[c].Value(record));
             }
             ws.Row(sheetRow).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         }
@@ -285,7 +285,7 @@ public static class ExportService
         int employeeSummaryTitleRow = totalsStartRow + 5;
         var summaryTitleRange = ws.Range(employeeSummaryTitleRow, 1, employeeSummaryTitleRow, 5);
         summaryTitleRange.Merge();
-        ws.Cell(employeeSummaryTitleRow, 1).Value = S.EmployeeDaySummary;
+        ws.Cell(employeeSummaryTitleRow, 1).SetSafeText(S.EmployeeDaySummary);
         summaryTitleRange.Style.Font.Bold = true;
         summaryTitleRange.Style.Font.FontColor = XLColor.White;
         summaryTitleRange.Style.Fill.BackgroundColor = XLColor.FromArgb(50, 95, 156);
@@ -296,7 +296,7 @@ public static class ExportService
         for (int column = 0; column < employeeHeaders.Length; column++)
         {
             var cell = ws.Cell(employeeHeaderRow, column + 1);
-            cell.Value = employeeHeaders[column];
+            cell.SetSafeText(employeeHeaders[column]);
             cell.Style.Font.Bold = true;
             cell.Style.Fill.BackgroundColor = XLColor.FromArgb(91, 132, 184);
             cell.Style.Font.FontColor = XLColor.White;
@@ -308,8 +308,8 @@ public static class ExportService
         {
             var summary = employeeSummaries[row];
             int sheetRow = employeeDataStart + row;
-            ws.Cell(sheetRow, 1).Value = summary.EmployeeName;
-            ws.Cell(sheetRow, 2).Value = summary.Department;
+            ws.Cell(sheetRow, 1).SetSafeText(summary.EmployeeName);
+            ws.Cell(sheetRow, 2).SetSafeText(summary.Department);
             ws.Cell(sheetRow, 3).Value = summary.RemoteDays;
             ws.Cell(sheetRow, 4).Value = summary.InCompanyDays;
             ws.Cell(sheetRow, 5).Value = summary.TotalDays;
@@ -447,8 +447,8 @@ public static class ExportService
                   .Select(group => new TimeEmployeeSummary(
                       group.Key.EmployeeName,
                       group.Key.EmployeeDepartment,
-                      group.Where(record => record.Category == "Remote").Sum(record => record.Days),
-                      group.Where(record => record.Category == "InCompany").Sum(record => record.Days),
+                      group.Where(record => TimeRecordService.IsRemoteCategory(record.Category)).Sum(record => record.Days),
+                      group.Where(record => TimeRecordService.IsInCompanyCategory(record.Category)).Sum(record => record.Days),
                       group.Sum(record => record.Days)))
                   .OrderBy(summary => summary.Department)
                   .ThenBy(summary => summary.EmployeeName)
@@ -456,12 +456,12 @@ public static class ExportService
 
     private static (double RemoteDays, double InCompanyDays, double TotalDays) GetTimeTotals(IEnumerable<TimeRecord> records)
     {
-        double remoteDays = records.Where(record => record.Category == "Remote").Sum(record => record.Days);
-        double inCompanyDays = records.Where(record => record.Category == "InCompany").Sum(record => record.Days);
+        double remoteDays = records.Where(record => TimeRecordService.IsRemoteCategory(record.Category)).Sum(record => record.Days);
+        double inCompanyDays = records.Where(record => TimeRecordService.IsInCompanyCategory(record.Category)).Sum(record => record.Days);
         return (remoteDays, inCompanyDays, remoteDays + inCompanyDays);
     }
 
-    private static string CategoryLabel(string category) => category == "Remote" ? S.Remote : S.InCompany;
+    private static string CategoryLabel(string category) => TimeRecordService.IsRemoteCategory(category) ? S.Remote : S.InCompany;
 
     private static string FormatDayCount(double value)
         => PersianDigits.ToPersian(value.ToString("0.##", CultureInfo.InvariantCulture));
@@ -470,7 +470,7 @@ public static class ExportService
     {
         var labelCell = worksheet.Cell(row, 1);
         var valueCell = worksheet.Cell(row, 2);
-        labelCell.Value = label;
+        labelCell.SetSafeText(label);
         valueCell.Value = value;
         bool emphasis = bold || label == S.TotalDays;
         labelCell.Style.Font.Bold = emphasis;

@@ -87,6 +87,7 @@ public class ReportTemplateDialog : Form
 
         BuildUI(reportTitle);
         ApplyLayoutToInputs();
+        ResponsiveDialog.Fit(this, 900, 760);
     }
 
     /// <summary>
@@ -227,6 +228,34 @@ public class ReportTemplateDialog : Form
             TextAlign = ContentAlignment.MiddleRight,
         };
         setupPanel.Controls.Add(lblSheetHint);
+
+        // Compact layout: use the red in-field frame and tooltip rather than labels that
+        // would overlap the adjacent setup controls.
+        LiveValidation.Attach(txtTemplatePath, () =>
+        {
+            string path = txtTemplatePath.Text.Trim();
+            if (path.Length == 0) return S.TemplateFileRequired;
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            return extension is ".xlsx" or ".doc" or ".docx"
+                ? null : S.TemplateFileRequired;
+        }, showMessage: false);
+        LiveValidation.Attach(txtStartRow, () =>
+            !TryParseOptionalPositive(txtStartRow.Text, out int value) || value <= 0
+                ? S.InvalidPositiveNumber : null, showMessage: false);
+        LiveValidation.Attach(txtStartColumn, () =>
+            !TryParseColumn(txtStartColumn.Text, out _) ? S.InvalidPositiveNumber : null, showMessage: false);
+        LiveValidation.Attach(txtFieldDefinitionRow, () =>
+            !TryParseOptionalPositive(txtFieldDefinitionRow.Text, out _)
+                ? S.InvalidTemplateFieldRow : null, showMessage: false);
+        LiveValidation.Attach(txtEndRow, () =>
+            !TryParseOptionalPositive(txtEndRow.Text, out _)
+                ? S.InvalidTemplateDataEnd : null, showMessage: false);
+        LiveValidation.Attach(txtMinimumRows, () =>
+            !TryParseOptionalPositive(txtMinimumRows.Text, out int value) || value <= 0
+                ? S.InvalidPositiveNumber : null, showMessage: false);
+        LiveValidation.Attach(txtMaximumRows, () =>
+            !TryParseOptionalPositive(txtMaximumRows.Text, out int value) || value <= 0
+                ? S.InvalidPositiveNumber : null, showMessage: false);
     }
 
     private void BuildFieldPanel()
@@ -604,12 +633,24 @@ public class ReportTemplateDialog : Form
         }
 
         bool isExcel = ReportTemplateService.IsExcelTemplate(path);
-        int startRow = ParsePositive(txtStartRow.Text, 2);
-        int startColumn = ParseColumn(txtStartColumn.Text, 1);
-        int minimum = ParsePositive(txtMinimumRows.Text, 1);
-        int maximum = ParsePositive(txtMaximumRows.Text, 50);
+        int startRow = 2;
+        int startColumn = 1;
+        int minimum = 1;
+        int maximum = 50;
         int fieldDefinitionRow = 0;
         int endRow = 0;
+
+        if (isExcel)
+        {
+            if (!TryParseOptionalPositive(txtStartRow.Text, out startRow) || startRow <= 0)
+            { SetStatus(S.InvalidPositiveNumber); txtStartRow.Focus(); return; }
+            if (!TryParseColumn(txtStartColumn.Text, out startColumn))
+            { SetStatus(S.InvalidPositiveNumber); txtStartColumn.Focus(); return; }
+            if (!TryParseOptionalPositive(txtMinimumRows.Text, out minimum) || minimum <= 0)
+            { SetStatus(S.InvalidPositiveNumber); txtMinimumRows.Focus(); return; }
+            if (!TryParseOptionalPositive(txtMaximumRows.Text, out maximum) || maximum <= 0)
+            { SetStatus(S.InvalidPositiveNumber); txtMaximumRows.Focus(); return; }
+        }
 
         if (isExcel && !TryParseOptionalPositive(txtFieldDefinitionRow.Text, out fieldDefinitionRow))
         {
@@ -681,9 +722,6 @@ public class ReportTemplateDialog : Form
         lblStatus.Text = text;
     }
 
-    private static int ParsePositive(string? text, int fallback)
-        => int.TryParse(PersianDigits.ToLatin(text).Trim(), out int value) && value > 0 ? value : fallback;
-
     private static bool TryParseOptionalPositive(string? text, out int value)
     {
         string raw = PersianDigits.ToLatin(text).Trim();
@@ -695,17 +733,30 @@ public class ReportTemplateDialog : Form
         return int.TryParse(raw, out value) && value > 0;
     }
 
-    private static int ParseColumn(string? text, int fallback)
+    private static bool TryParseColumn(string? text, out int value)
     {
+        value = 0;
         string raw = PersianDigits.ToLatin(text).Trim().ToUpperInvariant();
-        if (int.TryParse(raw, out int numeric) && numeric > 0) return numeric;
-        int result = 0;
-        foreach (char character in raw)
+        if (raw.Length == 0) return false;
+        if (int.TryParse(raw, out int numeric) && numeric > 0)
         {
-            if (character is < 'A' or > 'Z') return fallback;
-            result = checked(result * 26 + (character - 'A' + 1));
+            value = numeric;
+            return true;
         }
-        return result > 0 ? result : fallback;
+
+        try
+        {
+            int result = 0;
+            foreach (char character in raw)
+            {
+                if (character is < 'A' or > 'Z') return false;
+                result = checked(result * 26 + (character - 'A' + 1));
+            }
+            if (result <= 0) return false;
+            value = result;
+            return true;
+        }
+        catch (OverflowException) { return false; }
     }
 
     private static string ExcelColumnName(int index)

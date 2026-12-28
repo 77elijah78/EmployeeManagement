@@ -387,7 +387,7 @@ public class EmployeesView : UserControl
                                    e.Department.Contains(s, StringComparison.OrdinalIgnoreCase) ||
                                    e.Education.Contains(s, StringComparison.OrdinalIgnoreCase) ||
                                    e.AcademicDegree.Contains(s, StringComparison.OrdinalIgnoreCase));
-        if (cmbDept.SelectedIndex > 0) list = list.Where(e => e.Department == cmbDept.Text);
+        if (cmbDept.SelectedIndex > 0) list = list.Where(e => string.Equals(e.Department?.Trim(), cmbDept.Text.Trim(), StringComparison.OrdinalIgnoreCase));
         if (cmbStatus.SelectedIndex == 1) list = list.Where(e => e.IsActive);
         else if (cmbStatus.SelectedIndex == 2) list = list.Where(e => !e.IsActive);
         var filtered = list.ToList();
@@ -556,6 +556,7 @@ public class EmployeesView : UserControl
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
             var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
             row.Add(btnOk); row.Add(btnCancel);
+            ResponsiveDialog.Fit(this, 460, Math.Max(520, stack.Y + FormKit.ControlH + FormKit.CardPad));
         }
 
         private sealed class ColumnOption(ColumnDef def)

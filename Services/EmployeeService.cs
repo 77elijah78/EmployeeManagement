@@ -74,6 +74,8 @@ public static class EmployeeService
         AuthorizationService.DemandAny(AppPermission.ManageEmployees | AppPermission.ImportData);
         DemandDepartmentScope(emp.Department);
         NormalizeMachineReadableDigits(emp);
+        ValidateContactFields(emp);
+        EnsureNationalCodeUnique(emp);
         return AppSettings.UseMockData ? MockCreate(emp) : SqlCreate(emp);
     }
 
@@ -81,10 +83,35 @@ public static class EmployeeService
     {
         ArgumentNullException.ThrowIfNull(emp);
         AuthorizationService.Demand(AppPermission.ManageEmployees);
-        DemandEmployeeScope(emp.Id);
+        DemandEmployeeScope(emp.Id, requireDeleted: false);
         DemandDepartmentScope(emp.Department);
         NormalizeMachineReadableDigits(emp);
+        ValidateContactFields(emp);
+        EnsureNationalCodeUnique(emp);
         if (AppSettings.UseMockData) MockUpdate(emp); else SqlUpdate(emp);
+    }
+
+    /// <summary>
+    /// The national code is the one globally unique identity (see
+    /// <see cref="ImportValidationService"/>). Enforce it here, not only in the UI, so no
+    /// caller can write a second employee with the same code — the database only has a
+    /// non-unique index, so without this guard a duplicate saves silently. The employee
+    /// being updated is excluded: keeping your own code is not a duplicate. Deleted
+    /// records are included on purpose (via <see cref="FindByNationalCode"/>): the user
+    /// should restore the original record rather than create a second identity.
+    /// </summary>
+    private static void EnsureNationalCodeUnique(Employee emp)
+    {
+        string nc = ImportValidationService.NormalizeNationalCode(emp.NationalCode);
+        if (nc.Length == 0) throw new InvalidOperationException(S.NCRequired);
+        if (!ImportValidationService.IsValidNationalCode(nc))
+            throw new InvalidOperationException(S.NC10Digits);
+        // Store one canonical representation so subsequent duplicate checks and SQL queries
+        // cannot disagree because of Persian digits, spaces, hyphens, or tabs.
+        emp.NationalCode = nc;
+        Employee? duplicate = FindByNationalCode(nc);
+        if (duplicate is not null && duplicate.Id != emp.Id)
+            throw new InvalidOperationException(S.LabelValue(S.DuplicateInSystem, duplicate.FullName));
     }
 
     /// <summary>
@@ -94,14 +121,14 @@ public static class EmployeeService
     public static void Delete(int id)
     {
         AuthorizationService.Demand(AppPermission.DeleteEmployees);
-        DemandEmployeeScope(id);
+        DemandEmployeeScope(id, requireDeleted: false);
         if (AppSettings.UseMockData) MockDelete(id); else SqlDelete(id);
     }
 
     public static void Restore(int id)
     {
         AuthorizationService.Demand(AppPermission.DeleteEmployees);
-        DemandEmployeeScope(id);
+        DemandEmployeeScope(id, requireDeleted: true);
         if (AppSettings.UseMockData) MockRestore(id); else SqlRestore(id);
     }
 
@@ -113,7 +140,7 @@ public static class EmployeeService
     public static void PermanentlyDelete(int id)
     {
         AuthorizationService.Demand(AppPermission.DeleteEmployees);
-        DemandEmployeeScope(id);
+        DemandEmployeeScope(id, requireDeleted: true);
         if (AppSettings.UseMockData) MockPermanentlyDelete(id); else SqlPermanentlyDelete(id);
     }
 
@@ -150,10 +177,12 @@ public static class EmployeeService
             throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
     }
 
-    private static void DemandEmployeeScope(int id)
+    private static void DemandEmployeeScope(int id, bool? requireDeleted = null)
     {
         Employee? employee = GetAllForImportValidation().FirstOrDefault(item => item.Id == id);
-        if (employee is null || !AuthorizationService.CanAccessDepartment(employee.Department))
+        if (employee is null
+            || (requireDeleted.HasValue && employee.IsDeleted != requireDeleted.Value)
+            || !AuthorizationService.CanAccessDepartment(employee.Department))
             throw new UnauthorizedAccessException("به این کارمند دسترسی ندارید.");
     }
 
@@ -164,11 +193,22 @@ public static class EmployeeService
     /// </summary>
     private static void NormalizeMachineReadableDigits(Employee emp)
     {
-        emp.NationalCode = PersianDigits.ToLatin(emp.NationalCode);
+        emp.NationalCode = ImportValidationService.NormalizeNationalCode(emp.NationalCode);
         emp.PassportNumber = PersianDigits.ToLatin(emp.PassportNumber);
         emp.Phone = PersianDigits.ToLatin(emp.Phone);
         emp.BankAccount = PersianDigits.ToLatin(emp.BankAccount);
         emp.CompanyCode = PersianDigits.ToLatin(emp.CompanyCode);
+    }
+
+    /// <summary>Applies the same optional-contact format rules as the import and employee UI.</summary>
+    private static void ValidateContactFields(Employee emp)
+    {
+        if (!ImportValidationService.IsValidPhone(emp.Phone))
+            throw new InvalidOperationException(S.LabelValue(S.Phone, S.PhoneInvalid));
+        if (!ImportValidationService.IsValidBankAccount(emp.BankAccount))
+            throw new InvalidOperationException(S.LabelValue(S.BankAccount, S.BankAccount24Digits));
+        if (!string.IsNullOrWhiteSpace(emp.CompanyCode) && !ImportValidationService.IsValidCompanyCode(emp.CompanyCode))
+            throw new InvalidOperationException(S.LabelValue(S.CompanyCode, S.CompanyCodeNumeric));
     }
 
     // ════════════════════ MOCK ════════════════════
@@ -182,7 +222,8 @@ public static class EmployeeService
             .ThenBy(employee => employee.FirstName).ThenBy(employee => employee.LastName).ToList();
 
     private static List<Employee> MockGetByDept(string department)
-        => MockDataStore.Employees.Where(employee => !employee.IsDeleted && employee.Department == department)
+        => MockDataStore.Employees.Where(employee => !employee.IsDeleted
+            && string.Equals(employee.Department?.Trim(), department?.Trim(), StringComparison.OrdinalIgnoreCase))
             .OrderBy(employee => employee.FirstName).ToList();
 
     private static List<Employee> MockSearch(string query)
@@ -261,7 +302,8 @@ public static class EmployeeService
             Id = department.Id,
             Name = department.Name,
             ColorHex = department.ColorHex,
-            EmployeeCount = MockDataStore.Employees.Count(employee => !employee.IsDeleted && employee.Department == department.Name),
+            EmployeeCount = MockDataStore.Employees.Count(employee => !employee.IsDeleted
+                && string.Equals(employee.Department?.Trim(), department.Name?.Trim(), StringComparison.OrdinalIgnoreCase)),
         }).OrderBy(department => department.Name).ToList();
 
     // ════════════════════ SQL ════════════════════
@@ -296,7 +338,7 @@ public static class EmployeeService
     {
         using var connection = OpenSqlConnection();
         return connection.Query<Employee>(
-            "SELECT * FROM dbo.Employees WHERE IsDeleted=0 AND Department=@Department ORDER BY FirstName,LastName",
+            "SELECT * FROM dbo.Employees WHERE IsDeleted=0 AND UPPER(LTRIM(RTRIM(Department)))=UPPER(LTRIM(RTRIM(@Department))) ORDER BY FirstName,LastName",
             new { Department = department }).AsList();
     }
 
@@ -330,9 +372,13 @@ public static class EmployeeService
     private static Employee? SqlFindByNationalCode(string nationalCode)
     {
         using var connection = OpenSqlConnection();
-        return connection.QueryFirstOrDefault<Employee>(
-            "SELECT TOP 1 * FROM dbo.Employees WHERE REPLACE(REPLACE(ISNULL(NationalCode,''),' ',''),'-','')=@NationalCode",
-            new { NationalCode = nationalCode });
+        // Normalize in the same place as mock mode. SQL REPLACE alone cannot convert
+        // Persian/Arabic digits or tabs in rows written by older versions, which would
+        // let a duplicate through only in production.
+        return connection.Query<Employee>("SELECT * FROM dbo.Employees").AsList()
+            .FirstOrDefault(employee => string.Equals(
+                ImportValidationService.NormalizeNationalCode(employee.NationalCode),
+                nationalCode, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -472,9 +518,14 @@ public static class EmployeeService
         using var transaction = connection.BeginTransaction();
         try
         {
-            const string deletedIds = "SELECT Id FROM dbo.Employees WHERE IsDeleted=1";
-            connection.Execute($"DELETE FROM dbo.TimeLogs WHERE EmployeeId IN ({deletedIds})", transaction: transaction);
-            connection.Execute($"DELETE FROM dbo.Orders WHERE EmployeeId IN ({deletedIds})", transaction: transaction);
+            // Keep the identifier selection in SQL as a fixed subquery. No SQL text is
+            // assembled from a list of values, even when that list is integer-derived.
+            connection.Execute(
+                "DELETE FROM dbo.TimeLogs WHERE EmployeeId IN (SELECT Id FROM dbo.Employees WHERE IsDeleted=1)",
+                transaction: transaction);
+            connection.Execute(
+                "DELETE FROM dbo.Orders WHERE EmployeeId IN (SELECT Id FROM dbo.Employees WHERE IsDeleted=1)",
+                transaction: transaction);
             connection.Execute("DELETE FROM dbo.Employees WHERE IsDeleted=1", transaction: transaction);
             transaction.Commit();
         }
@@ -490,7 +541,7 @@ public static class EmployeeService
         using var connection = OpenSqlConnection();
         return connection.Query<Department>(
             @"SELECT d.Id,d.Name,d.ColorHex,
-                     (SELECT COUNT(*) FROM dbo.Employees e WHERE e.Department=d.Name AND e.IsDeleted=0) AS EmployeeCount
+                     (SELECT COUNT(*) FROM dbo.Employees e WHERE UPPER(LTRIM(RTRIM(e.Department)))=UPPER(LTRIM(RTRIM(d.Name))) AND e.IsDeleted=0) AS EmployeeCount
               FROM dbo.Departments d
               ORDER BY d.Name").AsList();
     }

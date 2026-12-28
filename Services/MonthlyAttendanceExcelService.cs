@@ -250,7 +250,7 @@ public static class MonthlyAttendanceExcelService
                 string value = day <= month.DaysInMonth && symbols.TryGetValue((employee.Id, day), out string? mark)
                     ? mark
                     : string.Empty;
-                sheet.Cell(row, column).Value = value;
+                sheet.Cell(row, column).SetSafeText(value);
                 if (!string.IsNullOrEmpty(value)) result.AttendanceMarksWritten++;
             }
             result.EmployeeRowsWritten++;
@@ -559,11 +559,11 @@ public static class MonthlyAttendanceExcelService
 
     private static void WriteIdentityCells(IXLWorksheet sheet, int row, GridHeaders headers, Employee employee)
     {
-        if (headers.FirstNameColumn.HasValue) sheet.Cell(row, headers.FirstNameColumn.Value).Value = employee.FirstName;
-        if (headers.LastNameColumn.HasValue) sheet.Cell(row, headers.LastNameColumn.Value).Value = employee.LastName;
-        if (headers.FullNameColumn.HasValue) sheet.Cell(row, headers.FullNameColumn.Value).Value = employee.FullName;
+        if (headers.FirstNameColumn.HasValue) sheet.Cell(row, headers.FirstNameColumn.Value).SetSafeText(employee.FirstName);
+        if (headers.LastNameColumn.HasValue) sheet.Cell(row, headers.LastNameColumn.Value).SetSafeText(employee.LastName);
+        if (headers.FullNameColumn.HasValue) sheet.Cell(row, headers.FullNameColumn.Value).SetSafeText(employee.FullName);
         if (headers.NationalCodeColumn.HasValue)
-            sheet.Cell(row, headers.NationalCodeColumn.Value).Value = PersianDigits.ToPersian(employee.NationalCode);
+            sheet.Cell(row, headers.NationalCodeColumn.Value).SetSafeText(PersianDigits.ToPersian(employee.NationalCode));
     }
 
     private static Dictionary<(int EmployeeId, int Day), string> BuildMonthSymbols(IEnumerable<TimeRecord> records,
@@ -731,11 +731,11 @@ public static class MonthlyAttendanceExcelService
             ? S.MonthlyAttendanceDefaultSheet
             : layout.SheetName;
         IXLWorksheet sheet = workbook.Worksheets.Add(sheetName);
-        sheet.Cell(layout.HeaderRow, 1).Value = S.FirstName;
-        sheet.Cell(layout.HeaderRow, 2).Value = S.LastName;
-        sheet.Cell(layout.HeaderRow, 3).Value = S.NationalCode;
+        sheet.Cell(layout.HeaderRow, 1).SetSafeText(S.FirstName);
+        sheet.Cell(layout.HeaderRow, 2).SetSafeText(S.LastName);
+        sheet.Cell(layout.HeaderRow, 3).SetSafeText(S.NationalCode);
         for (int day = 1; day <= 31; day++)
-            sheet.Cell(layout.HeaderRow, day + 3).Value = PersianDigits.ToPersian(day.ToString());
+            sheet.Cell(layout.HeaderRow, day + 3).SetSafeText(PersianDigits.ToPersian(day.ToString()));
         sheet.Row(layout.HeaderRow).Style.Font.Bold = true;
         return workbook;
     }

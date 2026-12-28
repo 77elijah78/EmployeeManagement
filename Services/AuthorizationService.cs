@@ -35,47 +35,41 @@ public static class AuthorizationService
     ];
 
     /// <summary>
-    /// The seeded <c>admin</c> is the root identity on installations upgraded from older schema.
-    /// Newly created accounts can be Administrators in name, but cannot become root through role
-    /// text alone.
+    /// Root is granted only by the database's explicit <c>IsRoot</c> flag. Role text and the
+    /// username are descriptive and must never be able to elevate a restricted account.
     /// </summary>
     public static bool IsRoot(AppUser? user = null)
     {
         user ??= AuthService.CurrentUser;
-        return user is not null && (user.IsRoot
-            || string.Equals(user.Role, "Root", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(user.Username, "admin", StringComparison.OrdinalIgnoreCase));
+        return user is not null && user.IsRoot;
     }
 
     public static AppPermission EffectivePermissions(AppUser? user = null)
     {
         user ??= AuthService.CurrentUser;
-        if (user is null || IsRoot(user)) return AllPermissions;
+        if (user is null) return AppPermission.None;
+        if (IsRoot(user)) return AllPermissions;
 
         AppPermission parsed = ParsePermissions(user.Permissions);
-        if (parsed != AppPermission.None) return ExpandImpliedPermissions(parsed);
+        if (parsed == AppPermission.None) return AppPermission.None;
 
-        // Existing database rows from before the permissions migration retain useful operation
-        // for a legacy administrator, while the sensitive user-management action remains root
-        // only. Newly created limited users always receive an explicit serialized list.
-        if (string.Equals(user.Role, "Admin", StringComparison.OrdinalIgnoreCase))
-            return AllPermissions & ~AppPermission.ManageUsers;
-
-        return AppPermission.ViewDashboard | AppPermission.ViewEmployees;
+        // ManageUsers is reserved for the explicit root flag even if an old/corrupt row
+        // contains it in a serialized permission list.
+        return ExpandImpliedPermissions(parsed) & ~AppPermission.ManageUsers;
     }
 
     public static bool Can(AppPermission permission, AppUser? user = null)
     {
-        // Service-level calls made during startup/tests before authentication are trusted local
-        // work. Once a user exists, every visible action is checked against that account.
+        // Deny by default. A form or service invoked before Login must not become a way around
+        // authentication; the login screen itself uses DatabaseHelper, not these permissions.
         user ??= AuthService.CurrentUser;
-        return user is null || IsRoot(user) || (EffectivePermissions(user) & permission) == permission;
+        return user is not null && (IsRoot(user) || (EffectivePermissions(user) & permission) == permission);
     }
 
     public static bool CanAny(AppPermission permissions, AppUser? user = null)
     {
         user ??= AuthService.CurrentUser;
-        return user is null || IsRoot(user) || (EffectivePermissions(user) & permissions) != AppPermission.None;
+        return user is not null && (IsRoot(user) || (EffectivePermissions(user) & permissions) != AppPermission.None);
     }
 
     public static void Demand(AppPermission permission)
@@ -108,7 +102,8 @@ public static class AuthorizationService
     public static bool CanAccessDepartment(string? department, AppUser? user = null)
     {
         user ??= AuthService.CurrentUser;
-        if (user is null || IsRoot(user)) return true;
+        if (user is null) return false;
+        if (IsRoot(user)) return true;
         if (string.IsNullOrWhiteSpace(department)) return false;
 
         var scopes = GetDepartmentScopes(user);
@@ -119,11 +114,12 @@ public static class AuthorizationService
     public static IEnumerable<Employee> FilterEmployees(IEnumerable<Employee> employees, AppUser? user = null)
     {
         user ??= AuthService.CurrentUser;
-        if (user is null || IsRoot(user)) return employees;
+        if (user is null) return Enumerable.Empty<Employee>();
+        if (IsRoot(user)) return employees;
         var scopes = GetDepartmentScopes(user);
         if (scopes.Count == 0) return Enumerable.Empty<Employee>();
         if (scopes.Contains("*", StringComparer.Ordinal)) return employees;
-        return employees.Where(employee => scopes.Contains(employee.Department, StringComparer.OrdinalIgnoreCase));
+        return employees.Where(employee => scopes.Contains(employee.Department?.Trim() ?? string.Empty, StringComparer.OrdinalIgnoreCase));
     }
 
     public static string SerializePermissions(AppPermission permissions)
@@ -183,7 +179,7 @@ public static class AuthorizationService
         return permissions;
     }
 
-    private static AppPermission ParsePermissions(string? serialized)
+    public static AppPermission ParsePermissions(string? serialized)
     {
         if (string.IsNullOrWhiteSpace(serialized)) return AppPermission.None;
         string text = serialized.Trim();

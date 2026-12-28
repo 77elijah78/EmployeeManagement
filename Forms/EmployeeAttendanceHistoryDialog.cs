@@ -58,8 +58,7 @@ public sealed class EmployeeAttendanceHistoryDialog : Form
         Text = $"{S.EmployeeAttendanceHistory} — {employee.FullName}";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.Sizable;
-        MinimumSize = new Size(780, 510);
-        Size = new Size(ContentW + FormKit.CardPad * 2, 620);
+        ClientSize = new Size(ContentW + FormKit.CardPad * 2, 620);
         RightToLeft = RightToLeft.Yes;
         BackColor = ThemeManager.BackDark;
         ForeColor = ThemeManager.TextPrimary;
@@ -114,17 +113,11 @@ public sealed class EmployeeAttendanceHistoryDialog : Form
         {
             BackColor = ThemeManager.BackMedium,
             Padding = new Padding(FormKit.BorderInset),
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+            Anchor = AnchorStyles.None,
         };
         gridBox.Paint += (sender, args) => FormKit.DrawFrame(args.Graphics, ThemeManager.Border, gridBox.ClientRectangle);
         gridBox.SetBounds(FormKit.CardPad, y, ContentW, 340);
         Controls.Add(gridBox);
-        Resize += (sender, args) =>
-        {
-            int height = Math.Max(220, ClientSize.Height - gridBox.Top - FormKit.ControlH - FormKit.CardPad * 2);
-            gridBox.Width = Math.Max(400, ClientSize.Width - FormKit.CardPad * 2);
-            gridBox.Height = height;
-        };
 
         grid = UIFactory.ModernGrid();
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
@@ -143,7 +136,15 @@ public sealed class EmployeeAttendanceHistoryDialog : Form
         var close = UIFactory.AccentButton(S.Close, 0, 0, 110, FormKit.ControlH);
         close.Click += (sender, args) => Close();
         FormKit.Right(this, close, FormKit.CardPad, y + gridBox.Height + FormKit.RowGapSm);
-        close.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+        close.Anchor = AnchorStyles.None;
+
+        int designW = ContentW + FormKit.CardPad * 2;
+        int designH = Math.Max(620, close.Bottom + FormKit.CardPad);
+        ClientSize = new Size(designW, designH);
+        gridBox.SetBounds(FormKit.CardPad, y, ContentW, 340);
+        FormKit.Right(this, close, FormKit.CardPad, y + gridBox.Height + FormKit.RowGapSm);
+        close.Anchor = AnchorStyles.None;
+        ResponsiveDialog.Fit(this, designW, designH);
     }
 
     private void LoadYears()

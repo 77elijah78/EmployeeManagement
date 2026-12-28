@@ -60,6 +60,9 @@ public class TemplatePicker : Form
         row.Add(btnOpenFolder);
         f.Gap(FormKit.ControlH);
 
-        Size = new Size(listW + FormKit.CardPad * 2 + 40, f.Y + FormKit.CardPad);
+        int designW = listW + FormKit.CardPad * 2;
+        int designH = f.Y + FormKit.CardPad;
+        ClientSize = new Size(designW, designH);
+        ResponsiveDialog.Fit(this, designW, designH);
     }
 }

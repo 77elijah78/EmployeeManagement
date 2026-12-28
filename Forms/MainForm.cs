@@ -116,6 +116,7 @@ public class MainForm : Form
         btnBackupExit.Click += (s2, e2) => { choice = 2; dialog.Close(); };
         btnExit.Click += (s2, e2) => { choice = 1; dialog.Close(); };
         btnCancel.Click += (s2, e2) => { choice = 0; dialog.Close(); };
+        ResponsiveDialog.Fit(dialog, 480, 276);
         dialog.ShowDialog(this);
 
         if (choice == 0) { e.Cancel = true; return; }
@@ -164,8 +165,11 @@ public class MainForm : Form
         // push chrome off smaller displays. The shell now starts inside the working
         // area and may shrink much further; the sidebar scrolls when it must.
         var working = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 870);
-        Size = new Size(Math.Min(1440, Math.Max(720, working.Width)), Math.Min(870, Math.Max(520, working.Height)));
-        MinimumSize = new Size(Math.Min(960, Math.Max(720, working.Width)), Math.Min(620, Math.Max(520, working.Height)));
+        if (working.Width <= 0 || working.Height <= 0) working = new Rectangle(0, 0, 1440, 870);
+        int initialWidth = Math.Min(1440, Math.Max(1, working.Width));
+        int initialHeight = Math.Min(870, Math.Max(1, working.Height));
+        Size = new Size(initialWidth, initialHeight);
+        MinimumSize = new Size(Math.Min(720, initialWidth), Math.Min(520, initialHeight));
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
         
@@ -177,7 +181,7 @@ public class MainForm : Form
         contentArea = new DoubleBufferedPanel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackDark };
         Controls.Add(contentArea);
 
-        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackMedium };
+        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackSidebar };
         sideBar.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
@@ -216,12 +220,12 @@ public class MainForm : Form
             (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
             (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = false, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.BackSidebar };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
         {
-            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackMedium);
+            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackSidebar);
             // Nav items are buttons: same height and same horizontal inset as every other
             // button in the app, pitched by one gap. They were 36px tall on a 42px pitch,
             // which made the sidebar the one place with its own control metrics.
@@ -249,7 +253,7 @@ public class MainForm : Form
         logout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
-        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };
+        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackHeader };
         headerBar.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
@@ -410,10 +414,8 @@ public class MainForm : Form
     }
 
     /// <summary>
-    /// Fits every visible destination into the sidebar's actual height — no scrollbar,
-    /// horizontal or vertical, at any window size. Buttons take the standard height
-    /// when there is room and shrink evenly (down to a readable floor) when there is
-    /// not; widths always follow the panel, so nothing can stick out sideways either.
+    /// Keeps navigation buttons at a readable height. On a short screen the sidebar scrolls
+    /// instead of shrinking every destination into a tiny, difficult-to-click target.
     /// </summary>
     private void LayoutNavButtons()
     {
@@ -423,11 +425,15 @@ public class MainForm : Form
         int availH = navPanel.ClientSize.Height - FormKit.RowGapSm * 2;
         int availW = navPanel.ClientSize.Width;
         if (availH <= 0 || availW <= 0) return;
-        int pitch = Math.Max(24, availH / visible.Count);
-        int gap = Math.Clamp(pitch / 6, 2, FormKit.ItemGap);
-        int btnH = Math.Clamp(pitch - gap, 22, FormKit.ControlH);
+
+        int fullHeight = visible.Count * FormKit.ControlH + (visible.Count - 1) * FormKit.ItemGap;
+        bool fits = fullHeight <= availH;
+        int btnH = fits ? FormKit.ControlH : 36;
+        int gap = fits ? FormKit.ItemGap : 6;
         int total = visible.Count * btnH + (visible.Count - 1) * gap;
-        int y = Math.Max(FormKit.RowGapSm, (navPanel.ClientSize.Height - total) / 2);
+        navPanel.AutoScrollMinSize = new Size(0, Math.Max(0, total + FormKit.RowGapSm * 2));
+
+        int y = fits ? Math.Max(FormKit.RowGapSm, (navPanel.ClientSize.Height - total) / 2) : FormKit.RowGapSm;
         int w = Math.Max(110, availW - 20);
         int x = Math.Max(0, (availW - w) / 2);
         foreach (var button in visible)

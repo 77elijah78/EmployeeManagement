@@ -66,6 +66,26 @@ public class DepartmentsView : UserControl
         txtName = f.RowField(S.DeptName, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0], required: true);
         f.EndFieldRow();
 
+        // Live validation: required + duplicate name are flagged while typing.
+        LiveValidation.Attach(txtName, () =>
+        {
+            string name = txtName.Text.Trim();
+            if (name.Length == 0) return S.EnterDeptName;
+            if (grid is null) return null; // construction has not reached the grid yet
+            // Duplicate check against the already-loaded grid (no DB hit per keystroke);
+            // the service re-checks on Save as the final gate.
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                if (row.IsNewRow) continue;
+                if (row.Cells["Id"].Value is not null
+                    && editingId.HasValue
+                    && Convert.ToInt32(row.Cells["Id"].Value) == editingId.Value) continue;
+                if (string.Equals(row.Cells["Name"].Value?.ToString()?.Trim(), name, StringComparison.OrdinalIgnoreCase))
+                    return $"'{name}' {S.AlreadyExists}";
+            }
+            return null;
+        });
+
         // Head, deputy and manager share the next.
         f.BeginFieldRow();
         txtHead = f.RowField(S.DeptHead, UIFactory.ModernTextBox(0, 0, fieldW), fieldW, cols[0]);
@@ -286,6 +306,9 @@ public class DepartmentsView : UserControl
         stack.Add(btnMembers, width: 476);
         stack.Add(btnKeep, width: 476);
         stack.Add(btnCancel, width: 476);
+        int designHeight = Math.Max(210, stack.Y + FormKit.CardPad);
+        dialog.ClientSize = new Size(520, designHeight);
+        ResponsiveDialog.Fit(dialog, 520, designHeight);
         dialog.ShowDialog(FindForm());
         return result;
     }

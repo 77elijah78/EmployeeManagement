@@ -41,7 +41,7 @@ public static class ImportCorrectionWorkbookService
             for (int c = 0; c < columns.Count; c++)
             {
                 var header = ws.Cell(1, 3 + ExportColumnLayout.ColumnOf(columns[c], c, columnPositions));
-                header.Value = ReportTemplateService.FriendlyFieldName(columns[c]);
+                header.SetSafeText(ReportTemplateService.FriendlyFieldName(columns[c]));
                 header.Style.Font.Bold = true;
                 header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
                 header.Style.Font.FontColor = XLColor.White;
@@ -51,10 +51,10 @@ public static class ImportCorrectionWorkbookService
             foreach (var row in group)
             {
                 ws.Cell(r, 1).Value = row.RowNumber;
-                ws.Cell(r, 2).Value = row.IsValid ? S.RowValid : row.IsDuplicate ? S.RowDuplicate : S.RowInvalid;
-                ws.Cell(r, 3).Value = ErrorText(row);
+                ws.Cell(r, 2).SetSafeText(row.IsValid ? S.RowValid : row.IsDuplicate ? S.RowDuplicate : S.RowInvalid);
+                ws.Cell(r, 3).SetSafeText(ErrorText(row));
                 for (int c = 0; c < columns.Count; c++)
-                    ws.Cell(r, 3 + ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).Value = FieldValue(row.Employee, columns[c]);
+                    ws.Cell(r, 3 + ExportColumnLayout.ColumnOf(columns[c], c, columnPositions)).SetSafeText(FieldValue(row.Employee, columns[c]));
                 r++;
             }
             ws.Columns().AdjustToContents();
@@ -76,7 +76,7 @@ public static class ImportCorrectionWorkbookService
         for (int i = 0; i < headers.Count; i++)
         {
             var cell = ws.Cell(1, i + 1);
-            cell.Value = headers[i];
+            cell.SetSafeText(headers[i]);
             cell.Style.Font.Bold = true;
             cell.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             cell.Style.Font.FontColor = XLColor.White;

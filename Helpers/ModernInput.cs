@@ -190,6 +190,49 @@ public class ModernInput : UserControl
     public Color FocusBorderColor { get; set; } = ThemeManager.InputFocusBorder;
 
     /// <summary>
+    /// Live-validation state: while true the frame is drawn in the danger colour
+    /// (focused or not) so the user sees the problem <em>inside the field they are
+    /// typing in</em>, instead of only after pressing Save. Set by
+    /// <see cref="LiveValidation"/>; never set directly by forms.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool HasError
+    {
+        get => _hasError;
+        set
+        {
+            if (_hasError == value) return;
+            _hasError = value;
+            if (!value) _errorText = string.Empty;
+            LayoutEditor();
+            Invalidate();
+        }
+    }
+
+    private bool _hasError;
+    private string _errorText = string.Empty;
+
+    /// <summary>
+    /// The validation message drawn inside the input's own frame. Keeping this text in the
+    /// control (rather than only in a label below it) makes the feedback visible at the point
+    /// where the user is typing, including in compact dialogs.
+    /// </summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string ErrorText
+    {
+        get => _errorText;
+        set
+        {
+            string next = value ?? string.Empty;
+            if (string.Equals(_errorText, next, StringComparison.Ordinal)) return;
+            _errorText = next;
+            _hasError = next.Length > 0;
+            LayoutEditor();
+            Invalidate();
+        }
+    }
+
+    /// <summary>
     /// Converts typed and programmatic Latin/Arabic-Indic digits to Persian glyphs while keeping
     /// the rest of the value untouched. Turn this off only for technical values such as a path,
     /// connection string, username, or password.
@@ -372,16 +415,24 @@ public class ModernInput : UserControl
         int insetX = FormKit.BorderInset + PadX;
         int width = Math.Max(1, ClientSize.Width - insetX * 2);
 
+        // Reserve a real line inside the frame for ErrorText. The native editor never paints
+        // over that line, so the message is visible even though the editor is a child control.
+        int errorHeight = string.IsNullOrEmpty(_errorText)
+            ? 0
+            : Math.Min(FormKit.CaptionH, Math.Max(1, ClientSize.Height - FormKit.BorderInset * 2 - 1));
+        int contentBottom = Math.Max(FormKit.BorderInset,
+            ClientSize.Height - FormKit.BorderInset - errorHeight);
+
         if (!_useSingleLineLayout || _editor.Multiline)
         {
             int top = Math.Min(Math.Max(FormKit.BorderInset + MultiLineTopPad, FormKit.BorderInset),
-                Math.Max(FormKit.BorderInset, ClientSize.Height - FormKit.BorderInset - 1));
+                Math.Max(FormKit.BorderInset, contentBottom - 1));
             _editor.Bounds = new Rectangle(insetX, top, width,
-                Math.Max(1, ClientSize.Height - top - FormKit.BorderInset));
+                Math.Max(1, contentBottom - top));
             return;
         }
 
-        int availableHeight = Math.Max(1, ClientSize.Height - FormKit.BorderInset * 2);
+        int availableHeight = Math.Max(1, contentBottom - FormKit.BorderInset);
         // Use the native edit's own preferred one-line height, not a generic font measurement.
         // That keeps its internal text/caret metrics at the height Windows actually centres.
         int preferredHeight = Math.Max(1, _editor.PreferredHeight);
@@ -397,10 +448,27 @@ public class ModernInput : UserControl
         using (var background = new SolidBrush(Enabled ? BackColor : ThemeManager.BackSurface))
             e.Graphics.FillRectangle(background, ClientRectangle);
 
-        Color frame = !Enabled || ReadOnly
-            ? ThemeManager.Border
-            : IsEditorFocused ? FocusBorderColor : BorderColor;
+        Color frame = HasError
+            ? ThemeManager.Danger
+            : !Enabled || ReadOnly
+                ? ThemeManager.Border
+                : IsEditorFocused ? FocusBorderColor : BorderColor;
         FormKit.DrawInputFrame(e.Graphics, frame, ClientRectangle);
+
+        if (!string.IsNullOrEmpty(_errorText))
+        {
+            int errorHeight = Math.Min(FormKit.CaptionH,
+                Math.Max(1, ClientSize.Height - FormKit.BorderInset * 2 - 1));
+            var errorBounds = new Rectangle(
+                FormKit.BorderInset + PadX,
+                ClientSize.Height - FormKit.BorderInset - errorHeight,
+                Math.Max(1, ClientSize.Width - (FormKit.BorderInset + PadX) * 2),
+                errorHeight);
+            TextRenderer.DrawText(
+                e.Graphics, _errorText, ThemeManager.Tiny, errorBounds, ThemeManager.Danger,
+                TextFormatFlags.Right | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis
+                | TextFormatFlags.NoPrefix | TextFormatFlags.RightToLeft);
+        }
     }
 
     protected override void OnResize(EventArgs e)

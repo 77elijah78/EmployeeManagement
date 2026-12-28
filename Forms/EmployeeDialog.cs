@@ -156,6 +156,25 @@ public class EmployeeDialog : Form
         f.EndFieldRow();
         dtpMilitaryEnd = f.Field(S.MilitaryServiceEndDate, UIFactory.OptionalShamsiDateBox(0, 0, fieldW), fieldW);
 
+        // Live validation: each field is checked as the user types (red frame + message
+        // under the field), instead of only when Save is pressed. The Save handler below
+        // keeps the same checks as the final gate before anything is written.
+        LiveValidation.Attach(txtFirst, () =>
+            string.IsNullOrWhiteSpace(txtFirst.Text) ? S.FirstNameRequired : null);
+        LiveValidation.Attach(txtLast, () =>
+            string.IsNullOrWhiteSpace(txtLast.Text) ? S.LastNameRequired : null);
+        LiveValidation.Attach(txtNatCode, ValidateNationalCodeLive);
+        LiveValidation.Attach(txtPhone, () =>
+            ImportValidationService.IsValidPhone(txtPhone.Text) ? null : S.PhoneInvalid);
+        LiveValidation.Attach(txtBankAccount, () =>
+            ImportValidationService.IsValidBankAccount(txtBankAccount.Text) ? null : S.BankAccount24Digits);
+        LiveValidation.Attach(txtCompanyCode, () =>
+        {
+            string cc = PersianDigits.ToLatin(txtCompanyCode.Text.Trim());
+            if (importCorrectionMode && cc.Length == 0) return S.CompanyCodeRequired;
+            return cc.Length > 0 && !ImportValidationService.IsValidCompanyCode(cc) ? S.CompanyCodeNumeric : null;
+        });
+
         lblError = new ModernTextLabel
         {
             Font = ThemeManager.Small, ForeColor = ThemeManager.Danger, BackColor = Color.Transparent,
@@ -176,9 +195,10 @@ public class EmployeeDialog : Form
         // Size the dialog to the flow it just built. Doing this after the fact is what left the
         // dialog over 1000px tall — taller than most screens — with its Save button below the
         // fold. Capped to the working area so a long form scrolls instead of running off.
-        int clientH = Math.Min(f.Y + FormKit.CardPad, Screen.PrimaryScreen?.WorkingArea.Height - 80 ?? 1000);
-        int clientW = FormKit.ColumnsWidth(2, fieldW) + FormKit.CardPad * 2;
-        ClientSize = new Size(clientW, clientH);
+        int designH = f.Y + FormKit.CardPad;
+        int designW = FormKit.ColumnsWidth(2, fieldW) + FormKit.CardPad * 2;
+        ClientSize = new Size(designW, designH);
+        ResponsiveDialog.Fit(this, designW, designH);
     }
 
     private static CheckBox Check(string text, bool value) => new()
@@ -232,46 +252,87 @@ public class EmployeeDialog : Form
         }
     }
 
+    // Cache for the live duplicate lookup: typing the same 10 digits again must not
+    // hit the database on every keystroke.
+    private string? _lastLiveNc;
+    private string? _lastLiveNcError;
+
+    private string? ValidateNationalCodeLive()
+    {
+        string nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
+        if (nc.Length == 0) return S.NCRequired;
+        if (!ImportValidationService.IsValidNationalCode(nc)) return S.NC10Digits;
+        if (string.Equals(nc, _lastLiveNc, StringComparison.Ordinal)) return _lastLiveNcError;
+        _lastLiveNc = nc;
+        _lastLiveNcError = null;
+        try
+        {
+            var dup = EmployeeService.FindByNationalCode(nc);
+            if (dup != null && (existing == null || dup.Id != existing.Id))
+                _lastLiveNcError = S.LabelValue(S.DuplicateInSystem, dup.FullName);
+        }
+        catch { /* no permission / no DB yet: the Save gate reports it */ }
+        return _lastLiveNcError;
+    }
+
     private void BtnSave_Click(object? sender, EventArgs e)
     {
         lblError.Text = "";
-        if (string.IsNullOrWhiteSpace(txtFirst.Text)) { lblError.Text = S.FirstNameRequired; txtFirst.Focus(); return; }
-        if (string.IsNullOrWhiteSpace(txtLast.Text)) { lblError.Text = S.LastNameRequired; txtLast.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(txtFirst.Text)) { lblError.Text = S.FirstNameRequired; LiveValidation.SetError(txtFirst, S.FirstNameRequired); txtFirst.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(txtLast.Text)) { lblError.Text = S.LastNameRequired; LiveValidation.SetError(txtLast, S.LastNameRequired); txtLast.Focus(); return; }
         if (cmbDept.SelectedItem == null) { lblError.Text = S.SelectDepartment; return; }
-        var nc = txtNatCode.Text.Trim();
-        if (string.IsNullOrWhiteSpace(nc)) { lblError.Text = S.NCRequired; txtNatCode.Focus(); return; }
-        if (nc.Length != 10 || !nc.All(char.IsDigit)) { lblError.Text = S.NC10Digits; txtNatCode.Focus(); return; }
-        if (existing == null)
-        {
-            // Same rule as the Excel import: a national code already in the system is a
-            // duplicate, whatever the name or phone say.
-            var dup = EmployeeService.FindByNationalCode(nc);
-            if (dup != null) { lblError.Text = S.LabelValue(S.DuplicateInSystem, dup.FullName); txtNatCode.Focus(); return; }
-        }
-        if (importCorrectionMode && string.IsNullOrWhiteSpace(txtCompanyCode.Text))
-        { lblError.Text = S.CompanyCodeRequired; txtCompanyCode.Focus(); return; }
-        var ba = PersianDigits.ToLatin(txtBankAccount.Text.Trim().Replace(" ", "").Replace("-", ""));
-        if (!string.IsNullOrEmpty(ba) && (ba.Length != 24 || !ba.All(char.IsDigit))) { lblError.Text = S.BankAccount24Digits; txtBankAccount.Focus(); return; }
+        var nc = ImportValidationService.NormalizeNationalCode(txtNatCode.Text);
+        if (nc.Length == 0) { lblError.Text = S.NCRequired; LiveValidation.SetError(txtNatCode, S.NCRequired); txtNatCode.Focus(); return; }
+        if (!ImportValidationService.IsValidNationalCode(nc)) { lblError.Text = S.NC10Digits; LiveValidation.SetError(txtNatCode, S.NC10Digits); txtNatCode.Focus(); return; }
+        // Same rule as the Excel import: a national code already in the system is a
+        // duplicate, whatever the name or phone say. This must run when EDITING too —
+        // previously it only ran on create, so changing an employee's national code to
+        // another employee's code saved without any error. The employee being edited is
+        // excluded (keeping your own code is not a duplicate). In import-correction mode
+        // the staged row has no database identity yet, so any system match is a duplicate.
+        var dup = EmployeeService.FindByNationalCode(nc);
+        if (dup != null && (existing == null || dup.Id != existing.Id))
+        { lblError.Text = S.LabelValue(S.DuplicateInSystem, dup.FullName); LiveValidation.SetError(txtNatCode, lblError.Text); txtNatCode.Focus(); return; }
+        string companyCode = PersianDigits.ToLatin(txtCompanyCode.Text.Trim());
+        if (importCorrectionMode && companyCode.Length == 0)
+        { lblError.Text = S.CompanyCodeRequired; LiveValidation.SetError(txtCompanyCode, S.CompanyCodeRequired); txtCompanyCode.Focus(); return; }
+        if (companyCode.Length > 0 && !ImportValidationService.IsValidCompanyCode(companyCode))
+        { lblError.Text = S.CompanyCodeNumeric; LiveValidation.SetError(txtCompanyCode, S.CompanyCodeNumeric); txtCompanyCode.Focus(); return; }
+        if (!ImportValidationService.IsValidPhone(txtPhone.Text))
+        { lblError.Text = S.PhoneInvalid; LiveValidation.SetError(txtPhone, S.PhoneInvalid); txtPhone.Focus(); return; }
+        if (!ImportValidationService.IsValidBankAccount(txtBankAccount.Text))
+        { lblError.Text = S.BankAccount24Digits; LiveValidation.SetError(txtBankAccount, S.BankAccount24Digits); txtBankAccount.Focus(); return; }
 
-        DateTime? hireDate = UIFactory.GetOptionalShamsiDate(dtpHire);
-        DateTime? exitDate = chkHasExit.Checked ? UIFactory.GetOptionalShamsiDate(dtpExit) : null;
+        if (!UIFactory.TryGetShamsiDate(dtpBirth, out DateTime birthDate))
+        { lblError.Text = S.EnterDate; dtpBirth.Focus(); return; }
+        if (birthDate > DateTime.Today)
+        { lblError.Text = S.BirthInPast; dtpBirth.Focus(); return; }
+        if (!UIFactory.TryGetOptionalShamsiDate(dtpHire, out DateTime? hireDate))
+        { lblError.Text = S.EnterDate; dtpHire.Focus(); return; }
+        DateTime? exitDate = null;
+        if (chkHasExit.Checked && !UIFactory.TryGetOptionalShamsiDate(dtpExit, out exitDate))
+        { lblError.Text = S.EnterDate; dtpExit.Focus(); return; }
         if (chkHasExit.Checked && !exitDate.HasValue) { lblError.Text = S.EnterDate; dtpExit.Focus(); return; }
-        if (exitDate.HasValue && hireDate.HasValue && exitDate.Value < hireDate.Value) { lblError.Text = S.ExitAfterHire; return; }
+        if (exitDate.HasValue && hireDate.HasValue && exitDate.Value < hireDate.Value) { lblError.Text = S.ExitAfterHire; dtpExit.Focus(); return; }
+        if (!UIFactory.TryGetOptionalShamsiDate(dtpMilitaryEnd, out DateTime? militaryEnd))
+        { lblError.Text = S.EnterDate; dtpMilitaryEnd.Focus(); return; }
 
         var emp = existing ?? new Employee();
         emp.FirstName = txtFirst.Text.Trim(); emp.LastName = txtLast.Text.Trim();
         emp.FatherName = txtFather.Text.Trim(); emp.NationalCode = nc;
-        emp.PassportNumber = txtPassport.Text.Trim(); emp.BirthDate = UIFactory.GetShamsiDate(dtpBirth);
-        emp.Address = txtAddress.Text.Trim(); emp.Phone = txtPhone.Text.Trim(); emp.Email = "";
+        emp.PassportNumber = txtPassport.Text.Trim(); emp.BirthDate = birthDate;
+        emp.Address = txtAddress.Text.Trim(); emp.Phone = txtPhone.Text.Trim();
+        // Email has no field in this dialog: leave the existing value untouched instead
+        // of wiping it on every edit (a new employee already defaults to "").
         emp.Department = cmbDept.Text; emp.Position = txtPosition.Text.Trim();
-        emp.BankAccount = txtBankAccount.Text.Trim(); emp.CompanyCode = txtCompanyCode.Text.Trim();
+        emp.BankAccount = txtBankAccount.Text.Trim(); emp.CompanyCode = companyCode;
         emp.HireDate = hireDate; emp.IsActive = chkActive.Checked;
         emp.ExitDate = exitDate;
         emp.Education = txtEducation.Text.Trim();
         emp.AcademicDegree = txtAcademicDegree.Text.Trim();
         emp.MilitaryServiceStatus = cmbMilitaryStatus.Text;
         emp.MilitaryExemptionType = txtMilitaryExemption.Text.Trim();
-        emp.MilitaryServiceEndDate = UIFactory.GetOptionalShamsiDate(dtpMilitaryEnd);
+        emp.MilitaryServiceEndDate = militaryEnd;
         string[] cols = ["#4A8CDC", "#8A64DC", "#38B464", "#DC8C32", "#C8508C", "#32BED2"];
         if (existing == null) emp.AvatarColor = cols[Random.Shared.Next(cols.Length)];
 

@@ -755,6 +755,7 @@ public sealed class ImportRecoveryView : UserControl
             var row = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
             row.Add(btnExcel);
             row.Add(btnCancel);
+            ResponsiveDialog.Fit(this, 488, Math.Max(560, stack.Y + FormKit.ControlH + FormKit.CardPad));
         }
 
         private void DoExport()

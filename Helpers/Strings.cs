@@ -26,7 +26,12 @@ public static class S
     public const string EnterCredentials    = "نام کاربری و رمز عبور را وارد کنید";
     public const string InvalidCredentials  = "نام کاربری یا رمز عبور اشتباه است";
     public const string EnterUsernamePass   = "لطفاً نام کاربری و رمز عبور را وارد کنید";
+    public const string UsernameTooShort    = "حداقل ۳ کاراکتر باشد";
+    public const string UsernameInvalidChars = "فقط حروف، عدد و _ . - مجاز است";
+    public const string PasswordTooShort    = "حداقل ۸ کاراکتر باشد";
+    public const string PasswordPolicy      = "حداقل ۸ کاراکتر شامل حرف و عدد باشد";
     public const string ConnectionError     = "خطای اتصال";
+    public const string ConnectionStringHint = "فقط SQL Server محلی مجاز است؛ رمز عبور را در متغیر محیطی یا سامانه امن نگه دارید";
     public const string AllRightsReserved   = "تمامی حقوق محفوظ است";
     public const string Version             = "نسخه";
     public const string Demo                = "نسخه آزمایشی";
@@ -190,6 +195,8 @@ public static class S
     public const string DeptAdded           = "دپارتمان اضافه شد";
     public const string DeptUpdated         = "دپارتمان به‌روزرسانی شد";
     public const string EnterDeptName       = "نام دپارتمان را وارد کنید";
+    public const string InvalidLength       = "مقدار وارد شده بیش از حد مجاز است";
+    public const string ValidationUnavailable = "اعتبارسنجی این فیلد انجام نشد؛ مقدار را دوباره بررسی کنید";
     public const string CannotDelete        = "امکان حذف نیست";
     public const string HasEmployees        = "کارمند دارد";
     public const string DeleteDept          = "حذف دپارتمان";
@@ -379,6 +386,7 @@ public static class S
     public const string TemplateSheetHint   = "برای خواندن نام شیت‌ها فقط این دکمه را بزنید؛ محتوای کامل فایل در این صفحه بارگذاری نمی‌شود.";
     public const string TemplateOpenedInEditor = "فایل قالب در برنامه اصلی باز شد";
     public const string TemplateFieldCopied = "نام فیلد به‌صورت متن ساده در حافظه موقت کپی شد؛ آن را در فایل بازشده جای‌گذاری کنید";
+    public const string InvalidPositiveNumber  = "مقدار باید عددی بزرگ‌تر از صفر باشد";
     public const string InvalidTemplateFieldRow = "ردیف سرستون باید عددی بزرگ‌تر از صفر باشد";
     public const string TemplateFieldRowBeforeData = "ردیف سرستون باید پیش از ردیف شروع داده باشد";
     public const string InvalidTemplateDataEnd = "آخرین ردیف ناحیه داده باید برابر یا بعد از ردیف شروع داده باشد";
@@ -505,6 +513,7 @@ public static class S
     public const string UserManagement       = "مدیریت کاربران و دسترسی‌ها";
     public const string UserManagementHint   = "فقط مدیر اصلی می‌تواند حساب محدود بسازد. نقش «مدیر» به‌تنهایی دسترسی کامل یا مدیریت کاربران نمی‌دهد.";
     public const string NewUser              = "کاربر جدید";
+    public const string UserAccount          = "اطلاعات حساب";
     public const string UserFullName         = "نام کامل کاربر";
     public const string UserRole             = "نقش حساب";
     public const string RestrictedAdmin      = "مدیر محدود";
@@ -515,6 +524,14 @@ public static class S
     public const string ExistingUsers        = "کاربران موجود";
     public const string UserCreated          = "کاربر با دسترسی انتخاب‌شده ساخته شد";
     public const string UserCreateFailed     = "ساخت کاربر انجام نشد؛ نام کاربری یکتا و اطلاعات الزامی را بررسی کنید";
+    public const string EditUser             = "ویرایش حساب کاربر";
+    public const string UserUpdated          = "اطلاعات حساب و دسترسی‌های کاربر به‌روزرسانی شد";
+    public const string UserUpdateFailed     = "به‌روزرسانی حساب انجام نشد؛ اطلاعات و یکتای نام کاربری را بررسی کنید";
+    public const string RootCannotEdit       = "حساب مدیر اصلی قابل ویرایش نیست";
+    public const string OptionalPassword     = "رمز عبور جدید (اختیاری)";
+    public const string OptionalPasswordHint = "برای حفظ رمز فعلی این فیلد را خالی بگذارید";
+    public const string ApplyRolePermissions = "اعمال دسترسی‌های نقش";
+    public const string AllDepartments       = "همه دپارتمان‌ها";
     public const string SelectAllPermissions = "همه دسترسی‌ها";
     public const string SelectAllDepartments = "همه دپارتمان‌ها";
 
@@ -525,6 +542,7 @@ public static class S
     public const string BackupNow           = "پشتیبان‌گیری الان";
     public const string RestoreBackup       = "بازیابی";
     public const string BackupFolder        = "پوشه پشتیبان‌ها";
+    public const string InvalidPath         = "مسیر معتبر نیست";
     public const string BackupHistory       = "تاریخچه پشتیبان‌ها";
     public const string BackupSuccess       = "پشتیبان‌گیری با موفقیت انجام شد";
     public const string RestoreSuccess      = "بازیابی با موفقیت انجام شد";
@@ -656,8 +674,8 @@ public static class S
     //  ADDED STRINGS — all strings added in the production fixes
     //  (kept together at the end of this file so they are easy to find and edit)
     // ═══════════════════════════════════════════════════════════
-    public const string ServerInstance          = "سرور / اینستنس SQL Server";
-    public const string ServerInstanceHint      = "مثل: .\\SQLEXPRESS یا 192.168.1.100\\SQLEXPRESS یا 192.168.1.100,1433";
+    public const string ServerInstance          = "SQL Server محلی / اینستنس";
+    public const string ServerInstanceHint      = "فقط نمونه‌های SQL Server روی همین کامپیوتر، مانند .\\SQLEXPRESS یا (localdb)\\MSSQLLocalDB";
     public const string SchemaIncomplete        = "ساختار دیتابیس کامل نیست؛ اسکریپت Database/09_ProductionFixes.sql را در SSMS اجرا کنید. مورد گمشده";
     public const string DeleteDeptWithEmployees = "این دپارتمان کارمند دارد؛ با حذف آن، کارمندانش بدون دپارتمان می‌شوند (حذف نمی‌شوند). ادامه می‌دهید؟";
     public const string DeleteButton            = "حذف انتخاب‌شده";

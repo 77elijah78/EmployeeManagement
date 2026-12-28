@@ -170,7 +170,10 @@ public class ExportDialog : Form
         exportRow.Add(btnCancel);
         f.Gap(FormKit.ControlH);
 
-        ClientSize = new Size(listW + FormKit.CardPad * 2, f.Y + FormKit.CardPad);
+        int designW = listW + FormKit.CardPad * 2;
+        int designH = f.Y + FormKit.CardPad;
+        ClientSize = new Size(designW, designH);
+        ResponsiveDialog.Fit(this, designW, designH);
     }
 
     /// <summary>Recomputes the export target from the chosen scope.</summary>
@@ -181,8 +184,8 @@ public class ExportDialog : Form
         {
             case 1:
                 string dept = cmbScopeDepartment.Text;
-                try { exportEmployees = EmployeeService.GetAll().Where(e => e.Department == dept).ToList(); }
-                catch { exportEmployees = employees.Where(e => e.Department == dept).ToList(); }
+                try { exportEmployees = EmployeeService.GetAll().Where(e => string.Equals(e.Department?.Trim(), dept.Trim(), StringComparison.OrdinalIgnoreCase)).ToList(); }
+                catch { exportEmployees = employees.Where(e => string.Equals(e.Department?.Trim(), dept.Trim(), StringComparison.OrdinalIgnoreCase)).ToList(); }
                 break;
             case 2:
                 try { exportEmployees = EmployeeService.GetAll().Where(e => scopeSelectedIds.Contains(e.Id)).ToList(); }
@@ -413,6 +416,9 @@ public class TimeExportDialog : Form
         lblLastDays = AddCaption(S.NumberOfDays, y);
         txtLastDays = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
         txtLastDays.Text = PersianDigits.ToPersian("30");
+        LiveValidation.Attach(txtLastDays, () =>
+            int.TryParse(PersianDigits.ToLatin(txtLastDays.Text).Trim(), out int days) && days is >= 1 and <= 36525
+                ? null : S.EnterValidDayCount);
         Place(txtLastDays, y + lblLastDays.Height + FormKit.LabelGap, ContentW);
         y += FormKit.CaptionH + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
@@ -433,6 +439,9 @@ public class TimeExportDialog : Form
         lblDayAmount = AddCaption(S.NumberOfDays, y);
         txtDayAmount = UIFactory.ModernTextBox(0, 0, ContentW, rtl: false);
         txtDayAmount.Text = PersianDigits.ToPersian("1");
+        LiveValidation.Attach(txtDayAmount, () =>
+            PersianDigits.TryParseDouble(txtDayAmount.Text, out double days)
+            && double.IsFinite(days) && days > 0 ? null : S.EnterValidAttendanceDays);
         Place(txtDayAmount, y + lblDayAmount.Height + FormKit.LabelGap, ContentW);
         y += lblDayAmount.Height + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
@@ -482,7 +491,10 @@ public class TimeExportDialog : Form
         actionRow.Add(btnWord);
         actionRow.Add(btnCancel);
 
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, actionsTop + FormKit.ControlH + FormKit.CardPad);
+        int designW = ContentW + FormKit.CardPad * 2;
+        int designH = actionsTop + FormKit.ControlH + FormKit.CardPad;
+        ClientSize = new Size(designW, designH);
+        ResponsiveDialog.Fit(this, designW, designH);
         UpdateSelectedEmployeesButton();
         UpdateVisibility();
     }
@@ -699,8 +711,20 @@ public class TimeExportDialog : Form
         {
             case PeriodCustomRange:
             {
-                DateTime selectedFrom = UIFactory.GetShamsiDate(dtpFrom).Date;
-                DateTime selectedTo = UIFactory.GetShamsiDate(dtpTo).Date;
+                if (!UIFactory.TryGetShamsiDate(dtpFrom, out DateTime selectedFrom))
+                {
+                    ShowInfo(S.EnterDate, ThemeManager.Danger);
+                    dtpFrom.Focus();
+                    return false;
+                }
+                if (!UIFactory.TryGetShamsiDate(dtpTo, out DateTime selectedTo))
+                {
+                    ShowInfo(S.EnterDate, ThemeManager.Danger);
+                    dtpTo.Focus();
+                    return false;
+                }
+                selectedFrom = selectedFrom.Date;
+                selectedTo = selectedTo.Date;
                 if (selectedFrom > selectedTo)
                 {
                     ShowInfo(S.InvalidDateRange, ThemeManager.Danger);
@@ -777,7 +801,8 @@ public class TimeExportDialog : Form
         int condition = cmbDayFilter.SelectedIndex;
         if (condition <= DayFilterNone) return true;
 
-        if (!PersianDigits.TryParseDouble(txtDayAmount.Text, out double targetDays) || targetDays <= 0)
+        if (!PersianDigits.TryParseDouble(txtDayAmount.Text, out double targetDays)
+            || !double.IsFinite(targetDays) || targetDays <= 0)
         {
             ShowInfo(S.EnterValidAttendanceDays, ThemeManager.Danger);
             txtDayAmount.Focus();
@@ -935,7 +960,10 @@ public sealed class EmployeeSelectionDialog : Form
         actionRow.Add(btnConfirm);
         actionRow.Add(btnCancel);
 
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, y + FormKit.ControlH + FormKit.CardPad);
+        int designW = ContentW + FormKit.CardPad * 2;
+        int designH = y + FormKit.ControlH + FormKit.CardPad;
+        ClientSize = new Size(designW, designH);
+        ResponsiveDialog.Fit(this, designW, designH);
         RefreshEmployeeList();
     }
 
