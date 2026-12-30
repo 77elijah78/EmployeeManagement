@@ -15,9 +15,10 @@ internal abstract class DashboardPaintControl : Control
     protected DashboardPaintControl()
     {
         DoubleBuffered = true;
-        BackColor = Color.Transparent;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                 ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable |
+                 ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent;
     }
 
     protected void DrawSurface(Graphics g)
