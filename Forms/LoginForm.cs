@@ -43,11 +43,33 @@ public class LoginForm : Form
 
         ClientSize = new Size(w + margin * 2, footTop + TextLayout.LineHeight(ThemeManager.Tiny) + FormKit.PagePad);
 
+        // A branded gradient header gives the sign-in screen the same modern CRM identity
+        // as the main shell without changing the credential layout or its validation flow.
+        var hero = new DoubleBufferedPanel
+        {
+            Location = new Point(12, 12),
+            Size = new Size(ClientSize.Width - 24, Math.Max(92, bodyTop - 24)),
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+        };
+        hero.Paint += (s, e) =>
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var bounds = new RectangleF(0, 0, hero.Width, hero.Height);
+            using var path = ThemeManager.RoundRect(bounds, FormKit.RadiusLg + 4);
+            using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
+                       bounds, ThemeManager.AccentDeep, ThemeManager.Accent,
+                       System.Drawing.Drawing2D.LinearGradientMode.Horizontal))
+                g.FillPath(brush, path);
+        };
+        Controls.Add(hero);
+
         // Title block, centred — the only things here that are not right-anchored.
-        var t1 = UIFactory.ModernLabel(AppSettings.CompanyName, 0, titleTop, ThemeManager.HeadingLarge, ThemeManager.Accent);
+        var t1 = UIFactory.ModernLabel(AppSettings.CompanyName, 0, titleTop, ThemeManager.HeadingLarge, Color.White);
         FormKit.Centered(this, t1);
 
-        var t2 = UIFactory.ModernLabel(AppSettings.CompanyTagline, 0, t1.Bottom + 6, ThemeManager.Small, ThemeManager.TextMuted);
+        var t2 = UIFactory.ModernLabel(AppSettings.CompanyTagline, 0, t1.Bottom + 6, ThemeManager.Small, Color.FromArgb(219, 234, 254));
         FormKit.Centered(this, t2);
 
         // Fields, captioned and flush right, exactly like every other form in the app.

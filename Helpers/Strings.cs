@@ -768,6 +768,12 @@ public static class S
     public const string TimeTemplateGenerated   = "قالب اکسل حضور و غیاب ساخته شد";
     public const string SelectTemplateFolder    = "پوشه قالب‌ها را انتخاب کنید";
 
+    // ── Modern Persian CRM dashboard / employee workspace ──
+    public const string DashboardOverview       = "نمای کلی سازمان";
+    public const string DashboardOverviewHint   = "خلاصه کارکنان، احکام و حضور در یک نگاه";
+    public const string QuickActions            = "اقدام سریع";
+    public const string EmployeesPageHint       = "جستجو، فیلتر و مدیریت پرونده کارکنان";
+
     // ── Bank account optional-but-24-digits / numeric company code ──
     public const string BankAccount24Digits     = "شماره حساب باید ۲۴ رقم باشد";
     public const string CompanyCodeNumeric      = "کد شرکت باید فقط عدد باشد";

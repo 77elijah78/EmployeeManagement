@@ -14,9 +14,10 @@ public class EmployeesView : UserControl
     private RoundedButton btnClearSearch = null!;
     private ComboBox cmbDept = null!, cmbStatus = null!;
     private Label lblCount = null!;
+    private ModernTextLabel lblTitle = null!;
     private ModernTextLabel lblDeptFilter = null!, lblStatusFilter = null!;
     private Panel toolbar = null!;
-    private const int Row2Y = 60;
+    private const int Row2Y = 108;
     private List<Employee> currentEmployees = [];
     private bool showCards = false;
     private Panel gridContainer = null!;
@@ -31,7 +32,7 @@ public class EmployeesView : UserControl
     }
 
     private static readonly string[] DefaultVisibleColumns =
-        ["FirstName", "LastName", "NationalCode", "FatherName", "Phone", "CompanyCode", "Status"];
+        ["FirstName", "LastName", "NationalCode", "Department", "Position", "Phone", "Status"];
 
     private static readonly ColumnDef[] ColumnCatalog =
     [
@@ -99,8 +100,8 @@ public class EmployeesView : UserControl
         //  container: the search box and the last table column ended on different edges,
         //  which is the single most visible alignment defect on the screen.
         // ══════════════════════════════════════════════════════
-        int row1y = 16;
-        int toolbarH = Row2Y + FormKit.InputH + 16;
+        int row1y = 52;
+        int toolbarH = Row2Y + FormKit.InputH + 20;
 
         var toolbarPanel = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = toolbarH, BackColor = ThemeManager.BackMedium };
         toolbarPanel.Paint += (s, e) =>
@@ -112,8 +113,12 @@ public class EmployeesView : UserControl
         toolbar = toolbarPanel;
         Controls.Add(toolbarPanel);
 
+        lblTitle = UIFactory.ModernLabel(S.Employees, 0, 14, ThemeManager.HeadingMedium, ThemeManager.TextPrimary);
+        lblTitle.AccessibleDescription = S.EmployeesPageHint;
+        FormKit.Right(toolbarPanel, lblTitle, FormKit.PagePad, 14);
+
         // Row 1: actions, primary on the right
-        var btnAdd = MakeBtn($"{S.Add}", ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
+        var btnAdd = MakeBtn(S.AddEmployee, ThemeManager.Accent, ThemeManager.AccentHover, Color.White);
         btnAdd.Click += (s, e) => { using var d = new EmployeeDialog(null); if (d.ShowDialog() == DialogResult.OK) LoadEmployees(); };
 
         var btnExport = MakeBtn(S.Export);
@@ -159,7 +164,8 @@ public class EmployeesView : UserControl
 
         lblCount = new ModernTextLabel
         {
-            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
+            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.AccentDeep,
+            BackColor = ThemeManager.AccentSoft, Padding = new Padding(10, 4, 10, 4),
         };
         toolbarPanel.Controls.Add(lblCount);   // right-aligned by its own width below
         BuildFilterRow();
@@ -236,7 +242,13 @@ public class EmployeesView : UserControl
         };
         grid.CellFormatting += (s, e) => { if (grid.Columns[e.ColumnIndex].Name == "Status") e.CellStyle!.ForeColor = e.Value?.ToString() == S.Active ? ThemeManager.Success : ThemeManager.Danger; };
 
-        var gridInner = new Panel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackMedium };
+        var gridInner = new Panel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackCard, Padding = new Padding(2) };
+        gridInner.Paint += (s, e) =>
+        {
+            using var path = ThemeManager.RoundRect(FormKit.FrameBounds(gridInner.ClientRectangle), FormKit.RadiusLg);
+            using var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth);
+            e.Graphics.DrawPath(pen, path);
+        };
         gridInner.Controls.Add(grid); gridContainer.Controls.Add(gridInner);
 
         // Card view (hidden by default). Same inset as the table, and card margins are the

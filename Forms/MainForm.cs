@@ -181,10 +181,10 @@ public class MainForm : Form
         contentArea = new DoubleBufferedPanel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackDark };
         Controls.Add(contentArea);
 
-        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackSidebar };
+        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 260, BackColor = ThemeManager.Sidebar };
         sideBar.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var p = new Pen(ThemeManager.SidebarBorder, FormKit.BorderWidth);
             e.Graphics.DrawLine(p, FormKit.BorderWidth / 2, 0, FormKit.BorderWidth / 2, sideBar.Height);
         };
         Controls.Add(sideBar);
@@ -202,9 +202,9 @@ public class MainForm : Form
             using (var badgePath = ThemeManager.RoundRect(
                        new RectangleF(badge.X, badge.Y, badge.Width, badge.Height), 12F))
             {
-                using (var badgeBrush = new SolidBrush(ThemeManager.AccentSoft))
+                using (var badgeBrush = new SolidBrush(ThemeManager.Accent))
                     g.FillPath(badgeBrush, badgePath);
-                using (var badgePen = new Pen(ThemeManager.BorderLight, 1F))
+                using (var badgePen = new Pen(ThemeManager.AccentHover, 1F))
                     g.DrawPath(badgePen, badgePath);
             }
             // Draw the same icon embedded in the executable. Changing Assets/app.ico updates
@@ -215,9 +215,9 @@ public class MainForm : Form
             string companyName = PersianDigits.ToPersian(AppSettings.CompanyName);
             string companyTagline = PersianDigits.ToPersian(AppSettings.CompanyTagline);
             var nameSize = TextRenderer.MeasureText(companyName, nf, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
+            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.SidebarText, right);
             var titleSize = TextRenderer.MeasureText(companyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.SidebarMuted, right);
         };
         sideBar.Controls.Add(logo);
 
@@ -229,12 +229,12 @@ public class MainForm : Form
             (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
             (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.BackSidebar };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.Sidebar };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
         {
-            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackSidebar);
+            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.Sidebar);
             // Nav items are buttons: same height and same horizontal inset as every other
             // button in the app, pitched by one gap. They were 36px tall on a 42px pitch,
             // which made the sidebar the one place with its own control metrics.
@@ -249,25 +249,35 @@ public class MainForm : Form
         var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
         bottom.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var p = new Pen(ThemeManager.SidebarBorder, FormKit.BorderWidth);
             e.Graphics.DrawLine(p, 16, FormKit.BorderWidth / 2, bottom.Width - 16, FormKit.BorderWidth / 2);
             using var sfB = new StringFormat { Alignment = StringAlignment.Far };
-            using var brush = new SolidBrush(ThemeManager.TextMuted);
+            using var brush = new SolidBrush(ThemeManager.SidebarMuted);
             e.Graphics.DrawString(PersianDigits.ToPersian($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}"),
                 ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
         };
-        var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
+        var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH);
+        logout.BackgroundColor = ThemeManager.SidebarHover;
+        logout.HoverColor = ThemeManager.SidebarPressed;
+        logout.PressedColor = ThemeManager.SidebarPressed;
+        logout.TextColor = ThemeManager.SidebarText;
+        logout.BorderColor = ThemeManager.SidebarBorder;
+        logout.HoverBorderColor = ThemeManager.SidebarMuted;
+        logout.PressedBorderColor = ThemeManager.Accent;
+        logout.Radius = FormKit.RadiusLg + 4;
         // Sign-out closes without the exit-backup prompt: cancelling that prompt after
         // Logout() would leave a signed-out main window open.
         logout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
         bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
 
-        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackHeader };
+        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 64, BackColor = ThemeManager.BackHeader };
         headerBar.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var p = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth);
             float y = Math.Max(0F, headerBar.Height - FormKit.BorderWidth / 2F);
             e.Graphics.DrawLine(p, 0, y, headerBar.Width, y);
+            using var accent = new Pen(ThemeManager.Accent, 3F) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            e.Graphics.DrawLine(accent, headerBar.Width - 82, y, headerBar.Width - 24, y);
         };
         Controls.Add(headerBar);
 
@@ -278,7 +288,13 @@ public class MainForm : Form
         if (AppSettings.UseMockData)
         { lblModeBadge = new ModernTextLabel { Text = $" {S.Demo} ", Font = ThemeManager.Tiny, ForeColor = ThemeManager.Warning, BackColor = Color.FromArgb(30, 191, 144, 0), Padding = new Padding(4, 2, 4, 2), Location = new Point(200, 0) }; headerBar.Controls.Add(lblModeBadge); }
 
-        lblUserInfo = new ModernTextLabel { Text = $"{AuthService.CurrentUser?.FullName ?? S.User}  ·  {AuthService.CurrentUser?.Role ?? ""}", Font = ThemeManager.SmallBold, ForeColor = ThemeManager.TextSecondary, BackColor = Color.Transparent, Location = new Point(20, 0) };
+        lblUserInfo = new ModernTextLabel
+        {
+            Text = $"{AuthService.CurrentUser?.FullName ?? S.User}  ·  {AuthService.CurrentUser?.Role ?? ""}",
+            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.AccentDeep,
+            BackColor = ThemeManager.AccentSoft, Padding = new Padding(10, 4, 10, 4),
+            Location = new Point(20, 0),
+        };
         headerBar.Controls.Add(lblUserInfo);
 
         // Fullscreen: one control for every table screen, left of the user info (RTL chrome
@@ -304,7 +320,7 @@ public class MainForm : Form
     private void PositionHeaderTitle()
     {
         int midY = (headerBar.Height - lblPageTitle.Height) / 2;
-        lblPageTitle.Location = new Point(headerBar.Width - lblPageTitle.Width - 20, midY);
+        lblPageTitle.Location = new Point(headerBar.Width - lblPageTitle.Width - 24, midY);
         if (lblModeBadge != null) lblModeBadge.Location = new Point(lblPageTitle.Left - lblModeBadge.Width - 12, (headerBar.Height - lblModeBadge.Height) / 2);
 
         bool allowed = CanFullscreen(currentView);
@@ -377,7 +393,7 @@ public class MainForm : Form
         PositionExitChip();
         if (sideBar is not null && navButtons is not null)
         {
-            int desiredSidebar = ClientSize.Width < 1120 ? 208 : 240;
+            int desiredSidebar = ClientSize.Width < 1120 ? 220 : 260;
             if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
         }
     }
@@ -522,6 +538,7 @@ public class NavButton : Control
     }
 
     private bool PressedVisual => _keyboardPressed || (_isPressed && _isHovered);
+    private bool DarkSurface => _background.GetBrightness() < 0.45F;
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -545,11 +562,23 @@ public class NavButton : Control
             float height = Math.Max(1F, ClientSize.Height);
             float radius = Math.Min(FormKit.Radius + 2F, Math.Min(width, height) / 2F);
             bool pressed = PressedVisual;
-            Color fill = _isActive
-                ? pressed ? ThemeManager.ButtonSecondaryPressed : ThemeManager.ButtonSelected
-                : pressed ? ThemeManager.ButtonSecondaryPressed
-                : _isHovered ? ThemeManager.ButtonSecondaryHover
-                : Color.Transparent;
+            Color fill;
+            if (DarkSurface)
+            {
+                fill = _isActive
+                    ? pressed ? ThemeManager.AccentHover : ThemeManager.Accent
+                    : pressed ? ThemeManager.SidebarPressed
+                    : _isHovered ? ThemeManager.SidebarHover
+                    : Color.Transparent;
+            }
+            else
+            {
+                fill = _isActive
+                    ? pressed ? ThemeManager.ButtonSecondaryPressed : ThemeManager.ButtonSelected
+                    : pressed ? ThemeManager.ButtonSecondaryPressed
+                    : _isHovered ? ThemeManager.ButtonSecondaryHover
+                    : Color.Transparent;
+            }
 
             if (fill.A != 0)
             {
@@ -559,10 +588,13 @@ public class NavButton : Control
             }
 
             Color? border = !Enabled
-                ? ThemeManager.Border
-                : _isActive || Focused ? ThemeManager.InputFocusBorder
-                : pressed ? ThemeManager.ButtonSecondaryPressedBorder
-                : _isHovered ? ThemeManager.ButtonSecondaryHoverBorder
+                ? DarkSurface ? ThemeManager.SidebarBorder : ThemeManager.Border
+                : _isActive || Focused
+                    ? DarkSurface ? ThemeManager.Accent : ThemeManager.InputFocusBorder
+                : pressed
+                    ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.ButtonSecondaryPressedBorder
+                : _isHovered
+                    ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.ButtonSecondaryHoverBorder
                 : null;
             if (border is { } outlineColor)
             {
@@ -578,7 +610,7 @@ public class NavButton : Control
             {
                 float x = Math.Max(FormKit.BorderInset + 1F, width - FormKit.BorderInset - 2F);
                 float insetY = Math.Min(radius + 2F, Math.Max(4F, height / 3F));
-                using var activeRule = new Pen(ThemeManager.Accent, 3F)
+                using var activeRule = new Pen(DarkSurface ? Color.FromArgb(219, 234, 254) : ThemeManager.Accent, 3F)
                 {
                     StartCap = LineCap.Round,
                     EndCap = LineCap.Round,
@@ -586,10 +618,13 @@ public class NavButton : Control
                 g.DrawLine(activeRule, x, insetY, x, Math.Max(insetY, height - insetY));
             }
 
-            Color textColor = !Enabled ? ThemeManager.TextMuted
-                : _isActive ? ThemeManager.AccentDeep
-                : _isHovered ? ThemeManager.TextPrimary
-                : ThemeManager.TextSecondary;
+            Color textColor = !Enabled
+                ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.TextMuted
+                : _isActive
+                    ? DarkSurface ? Color.White : ThemeManager.AccentDeep
+                : _isHovered
+                    ? DarkSurface ? Color.White : ThemeManager.TextPrimary
+                : DarkSurface ? ThemeManager.SidebarText : ThemeManager.TextSecondary;
             TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body,
                 textColor, new Rectangle(0, 0, Math.Max(1, Width - 20), Height), TextFormatFlags.Right);
         }

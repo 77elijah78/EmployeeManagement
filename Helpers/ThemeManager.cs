@@ -16,6 +16,14 @@ public static class ThemeManager
     public static readonly Color BackSidebar     = Color.FromArgb(248, 250, 252);
     public static readonly Color BackHeader      = Color.FromArgb(255, 255, 255);
 
+    // ── Navigation rail ───────────────────────────────────────
+    public static readonly Color Sidebar          = Color.FromArgb(15, 23, 42);   // #0F172A
+    public static readonly Color SidebarHover     = Color.FromArgb(30, 41, 59);   // #1E293B
+    public static readonly Color SidebarPressed   = Color.FromArgb(51, 65, 85);   // #334155
+    public static readonly Color SidebarText      = Color.FromArgb(226, 232, 240); // #E2E8F0
+    public static readonly Color SidebarMuted     = Color.FromArgb(148, 163, 184); // #94A3B8
+    public static readonly Color SidebarBorder    = Color.FromArgb(51, 65, 85);   // #334155
+
     // ── Row outcome tints (grids that report validation) ──
     /// <summary>Row that failed validation.</summary>
     public static readonly Color BackError       = Color.FromArgb(253, 236, 236);
