@@ -274,7 +274,7 @@ public class MainForm : Form
         bottom.Controls.Add(btnLogout); sideBar.Controls.Add(bottom);
         LayoutNavButtons();
 
-        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 72, BackColor = ThemeManager.BackHeader };
+        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 80, BackColor = ThemeManager.BackHeader };
         headerBar.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth);

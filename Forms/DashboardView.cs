@@ -408,12 +408,11 @@ public class DashboardView : UserControl
         int right = width - pad;
         int y = pad;
 
-        // The reference uses six tracks for the operational row. Its five people cards
-        // occupy five of those tracks and leave the reading-edge track empty; retaining
-        // that empty track is what keeps the KPI row aligned with the six mini cards.
+        // The reference uses six tracks for the operational row, but five wider people
+        // cards and a narrow empty reading-edge area. Measure that row separately rather
+        // than making the people cards as narrow as the six operational cards.
         int kpiColumns = contentWidth >= 1000 ? 6 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
-        int emptyKpiTracks = kpiColumns == 6 && _kpiCards.Count == 5 ? 1 : 0;
-        y = LayoutFlow(_kpiCards, y, contentWidth, right, kpiColumns, 132, gap, emptyKpiTracks) + gap;
+        y = LayoutKpiFlow(_kpiCards, y, contentWidth, right, kpiColumns, 132, gap) + gap;
 
         int analyticsColumns = contentWidth >= 900 ? 3 : contentWidth >= 560 ? 2 : 1;
         y = LayoutFlow(_analyticsCards, y, contentWidth, right, analyticsColumns, 228, gap) + gap;
@@ -422,19 +421,39 @@ public class DashboardView : UserControl
         y = LayoutFlow(_miniCards, y, contentWidth, right, miniColumns, 120, gap) + gap;
 
         int bottomColumns = contentWidth >= 900 ? 3 : 1;
-        y = LayoutFlow(_bottomCards, y, contentWidth, right, bottomColumns, 230, gap) + pad;
+        y = LayoutFlow(_bottomCards, y, contentWidth, right, bottomColumns, 219, gap) + pad;
         AutoScrollMinSize = new Size(0, Math.Max(ClientSize.Height, y));
+    }
+
+    private static int LayoutKpiFlow(IReadOnlyList<Control> cards, int top, int contentWidth,
+        int right, int columns, int cardHeight, int gap)
+    {
+        if (columns != 6 || cards.Count != 5)
+            return LayoutFlow(cards, top, contentWidth, right, columns, cardHeight, gap);
+
+        // At the reference width this leaves about 120px on the reading edge and gives
+        // each people card roughly the same width as the reference's 175px cards.
+        int emptyWidth = Math.Min(120, contentWidth / 8);
+        int cardWidth = Math.Max(1, (contentWidth - emptyWidth - gap * 5) / 5);
+        int x = right - emptyWidth - gap;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            card.Anchor = AnchorStyles.None;
+            card.SetBounds(x - cardWidth, top, cardWidth, cardHeight);
+            x -= cardWidth + gap;
+        }
+        return top + cardHeight;
     }
 
     /// <summary>Lays out cards from right to left and returns the bottom of the last row.</summary>
     private static int LayoutFlow(IReadOnlyList<Control> cards, int top, int contentWidth,
-        int right, int columns, int cardHeight, int gap, int leadingEmptyColumns = 0)
+        int right, int columns, int cardHeight, int gap)
     {
         if (cards.Count == 0) return top;
         columns = Math.Max(1, columns);
-        leadingEmptyColumns = Math.Clamp(leadingEmptyColumns, 0, columns - 1);
         int cardWidth = Math.Max(1, (contentWidth - (columns - 1) * gap) / columns);
-        int x = right - leadingEmptyColumns * (cardWidth + gap);
+        int x = right;
         int rowY = top;
         for (int i = 0; i < cards.Count; i++)
         {
