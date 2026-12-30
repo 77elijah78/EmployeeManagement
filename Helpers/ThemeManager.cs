@@ -7,7 +7,9 @@ namespace EmployeeManagement.Helpers;
 public static class ThemeManager
 {
     // ── Backgrounds ───────────────────────────────────────────
-    public static readonly Color BackDark       = Color.FromArgb(243, 246, 251);
+    // BackDark is the legacy name for the application page surface. Keep every tab on the
+    // same quiet near-white canvas as the dashboard instead of introducing a second blue tint.
+    public static readonly Color BackDark       = Color.FromArgb(248, 250, 253);
     public static readonly Color BackMedium     = Color.FromArgb(255, 255, 255);
     public static readonly Color BackCard        = Color.FromArgb(255, 255, 255);
     public static readonly Color BackCardHover   = Color.FromArgb(239, 246, 255);

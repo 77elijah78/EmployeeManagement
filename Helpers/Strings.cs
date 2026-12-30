@@ -100,6 +100,7 @@ public static class S
     public const string EmployeeCount       = "نفر";
     public const string NewEmployeesThisMonth = "کارکنان جدید";
     public const string AverageAge          = "میانگین سن";
+    public const string Age                 = "سن";
     public const string AverageService      = "میانگین سابقه کار";
     public const string Year                = "سال";
     public const string EmployeeTrend       = "روند تغییرات تعداد کارکنان";

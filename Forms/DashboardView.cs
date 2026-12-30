@@ -16,9 +16,6 @@ public class DashboardView : UserControl
     private readonly List<Control> _miniCards = [];
     private readonly List<Control> _bottomCards = [];
 
-    private Panel? _intro;
-    private ModernTextLabel? _greeting;
-    private ModernTextLabel? _date;
     private DashboardListCard? _quickCard;
     private DashboardListCard? _birthdayCard;
     private DashboardListCard? _serviceCard;
@@ -40,7 +37,7 @@ public class DashboardView : UserControl
     public DashboardView()
     {
         DoubleBuffered = true;
-        BackColor = ThemeManager.BackDark;
+        BackColor = ThemeManager.BackSurface;
         RightToLeft = RightToLeft.Yes;
         AutoScroll = true;
         Resize += (s, e) =>
@@ -134,26 +131,6 @@ public class DashboardView : UserControl
     {
         if (!_dataLoaded) LoadData();
 
-        // A quiet greeting line replaces the large gradient hero used by the previous theme.
-        _intro = new DoubleBufferedPanel { BackColor = Color.Transparent, Height = 42 };
-        _greeting = new ModernTextLabel
-        {
-            Text = $"{Greeting()}، {AuthService.CurrentUser?.FullName ?? S.User}",
-            Font = ThemeManager.BodyBold, ForeColor = ThemeManager.TextPrimary,
-            BackColor = Color.Transparent, AutoEllipsis = true,
-        };
-        _greeting.Size = new Size(400, 24);
-        _date = new ModernTextLabel
-        {
-            Text = ShamsiDate.ToShamsiLong(DateTime.Now),
-            Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
-            BackColor = Color.Transparent, AutoEllipsis = true,
-        };
-        _date.Size = new Size(300, 24);
-        _intro.Controls.Add(_greeting);
-        _intro.Controls.Add(_date);
-        Controls.Add(_intro);
-
         Action? employeeAction = null;
         Action? orderAction = null;
         Action? attendanceAction = null;
@@ -178,9 +155,9 @@ public class DashboardView : UserControl
             ThemeManager.CatGreen, "✓", employeeAction);
         AddMetric(_kpiCards, S.NewEmployeesThisMonth, newValue, S.EmployeeCount, S.ThisMonth,
             ThemeManager.CatBlue, "＋", employeeAction);
-        AddMetric(_kpiCards, S.AverageAge, ageValue, S.Year, string.Empty,
+        AddMetric(_kpiCards, S.AverageAge, ageValue, S.Year, "—",
             ThemeManager.CatOrange, "◷", employeeAction);
-        AddMetric(_kpiCards, S.AverageService, serviceValue, S.Year, string.Empty,
+        AddMetric(_kpiCards, S.AverageService, serviceValue, S.Year, "—",
             ThemeManager.CatPink, "▤", employeeAction);
 
         var departmentSlices = BuildDepartmentSlices();
@@ -226,21 +203,24 @@ public class DashboardView : UserControl
         Controls.Add(departmentChart);
 
         int departmentCount = _depts.Count > 0 ? _depts.Count : _stats.DepartmentCount;
-        AddMetric(_miniCards, S.ActiveOrders, _stats.ActiveOrders.ToString(), S.OrderUnit, string.Empty,
-            ThemeManager.CatOrange, "▤", orderAction, showHint: false);
-        AddMetric(_miniCards, S.CompletedOrders, _stats.CompletedOrders.ToString(), S.OrderUnit, string.Empty,
-            ThemeManager.CatGreen, "✓", orderAction, showHint: false);
+        AddMetric(_miniCards, S.ActiveOrders, _stats.ActiveOrders.ToString(), S.OrderUnit, S.PendingInProgress,
+            ThemeManager.CatOrange, "▤", orderAction);
+        AddMetric(_miniCards, S.CompletedOrders, _stats.CompletedOrders.ToString(), S.OrderUnit, S.Fulfilled,
+            ThemeManager.CatGreen, "✓", orderAction);
         AddMetric(_miniCards, S.RemoteDays, FormatNumber(_stats.RemoteDaysThisMonth), S.Day, S.ThisMonth,
-            ThemeManager.CatPurple, "◷", attendanceAction, showHint: false);
+            ThemeManager.CatPurple, "◷", attendanceAction);
         AddMetric(_miniCards, S.InCompanyDays, FormatNumber(_stats.InCompanyDaysThisMonth), S.Day, S.ThisMonth,
-            ThemeManager.CatCyan, "▣", attendanceAction, showHint: false);
-        AddMetric(_miniCards, S.Departments, departmentCount.ToString(), S.DepartmentUnit, string.Empty,
-            ThemeManager.CatPink, "▦", departmentAction, showHint: false);
+            ThemeManager.CatCyan, "▣", attendanceAction);
+        AddMetric(_miniCards, S.Departments, departmentCount.ToString(), S.DepartmentUnit, S.OrgUnits,
+            ThemeManager.CatPink, "▦", departmentAction);
+        AddMetric(_miniCards, S.TotalDays, FormatNumber(_stats.RemoteDaysThisMonth + _stats.InCompanyDaysThisMonth), S.Day, S.ThisMonth,
+            ThemeManager.CatBlue, "▣", attendanceAction);
 
         _quickCard = new DashboardListCard
         {
             Title = S.RemindersAndUpdates,
             Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Reminders,
             Rows =
             [
                 new DashboardListRow(S.ActiveOrders, S.PendingInProgress, _stats.ActiveOrders.ToString(), ThemeManager.CatOrange),
@@ -261,6 +241,7 @@ public class DashboardView : UserControl
         {
             Title = S.BirthdaysThisMonth,
             Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Birthdays,
             Rows = BuildBirthdayRows(),
         };
         _birthdayCard.RowActivated += _ => GoTo(1);
@@ -271,6 +252,7 @@ public class DashboardView : UserControl
         {
             Title = S.LongestService,
             Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Service,
             Rows = BuildServiceRows(),
         };
         _serviceCard.RowActivated += _ => GoTo(1);
@@ -294,12 +276,6 @@ public class DashboardView : UserControl
     }
 
     private void GoTo(int index) => (FindForm() as MainForm)?.NavigateTo(index);
-
-    private static string Greeting()
-    {
-        int hour = DateTime.Now.Hour;
-        return hour < 12 ? S.GoodMorning : hour < 17 ? S.GoodAfternoon : S.GoodEvening;
-    }
 
     private static string FormatNumber(double value) => value.ToString("0.##");
     private static string FormatNullable(double? value) => value.HasValue ? value.Value.ToString("0.0") : "—";
@@ -328,6 +304,13 @@ public class DashboardView : UserControl
         var values = employees.Where(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Year >= 622 && e.HireDate.Value <= DateTime.Today)
             .Select(e => (DateTime.Today - e.HireDate!.Value).TotalDays / 365.25D).ToList();
         return values.Count == 0 ? null : values.Average();
+    }
+
+    private static int CalculateAge(DateTime birthDate)
+    {
+        int age = DateTime.Today.Year - birthDate.Year;
+        if (birthDate.Date > DateTime.Today.AddYears(-age)) age--;
+        return Math.Max(0, age);
     }
 
     private List<DashboardSlice> BuildDepartmentSlices()
@@ -391,10 +374,11 @@ public class DashboardView : UserControl
         int index = 0;
         foreach (var employee in _employees.Where(e => !e.IsDeleted && e.BirthDate.Year >= 622 && e.BirthDate < DateTime.Today)
                      .Where(e => ShamsiDate.GetParts(e.BirthDate).Month == currentMonth)
-                     .OrderBy(e => ShamsiDate.GetParts(e.BirthDate).Day).Take(4))
+                     .OrderBy(e => ShamsiDate.GetParts(e.BirthDate).Day).Take(5))
         {
             rows.Add(new DashboardListRow(employee.FullName, employee.Department,
-                ShamsiDate.ToShamsi(employee.BirthDate), DashboardColors[index++ % DashboardColors.Length]));
+                ShamsiDate.ToShamsi(employee.BirthDate), DashboardColors[index++ % DashboardColors.Length],
+                Meta: CalculateAge(employee.BirthDate).ToString()));
         }
         return rows;
     }
@@ -405,7 +389,7 @@ public class DashboardView : UserControl
         var rows = new List<DashboardListRow>();
         int index = 0;
         foreach (var employee in _employees.Where(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Year >= 622 && e.HireDate.Value <= DateTime.Today)
-                     .OrderBy(e => e.HireDate).Take(4))
+                     .OrderBy(e => e.HireDate).Take(5))
         {
             double years = (DateTime.Today - employee.HireDate!.Value).TotalDays / 365.25D;
             rows.Add(new DashboardListRow(employee.FullName, employee.Department,
@@ -417,45 +401,40 @@ public class DashboardView : UserControl
     private void LayoutDashboard()
     {
         if (!_built || ClientSize.Width <= 0) return;
+        const int pad = 8;
+        const int gap = 8;
         int width = ClientSize.Width;
-        int pad = FormKit.PagePad;
         int contentWidth = Math.Max(FormKit.MinContentW, width - pad * 2);
         int right = width - pad;
+        int y = pad;
 
-        if (_intro is not null && _greeting is not null && _date is not null)
-        {
-            _intro.SetBounds(pad, pad, contentWidth, 42);
-            bool showDate = contentWidth >= 620;
-            int dateWidth = Math.Min(300, contentWidth / 3);
-            _date.Visible = showDate;
-            int greetingWidth = showDate ? contentWidth - dateWidth - 20 : contentWidth;
-            _greeting.SetBounds(right - greetingWidth, pad + 9, greetingWidth, 24);
-            if (showDate) _date.SetBounds(pad, pad + 9, dateWidth, 24);
-        }
-
-        int y = pad + 42 + 16;
-        int kpiColumns = contentWidth >= 1000 ? 5 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
-        y = LayoutFlow(_kpiCards, y, contentWidth, right, kpiColumns, 104, 14) + 16;
+        // The reference uses six tracks for the operational row. Its five people cards
+        // occupy five of those tracks and leave the reading-edge track empty; retaining
+        // that empty track is what keeps the KPI row aligned with the six mini cards.
+        int kpiColumns = contentWidth >= 1000 ? 6 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
+        int emptyKpiTracks = kpiColumns == 6 && _kpiCards.Count == 5 ? 1 : 0;
+        y = LayoutFlow(_kpiCards, y, contentWidth, right, kpiColumns, 132, gap, emptyKpiTracks) + gap;
 
         int analyticsColumns = contentWidth >= 900 ? 3 : contentWidth >= 560 ? 2 : 1;
-        y = LayoutFlow(_analyticsCards, y, contentWidth, right, analyticsColumns, 232, 14) + 16;
+        y = LayoutFlow(_analyticsCards, y, contentWidth, right, analyticsColumns, 228, gap) + gap;
 
-        int miniColumns = contentWidth >= 1000 ? 5 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
-        y = LayoutFlow(_miniCards, y, contentWidth, right, miniColumns, 88, 14) + 16;
+        int miniColumns = contentWidth >= 1000 ? 6 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
+        y = LayoutFlow(_miniCards, y, contentWidth, right, miniColumns, 120, gap) + gap;
 
         int bottomColumns = contentWidth >= 900 ? 3 : 1;
-        y = LayoutFlow(_bottomCards, y, contentWidth, right, bottomColumns, 190, 14) + pad;
+        y = LayoutFlow(_bottomCards, y, contentWidth, right, bottomColumns, 230, gap) + pad;
         AutoScrollMinSize = new Size(0, Math.Max(ClientSize.Height, y));
     }
 
     /// <summary>Lays out cards from right to left and returns the bottom of the last row.</summary>
     private static int LayoutFlow(IReadOnlyList<Control> cards, int top, int contentWidth,
-        int right, int columns, int cardHeight, int gap)
+        int right, int columns, int cardHeight, int gap, int leadingEmptyColumns = 0)
     {
         if (cards.Count == 0) return top;
         columns = Math.Max(1, columns);
+        leadingEmptyColumns = Math.Clamp(leadingEmptyColumns, 0, columns - 1);
         int cardWidth = Math.Max(1, (contentWidth - (columns - 1) * gap) / columns);
-        int x = right;
+        int x = right - leadingEmptyColumns * (cardWidth + gap);
         int rowY = top;
         for (int i = 0; i < cards.Count; i++)
         {
