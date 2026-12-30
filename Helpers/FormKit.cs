@@ -109,17 +109,17 @@ public static class FormKit
 
     // ── Shape ────────────────────────────────────────────────────────────────
     /// <summary>Corner radius of buttons.</summary>
-    public const int Radius = 6;
+    public const int Radius = 10;
 
     /// <summary>
-    /// Smaller radius used by outlined text fields. It matches the restrained, Material-like
-    /// corners in the reference while keeping the input recognisably separate from buttons.
+    /// Radius used by outlined text fields. A soft rounded field keeps the modern Persian
+    /// interface consistent while remaining distinct from the larger card surfaces.
     /// </summary>
-    public const int InputRadius = 4;
+    public const int InputRadius = 8;
 
     /// <summary>Corner radius of cards. A step larger than a control, so a card reads as the
     /// surface a control sits on rather than as another control.</summary>
-    public const int RadiusLg = 10;
+    public const int RadiusLg = 14;
 
     /// <summary>Width of a square icon-only button.</summary>
     public const int IconBtnW = 44;

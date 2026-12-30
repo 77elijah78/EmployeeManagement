@@ -3,17 +3,17 @@ using System.Runtime.InteropServices;
 
 namespace EmployeeManagement.Helpers;
 
-/// <summary>Soft light theme with white surfaces, slate text, and an indigo action accent.</summary>
+/// <summary>Modern Persian light theme with soft surfaces, slate text, and a clear blue accent.</summary>
 public static class ThemeManager
 {
     // ── Backgrounds ───────────────────────────────────────────
-    public static readonly Color BackDark       = Color.FromArgb(244, 247, 251);
+    public static readonly Color BackDark       = Color.FromArgb(243, 246, 251);
     public static readonly Color BackMedium     = Color.FromArgb(255, 255, 255);
     public static readonly Color BackCard        = Color.FromArgb(255, 255, 255);
-    public static readonly Color BackCardHover   = Color.FromArgb(238, 242, 255);
+    public static readonly Color BackCardHover   = Color.FromArgb(239, 246, 255);
     public static readonly Color BackInput       = Color.FromArgb(255, 255, 255);
-    public static readonly Color BackSurface     = Color.FromArgb(249, 251, 255);
-    public static readonly Color BackSidebar     = Color.FromArgb(252, 253, 255);
+    public static readonly Color BackSurface     = Color.FromArgb(248, 250, 253);
+    public static readonly Color BackSidebar     = Color.FromArgb(248, 250, 252);
     public static readonly Color BackHeader      = Color.FromArgb(255, 255, 255);
 
     // ── Row outcome tints (grids that report validation) ──
@@ -29,11 +29,11 @@ public static class ThemeManager
     public static readonly Color GridHeader      = Color.FromArgb(237, 241, 248);
 
     // ── Accent ────────────────────────────────────────────────
-    public static readonly Color Accent          = Color.FromArgb(79, 70, 229);   // #4F46E5
+    public static readonly Color Accent          = Color.FromArgb(37, 99, 235);   // #2563EB
     // A darker hover keeps primary actions formal and avoids a bright, playful glow.
-    public static readonly Color AccentHover     = Color.FromArgb(67, 56, 202);   // #4338CA
-    public static readonly Color AccentDeep      = Color.FromArgb(49, 46, 129);   // #312E81
-    public static readonly Color AccentSoft      = Color.FromArgb(238, 240, 255); // #EEF0FF
+    public static readonly Color AccentHover     = Color.FromArgb(29, 78, 216);   // #1D4ED8
+    public static readonly Color AccentDeep      = Color.FromArgb(30, 58, 138);   // #1E3A8A
+    public static readonly Color AccentSoft      = Color.FromArgb(239, 246, 255); // #EFF6FF
 
     // ── Status ────────────────────────────────────────────────
     public static readonly Color Success         = Color.FromArgb(22, 163, 74);
@@ -47,21 +47,21 @@ public static class ThemeManager
     public static readonly Color TextMuted       = Color.FromArgb(100, 116, 139);
 
     // ── Borders ───────────────────────────────────────────────
-    // Cool slate outlines keep inputs quiet; the indigo focus ring matches the action accent.
-    public static readonly Color Border          = Color.FromArgb(196, 207, 219); // #C4CFDB
-    public static readonly Color BorderLight     = Color.FromArgb(222, 228, 235); // #DEE4EB
-    public static readonly Color InputBorder     = Color.FromArgb(126, 145, 165); // #7E91A5
+    // Cool slate outlines keep inputs quiet; the blue focus ring matches the action accent.
+    public static readonly Color Border          = Color.FromArgb(203, 213, 225); // #CBD5E1
+    public static readonly Color BorderLight     = Color.FromArgb(226, 232, 240); // #E2E8F0
+    public static readonly Color InputBorder     = Color.FromArgb(148, 163, 184); // #94A3B8
     public static readonly Color InputFocusBorder = AccentDeep;
 
     // ── Button states ──────────────────────────────────────────
     // Secondary buttons use quiet blue-gray surfaces rather than a generic gray flash. The
     // result feels deliberate next to the formal input borders and gives every hover/pressed
     // state a clear edge without a heavy black outline.
-    public static readonly Color ButtonSecondaryHover          = Color.FromArgb(237, 243, 248); // #EDF3F8
-    public static readonly Color ButtonSecondaryPressed        = Color.FromArgb(221, 232, 241); // #DDE8F1
-    public static readonly Color ButtonSecondaryHoverBorder    = Color.FromArgb(93, 120, 147);  // #5D7893
+    public static readonly Color ButtonSecondaryHover          = Color.FromArgb(241, 245, 249); // #F1F5F9
+    public static readonly Color ButtonSecondaryPressed        = Color.FromArgb(226, 232, 240); // #E2E8F0
+    public static readonly Color ButtonSecondaryHoverBorder    = Color.FromArgb(100, 116, 139); // #64748B
     public static readonly Color ButtonSecondaryPressedBorder  = AccentDeep;
-    public static readonly Color ButtonDisabled                = Color.FromArgb(241, 244, 247); // #F1F4F7
+    public static readonly Color ButtonDisabled                = Color.FromArgb(241, 245, 249); // #F1F5F9
     public static readonly Color ButtonSelected                = AccentSoft;
 
     public static readonly Color Transparent     = Color.Transparent;

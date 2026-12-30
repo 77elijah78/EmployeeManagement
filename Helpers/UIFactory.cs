@@ -12,8 +12,9 @@ public static class UIFactory
         p.Paint += (s, e) =>
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var pen = new Pen(ThemeManager.Border, FormKit.BorderWidth);
             using var path = ThemeManager.RoundRect(FormKit.FrameBounds(p.ClientRectangle), FormKit.RadiusLg);
+            using (var fill = new SolidBrush(ThemeManager.BackCard)) e.Graphics.FillPath(fill, path);
+            using var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth);
             e.Graphics.DrawPath(pen, path);
         };
         return p;

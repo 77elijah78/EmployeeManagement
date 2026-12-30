@@ -198,6 +198,15 @@ public class MainForm : Form
             const TextFormatFlags right = TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
             int LW = logo.Width;
             var badge = new Rectangle(LW - 58, 14, 38, 38);
+            // A soft tile gives the application mark a modern Persian-dashboard focal point.
+            using (var badgePath = ThemeManager.RoundRect(
+                       new RectangleF(badge.X, badge.Y, badge.Width, badge.Height), 12F))
+            {
+                using (var badgeBrush = new SolidBrush(ThemeManager.AccentSoft))
+                    g.FillPath(badgeBrush, badgePath);
+                using (var badgePen = new Pen(ThemeManager.BorderLight, 1F))
+                    g.DrawPath(badgePen, badgePath);
+            }
             // Draw the same icon embedded in the executable. Changing Assets/app.ico updates
             // the sidebar and the Windows title bar together; no second NX badge can go stale.
             if (Icon is { } brandIcon)
