@@ -233,13 +233,13 @@ public class DashboardView : UserControl
             };
             lblValue.Location = new Point(Math.Max(8, KpiW - 16 - lblValue.Width), 54);
             card.Controls.Add(lblValue);
-            var lblHint = new ModernTextLabel
+            var lblKpiHint = new ModernTextLabel
             {
                 Text = hint, Font = ThemeManager.Tiny, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
             };
-            lblHint.Location = new Point(Math.Max(8, KpiW - 16 - lblHint.Width), 98);
-            card.Controls.Add(lblHint);
+            lblKpiHint.Location = new Point(Math.Max(8, KpiW - 16 - lblKpiHint.Width), 98);
+            card.Controls.Add(lblKpiHint);
             _kpiCards.Add(card);
             Controls.Add(card);
         }
