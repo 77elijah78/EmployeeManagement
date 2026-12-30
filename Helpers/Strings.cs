@@ -98,6 +98,21 @@ public static class S
     public const string OrgUnits            = "واحدهای سازمانی";
     public const string Employees           = "کارکنان";
     public const string EmployeeCount       = "نفر";
+    public const string NewEmployeesThisMonth = "کارکنان جدید";
+    public const string AverageAge          = "میانگین سن";
+    public const string AverageService      = "میانگین سابقه کار";
+    public const string Year                = "سال";
+    public const string EmployeeTrend       = "روند تغییرات تعداد کارکنان";
+    public const string DepartmentDistribution = "توزیع کارکنان بر اساس واحد";
+    public const string AttendanceOverview  = "وضعیت حضور و غیاب";
+    public const string AttendanceRate      = "نرخ حضور";
+    public const string Last6Months         = "۶ ماه اخیر";
+    public const string RemindersAndUpdates = "یادآوری و اطلاعات";
+    public const string LongestService      = "بیشترین سنوات خدمت";
+    public const string BirthdaysThisMonth  = "کارکنان با روز تولد در این ماه";
+    public const string ViewAll             = "مشاهده همه";
+    public const string OrderUnit           = "حکم";
+    public const string DepartmentUnit      = "واحد";
 
     // ═══════════════════════════════════════════════════════════
     //  EMPLOYEE

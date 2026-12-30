@@ -181,7 +181,7 @@ public class MainForm : Form
         contentArea = new DoubleBufferedPanel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackDark };
         Controls.Add(contentArea);
 
-        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 260, BackColor = ThemeManager.Sidebar };
+        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.Sidebar };
         sideBar.Paint += (s, e) =>
         {
             using var p = new Pen(ThemeManager.SidebarBorder, FormKit.BorderWidth);
@@ -291,8 +291,8 @@ public class MainForm : Form
         lblUserInfo = new ModernTextLabel
         {
             Text = $"{AuthService.CurrentUser?.FullName ?? S.User}  ·  {AuthService.CurrentUser?.Role ?? ""}",
-            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.AccentDeep,
-            BackColor = ThemeManager.AccentSoft, Padding = new Padding(10, 4, 10, 4),
+            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.TextSecondary,
+            BackColor = ThemeManager.BackSurface, Padding = new Padding(10, 4, 10, 4),
             Location = new Point(20, 0),
         };
         headerBar.Controls.Add(lblUserInfo);
@@ -393,7 +393,7 @@ public class MainForm : Form
         PositionExitChip();
         if (sideBar is not null && navButtons is not null)
         {
-            int desiredSidebar = ClientSize.Width < 1120 ? 220 : 260;
+            int desiredSidebar = ClientSize.Width < 1120 ? 210 : 240;
             if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
         }
     }
@@ -539,6 +539,11 @@ public class NavButton : Control
 
     private bool PressedVisual => _keyboardPressed || (_isPressed && _isHovered);
     private bool DarkSurface => _background.GetBrightness() < 0.45F;
+    private string IconGlyph => Index switch
+    {
+        0 => "⌂", 1 => "♟", 2 => "▦", 3 => "✎", 4 => "▤", 5 => "◷",
+        6 => "⇩", 7 => "▦", 8 => "↻", 9 => "⚙", 10 => "♲", _ => "•",
+    };
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -589,7 +594,9 @@ public class NavButton : Control
 
             Color? border = !Enabled
                 ? DarkSurface ? ThemeManager.SidebarBorder : ThemeManager.Border
-                : _isActive || Focused
+                : _isActive
+                    ? DarkSurface ? ThemeManager.Accent : ThemeManager.AccentSoft
+                : Focused
                     ? DarkSurface ? ThemeManager.Accent : ThemeManager.InputFocusBorder
                 : pressed
                     ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.ButtonSecondaryPressedBorder
@@ -626,13 +633,24 @@ public class NavButton : Control
                     ? DarkSurface ? Color.White : ThemeManager.TextPrimary
                 : DarkSurface ? ThemeManager.SidebarText : ThemeManager.TextSecondary;
             TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body,
-                textColor, new Rectangle(0, 0, Math.Max(1, Width - 20), Height), TextFormatFlags.Right);
+                textColor, new Rectangle(8, 0, Math.Max(1, Width - 50), Height), TextFormatFlags.Right);
+            DrawNavIcon(g, textColor);
         }
         finally
         {
             g.SmoothingMode = oldSmoothing;
             g.PixelOffsetMode = oldPixelOffset;
         }
+    }
+
+    private void DrawNavIcon(Graphics g, Color color)
+    {
+        const int size = 24;
+        var icon = new Rectangle(Width - size - 10, (Height - size) / 2, size, size);
+        using (var path = ThemeManager.RoundRect(icon, 7F))
+        using (var brush = new SolidBrush(_isActive ? ThemeManager.AccentSoft : ThemeManager.BackSurface))
+            g.FillPath(brush, path);
+        TextLayout.DrawCentered(g, IconGlyph, ThemeManager.IconFont, color, icon);
     }
 
     protected override void OnMouseEnter(EventArgs e)

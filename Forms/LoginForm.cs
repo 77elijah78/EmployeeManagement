@@ -59,17 +59,17 @@ public class LoginForm : Form
             var bounds = new RectangleF(0, 0, hero.Width, hero.Height);
             using var path = ThemeManager.RoundRect(bounds, FormKit.RadiusLg + 4);
             using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(
-                       bounds, ThemeManager.AccentDeep, ThemeManager.Accent,
+                       bounds, Color.FromArgb(239, 246, 255), Color.FromArgb(219, 234, 254),
                        System.Drawing.Drawing2D.LinearGradientMode.Horizontal))
                 g.FillPath(brush, path);
         };
         Controls.Add(hero);
 
         // Title block, centred — the only things here that are not right-anchored.
-        var t1 = UIFactory.ModernLabel(AppSettings.CompanyName, 0, titleTop, ThemeManager.HeadingLarge, Color.White);
+        var t1 = UIFactory.ModernLabel(AppSettings.CompanyName, 0, titleTop, ThemeManager.HeadingLarge, ThemeManager.AccentDeep);
         FormKit.Centered(this, t1);
 
-        var t2 = UIFactory.ModernLabel(AppSettings.CompanyTagline, 0, t1.Bottom + 6, ThemeManager.Small, Color.FromArgb(219, 234, 254));
+        var t2 = UIFactory.ModernLabel(AppSettings.CompanyTagline, 0, t1.Bottom + 6, ThemeManager.Small, ThemeManager.TextSecondary);
         FormKit.Centered(this, t2);
 
         // Fields, captioned and flush right, exactly like every other form in the app.
