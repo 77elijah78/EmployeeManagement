@@ -53,7 +53,7 @@ Open **SSMS** on the server and run the scripts **in order**:
 03_CreateIndexes.sql       → Creates search indexes
 04_SeedAdmin.sql           → Creates the admin user
 05_SeedDepartments.sql     → Seeds default departments
-06_CreateAppLogin.sql      → Creates a SQL login for the app (CHANGE THE PASSWORD!)
+06_CreateAppLogin.sql      → Grants permissions to an optional, manually created SQL login
 07_EmployeeEnhancements.sql → Upgrades existing employee data: optional hire date, education, military fields and recycle bin
 08_UserPermissions.sql     → Adds root administrator, granular permissions and department scopes
 09_ProductionFixes.sql     → Repairs/upgrades an existing live database (missing columns, permissions) — run on every pre-existing production database
@@ -70,55 +70,51 @@ Open **SSMS** on the server and run the scripts **in order**:
 > then rejects every INSERT while demo mode works fine. The login screen now also reports
 > missing tables/columns by name.
 >
-> **Changing the server/instance needs no code change:** the login screen has a
-> *SQL Server instance* field (drop-down + free text: `host`, `host\INSTANCE`, `host,port`).
+> **Changing the local server/instance needs no code change:** the login screen offers local
+> instances such as `.`, `localhost`, `.\SQLEXPRESS`, and `(localdb)\MSSQLLocalDB`.
 > The choice is saved per Windows user under `%LocalAppData%\EmployeeManagement` and reused on
-> the next start. The environment variable below still takes precedence when set.
+> the next start. The application intentionally rejects remote SQL Server hosts.
 
-On each **client PC** (or in the deployment environment), set the production connection through
-an environment variable; do not put the server password in `DatabaseHelper.cs` or source control:
+On the **local computer**, use Windows integrated security for the simplest configuration:
 
 ```powershell
-setx EMPLOYEE_MANAGEMENT_CONNECTION_STRING "Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourStrongPassword@2026;TrustServerCertificate=True;"
+setx EMPLOYEE_MANAGEMENT_CONNECTION_STRING "Server=localhost;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;Encrypt=True;"
 ```
 
-Replace `192.168.1.100` with your server's IP address, then restart the application so it receives
-the new environment. The application defaults to `UseMockData = false`; mock data should only be
-turned on explicitly for a local development test.
+Restart the application after changing the environment. SQL-auth credentials, when required,
+must be supplied through the environment or an approved secret store; never put them in source
+control or `DatabaseHelper.cs`. The application defaults to `UseMockData = false`; mock data
+should only be turned on explicitly for a local development test.
 
 ## Step 6: Test the Connection
 
-Run the app → Sign in with `admin` / `Admin@123`
+Run the app → sign in with the initial `admin` password corresponding to the BCrypt hash you supplied in `04_SeedAdmin.sql`. No default password is embedded in the app or setup scripts. For local mock/testing mode only, the documented credentials are `admin` / `demo`.
 
-If it connects, you're done. All clients will share the same database.
+If it connects, you're done. Remote SQL Server connections are rejected; use a local instance.
 
 ## Connection String Examples
 
 ```
--- Same machine (localhost)
-Server=localhost;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+-- Same machine (localhost), Windows Authentication
+Server=localhost;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;Encrypt=True;
 
--- Named instance on same machine
-Server=.\SQLEXPRESS;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
+-- Named instance on the same machine, Windows Authentication
+Server=.\SQLEXPRESS;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;Encrypt=True;
 
--- Remote server by IP
-Server=192.168.1.100;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
-
--- Remote server by hostname
-Server=db-server.company.local;Database=EmployeeManagementDB;User Id=EmpManagerApp;Password=YourPass;TrustServerCertificate=True;
-
--- Windows Authentication (same domain)
-Server=192.168.1.100;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;
+-- LocalDB on the same machine, Windows Authentication
+Server=(localdb)\MSSQLLocalDB;Database=EmployeeManagementDB;Integrated Security=True;TrustServerCertificate=True;Encrypt=True;
 ```
+
+Do not add a password to these examples or commit credentials to the repository.
 
 ## Troubleshooting
 
 | Problem | Solution |
 |---------|----------|
-| Can't connect | Check firewall port 1433 is open |
-| Login failed | Check username/password in connection string matches 06_CreateAppLogin.sql |
-| TCP/IP error | Enable TCP/IP in SQL Server Configuration Manager, restart service |
-| Named instance | Use `Server=IP\INSTANCENAME` (e.g., `192.168.1.100\SQLEXPRESS`) |
-| Timeout | Check the server IP is reachable: `ping 192.168.1.100` |
+| Can't connect | Check that the SQL Server service is running on this computer and that the selected local instance name is correct |
+| Login failed | Check the application username and the BCrypt password; do not use a default password |
+| Remote host rejected | Select a SQL Server instance on the local computer; remote connections are not supported |
+| Named instance | Use a local name such as `.\SQLEXPRESS` or `(localdb)\MSSQLLocalDB` |
+| Timeout | Check the local SQL Server service and instance configuration |
 | Signs in but saving/importing fails ("Invalid column name", "would be truncated", NULL errors) | Run `09_ProductionFixes.sql` on the live database, then restart the app |
 | Backup fails on SQL Server Express | Fixed in code (compressed backups are not supported by Express and are no longer requested) |

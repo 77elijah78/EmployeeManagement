@@ -71,6 +71,10 @@ public sealed class AttendanceEntryDialog : Form
         txtDays.Text = PersianDigits.ToPersian("1");
         Place(dtpDate, y + dateLabel.Height + FormKit.LabelGap, halfWidth, FormKit.CardPad);
         Place(txtDays, y + daysLabel.Height + FormKit.LabelGap, halfWidth, leftMargin);
+        // Live validation: invalid day counts are flagged while typing.
+        LiveValidation.Attach(txtDays, () =>
+            !PersianDigits.TryParseDouble(txtDays.Text, out double d) || !double.IsFinite(d) || d <= 0 || d > 366
+                ? S.EnterValidAttendanceDays : null);
         y += Math.Max(dateLabel.Height, daysLabel.Height) + FormKit.LabelGap + FormKit.InputH + FormKit.RowGap;
 
         lblInfo = new ModernTextLabel
@@ -103,7 +107,10 @@ public sealed class AttendanceEntryDialog : Form
             ShowInfo(S.NoEmployeesAvailable, ThemeManager.Warning);
         }
 
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, y + FormKit.ControlH + FormKit.CardPad);
+        int designWidth = ContentW + FormKit.CardPad * 2;
+        int designHeight = y + FormKit.ControlH + FormKit.CardPad;
+        ClientSize = new Size(designWidth, designHeight);
+        ResponsiveDialog.Fit(this, designWidth, designHeight);
     }
 
     private ModernTextLabel AddCaption(string text, int top, int margin = FormKit.CardPad)
@@ -124,10 +131,17 @@ public sealed class AttendanceEntryDialog : Form
             return;
         }
 
-        if (!PersianDigits.TryParseDouble(txtDays.Text, out double days) || days <= 0 || days > 366)
+        if (!PersianDigits.TryParseDouble(txtDays.Text, out double days) || !double.IsFinite(days) || days <= 0 || days > 366)
         {
             ShowInfo(S.EnterValidAttendanceDays, ThemeManager.Danger);
             txtDays.Focus();
+            return;
+        }
+
+        if (!UIFactory.TryGetShamsiDate(dtpDate, out DateTime recordDate))
+        {
+            ShowInfo(S.EnterDate, ThemeManager.Danger);
+            dtpDate.Focus();
             return;
         }
 
@@ -136,7 +150,7 @@ public sealed class AttendanceEntryDialog : Form
         {
             EmployeeId = employee.Id,
             Category = cmbCategory.SelectedIndex == 0 ? "Remote" : "InCompany",
-            RecordDate = UIFactory.GetShamsiDate(dtpDate).Date,
+            RecordDate = recordDate.Date,
             Days = days,
             Notes = string.Empty,
         };

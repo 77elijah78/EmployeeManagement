@@ -159,7 +159,13 @@ public static class ExcelMergeService
                     {
                         var src = srcWs.Cell(r, c);
                         var dst = dstWs.Cell(r, c);
-                        try { dst.Value = src.Value; } catch { dst.Value = src.GetString(); }
+                        try
+                        {
+                            if (src.HasFormula) dst.SetSafeText("=" + src.FormulaA1);
+                            else if (src.DataType == XLDataType.Text) dst.SetSafeText(src.GetString());
+                            else dst.Value = src.Value;
+                        }
+                        catch { dst.SetSafeText(src.GetString()); }
 
                         if (copyFormatting)
                         {
@@ -367,7 +373,7 @@ public static class ExcelMergeService
                 if (!opt.HeaderOnce && !firstGroup && group != prevGroup)
                 {
                     for (int c = 0; c < outHeaders.Count; c++)
-                        outWs.Cell(r, c + 1).Value = outHeaders[c];
+                        outWs.Cell(r, c + 1).SetSafeText(outHeaders[c]);
                     outWs.Row(r).Style.Font.Bold = true;
                     outWs.Row(r).Style.Fill.BackgroundColor = XLColor.FromArgb(230, 238, 250);
                     r++;
@@ -441,7 +447,7 @@ public static class ExcelMergeService
                 bidx[h] = baseHeaders.Count;
                 baseHeaders.Add(h);
                 var cell = outWs.Cell(opt.HeaderRow, baseHeaders.Count);
-                cell.Value = h;
+                cell.SetSafeText(h);
                 cell.Style.Font.Bold = true;
                 cell.Style.Font.FontSize = 11;
                 if (gray)
@@ -508,7 +514,7 @@ public static class ExcelMergeService
         for (int i = 0; i < headers.Count; i++)
         {
             var cell = ws.Cell(row, i + 1);
-            cell.Value = headers[i];
+            cell.SetSafeText(headers[i]);
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontSize = 11;
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
@@ -533,11 +539,12 @@ public static class ExcelMergeService
         v ??= "";
         if (double.TryParse(v, System.Globalization.NumberStyles.Any,
                 System.Globalization.CultureInfo.InvariantCulture, out double d)
+            && double.IsFinite(d)
             && v.Trim() != "" && !v.StartsWith("0") && v.Length < 16
             && !v.Contains("/") && !v.Contains("-") && !v.Contains(":"))
             cell.Value = d;
         else
-            cell.Value = v;
+            cell.SetSafeText(v);
         cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
     }
 

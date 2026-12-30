@@ -34,3 +34,17 @@ public sealed class ManagedUserDraft
     public AppPermission Permissions { get; set; }
     public IReadOnlyCollection<string> DepartmentScopes { get; set; } = Array.Empty<string>();
 }
+
+/// <summary>Root-only edit of an existing limited account. A blank password keeps the old hash.</summary>
+public sealed class ManagedUserUpdate
+{
+    public int UserId { get; set; }
+    public string Username { get; set; } = string.Empty;
+    /// <summary>Optional password reset; blank means no password change.</summary>
+    public string Password { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+    /// <summary>"Admin" or "User". Root is never accepted as an editable role.</summary>
+    public string Role { get; set; } = "User";
+    public AppPermission Permissions { get; set; }
+    public IReadOnlyCollection<string> DepartmentScopes { get; set; } = Array.Empty<string>();
+}

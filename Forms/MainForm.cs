@@ -8,10 +8,11 @@ namespace EmployeeManagement.Forms;
 
 public class MainForm : Form
 {
-    private Panel sideBar = null!, contentArea = null!, headerBar = null!, navPanel = null!;
+    private Panel sideBar = null!, contentArea = null!, headerBar = null!, navPanel = null!, bottom = null!;
     private Label lblPageTitle = null!, lblUserInfo = null!;
     private Label? lblModeBadge;
-    private RoundedButton btnFullscreen = null!, chipExitFullscreen = null!;
+    private ModernTextLabel? lblHeaderDate;
+    private RoundedButton btnFullscreen = null!, chipExitFullscreen = null!, btnLogout = null!;
     private readonly List<NavButton> navButtons = [];
     private DashboardView? v0; private EmployeesView? v1; private DepartmentsView? v2;
     private OrdersHistoryView? v4; private TimeTrackingView? v5; private ImportEmployeesView? v6; private SettingsView? v7; private BackupView? v8; private ExcelMergeView? v9; private DeletedEmployeesView? v10; private ImportRecoveryView? v11;
@@ -24,6 +25,7 @@ public class MainForm : Form
     private static readonly HashSet<int> FullscreenViews = [1, 2, 4, 5, 6, 7, 10, 11];
 
     private bool isFullscreen;
+    private int pageTitleDesiredWidth;
     private Rectangle restoreBounds;
     private FormWindowState restoreState;
     private FormBorderStyle restoreBorder;
@@ -116,6 +118,7 @@ public class MainForm : Form
         btnBackupExit.Click += (s2, e2) => { choice = 2; dialog.Close(); };
         btnExit.Click += (s2, e2) => { choice = 1; dialog.Close(); };
         btnCancel.Click += (s2, e2) => { choice = 0; dialog.Close(); };
+        ResponsiveDialog.Fit(dialog, 480, 276);
         dialog.ShowDialog(this);
 
         if (choice == 0) { e.Cancel = true; return; }
@@ -164,113 +167,153 @@ public class MainForm : Form
         // push chrome off smaller displays. The shell now starts inside the working
         // area and may shrink much further; the sidebar scrolls when it must.
         var working = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1440, 870);
-        Size = new Size(Math.Min(1440, Math.Max(720, working.Width)), Math.Min(870, Math.Max(520, working.Height)));
-        MinimumSize = new Size(Math.Min(960, Math.Max(720, working.Width)), Math.Min(620, Math.Max(520, working.Height)));
+        if (working.Width <= 0 || working.Height <= 0) working = new Rectangle(0, 0, 1440, 870);
+        int initialWidth = Math.Min(1440, Math.Max(1, working.Width));
+        int initialHeight = Math.Min(870, Math.Max(1, working.Height));
+        Size = new Size(initialWidth, initialHeight);
+        MinimumSize = new Size(Math.Min(720, initialWidth), Math.Min(520, initialHeight));
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = ThemeManager.BackDark; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
+        BackColor = ThemeManager.BackSurface; ForeColor = ThemeManager.TextPrimary; DoubleBuffered = true;
         
 
         // Docking is resolved from the LAST child backwards, so the control that should get the
         // leftover space has to be added FIRST. contentArea is Dock.Fill and must sit at index 0;
         // adding it last (and calling BringToFront on it) made it dock before the header and the
         // sidebar, so the page stretched underneath them and appeared to be behind the nav.
-        contentArea = new DoubleBufferedPanel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackDark };
+        contentArea = new DoubleBufferedPanel { Dock = DockStyle.Fill, BackColor = ThemeManager.BackSurface };
         Controls.Add(contentArea);
 
-        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 240, BackColor = ThemeManager.BackMedium };
+        sideBar = new DoubleBufferedPanel { Dock = DockStyle.Right, Width = 174, BackColor = ThemeManager.Sidebar };
         sideBar.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var p = new Pen(ThemeManager.SidebarBorder, FormKit.BorderWidth);
             e.Graphics.DrawLine(p, FormKit.BorderWidth / 2, 0, FormKit.BorderWidth / 2, sideBar.Height);
         };
         Controls.Add(sideBar);
 
-        var logo = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 70, BackColor = Color.Transparent };
+        var logo = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 64, BackColor = Color.Transparent };
         logo.Paint += (s, e) =>
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             // The two name lines are a stacked lockup pinned to their tops; only the
             // badge centres its text.
             const TextFormatFlags right = TextFormatFlags.Right | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            const TextFormatFlags rightEllipsis = right | TextFormatFlags.EndEllipsis;
             int LW = logo.Width;
-            var badge = new Rectangle(LW - 58, 14, 38, 38);
+            var badge = new Rectangle(LW - 48, 12, 34, 34);
+            // A soft tile gives the application mark a modern Persian-dashboard focal point.
+            using (var badgePath = ThemeManager.RoundRect(
+                       new RectangleF(badge.X, badge.Y, badge.Width, badge.Height), 12F))
+            {
+                using (var badgeBrush = new SolidBrush(ThemeManager.Accent))
+                    g.FillPath(badgeBrush, badgePath);
+                using (var badgePen = new Pen(ThemeManager.AccentHover, 1F))
+                    g.DrawPath(badgePen, badgePath);
+            }
             // Draw the same icon embedded in the executable. Changing Assets/app.ico updates
             // the sidebar and the Windows title bar together; no second NX badge can go stale.
             if (Icon is { } brandIcon)
                 g.DrawIcon(brandIcon, badge);
-            using var nf = ThemeManager.CreateFont(12, FontStyle.Bold);
+            using var nf = ThemeManager.CreateFont(10, FontStyle.Bold);
             string companyName = PersianDigits.ToPersian(AppSettings.CompanyName);
             string companyTagline = PersianDigits.ToPersian(AppSettings.CompanyTagline);
             var nameSize = TextRenderer.MeasureText(companyName, nf, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 14, LW - 66, nameSize.Height), ThemeManager.TextPrimary, right);
+            TextRenderer.DrawText(g, companyName, nf, new Rectangle(0, 12, LW - 56, nameSize.Height), ThemeManager.SidebarText, rightEllipsis);
             var titleSize = TextRenderer.MeasureText(companyTagline, ThemeManager.Tiny, new Size(10000, 10000), right);
-            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 38, LW - 66, titleSize.Height), ThemeManager.TextMuted, right);
+            TextRenderer.DrawText(g, companyTagline, ThemeManager.Tiny, new Rectangle(0, 34, LW - 56, titleSize.Height), ThemeManager.SidebarMuted, rightEllipsis);
         };
         sideBar.Controls.Add(logo);
 
         var navItems = new[] {
-            (Index: 0, Text: S.NavDashboard, Title: S.NavDashboard), (Index: 1, Text: S.NavEmployees, Title: S.NavEmployees),
+            (Index: 0, Text: S.NavDashboard, Title: $"{S.NavDashboard} {AppSettings.CompanyName}"), (Index: 1, Text: S.NavEmployees, Title: S.NavEmployees),
             (Index: 2, Text: S.NavDepartments, Title: S.NavDepartments), (Index: 3, Text: S.NavCreateOrder, Title: S.NavCreateOrder),
             (Index: 4, Text: S.NavOrderHistory, Title: S.NavOrderHistory), (Index: 5, Text: S.NavTimeTracking, Title: S.NavTimeTracking),
             (Index: 6, Text: S.NavImport, Title: S.NavImport), (Index: 7, Text: S.NavExcelMerge, Title: S.NavExcelMerge),
             (Index: 8, Text: S.NavBackup, Title: S.NavBackup),
             (Index: 9, Text: S.NavSettings, Title: S.NavSettings), (Index: 10, Text: S.NavDeletedEmployees, Title: S.NavDeletedEmployees),
         };
-        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = false, BackColor = ThemeManager.BackMedium };
+        navPanel = new DoubleBufferedPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = ThemeManager.Sidebar };
         sideBar.Controls.Add(navPanel); navPanel.BringToFront();
 
         for (int i = 0; i < navItems.Length; i++)
         {
-            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.BackMedium);
+            var nb = new NavButton(navItems[i].Text, navItems[i].Index, navItems[i].Title, ThemeManager.Sidebar);
             // Nav items are buttons: same height and same horizontal inset as every other
             // button in the app, pitched by one gap. They were 36px tall on a 42px pitch,
             // which made the sidebar the one place with its own control metrics.
-            nb.Location = new Point(FormKit.ToolbarPadX - 6, FormKit.RowGapSm + i * (FormKit.ControlH + FormKit.ItemGap));
-            nb.Size = new Size(Math.Max(160, sideBar.Width - 20), FormKit.ControlH);
+            nb.Location = new Point(8, 8 + i * 40);
+            nb.Size = new Size(Math.Max(110, sideBar.Width - 16), 34);
             nb.Click += (s, _) => { if (s is NavButton n) NavigateTo(n.Index); };
             navPanel.Controls.Add(nb); navButtons.Add(nb);
         }
         navPanel.Resize += (s, e) => LayoutNavButtons();
         ApplyNavigationPermissions();
 
-        var bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.Transparent };
+        bottom = new DoubleBufferedPanel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.Transparent };
         bottom.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
-            e.Graphics.DrawLine(p, 16, FormKit.BorderWidth / 2, bottom.Width - 16, FormKit.BorderWidth / 2);
+            using var p = new Pen(ThemeManager.SidebarBorder, FormKit.BorderWidth);
+            e.Graphics.DrawLine(p, 12, FormKit.BorderWidth / 2, bottom.Width - 12, FormKit.BorderWidth / 2);
             using var sfB = new StringFormat { Alignment = StringAlignment.Far };
-            using var brush = new SolidBrush(ThemeManager.TextMuted);
-            e.Graphics.DrawString(PersianDigits.ToPersian($"{S.Version} {AppSettings.AppVersion}  ·  {AppSettings.CompanyName}"),
-                ThemeManager.Tiny, brush, bottom.Width - 16, 56, sfB);
+            using var brush = new SolidBrush(ThemeManager.SidebarMuted);
+            e.Graphics.DrawString(PersianDigits.ToPersian($"{S.Version} {AppSettings.AppVersion}"),
+                ThemeManager.Tiny, brush, bottom.Width - 12, 48, sfB);
         };
-        var logout = UIFactory.GhostButton(S.SignOut, 10, 14, 220, FormKit.ControlH); logout.Radius = FormKit.RadiusLg + 4;
+        btnLogout = UIFactory.GhostButton(S.SignOut, 10, 10, Math.Max(80, sideBar.Width - 20), 34);
+        btnLogout.BackgroundColor = ThemeManager.SidebarHover;
+        btnLogout.HoverColor = ThemeManager.SidebarPressed;
+        btnLogout.PressedColor = ThemeManager.SidebarPressed;
+        btnLogout.TextColor = ThemeManager.SidebarText;
+        btnLogout.BorderColor = ThemeManager.SidebarBorder;
+        btnLogout.HoverBorderColor = ThemeManager.SidebarMuted;
+        btnLogout.PressedBorderColor = ThemeManager.Accent;
+        btnLogout.Radius = FormKit.Radius + 2;
         // Sign-out closes without the exit-backup prompt: cancelling that prompt after
         // Logout() would leave a signed-out main window open.
-        logout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
-        bottom.Controls.Add(logout); sideBar.Controls.Add(bottom);
+        btnLogout.Click += (s, e) => { exitBackupHandled = true; AuthService.Logout(); Close(); };
+        bottom.Controls.Add(btnLogout); sideBar.Controls.Add(bottom);
+        LayoutNavButtons();
 
-        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 50, BackColor = ThemeManager.BackMedium };
+        headerBar = new DoubleBufferedPanel { Dock = DockStyle.Top, Height = 80, BackColor = ThemeManager.BackHeader };
         headerBar.Paint += (s, e) =>
         {
-            using var p = new Pen(ThemeManager.Border, FormKit.BorderWidth);
+            using var p = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth);
             float y = Math.Max(0F, headerBar.Height - FormKit.BorderWidth / 2F);
             e.Graphics.DrawLine(p, 0, y, headerBar.Width, y);
+            using var accent = new Pen(ThemeManager.Accent, 3F) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            e.Graphics.DrawLine(accent, headerBar.Width - 82, y, headerBar.Width - 24, y);
         };
         Controls.Add(headerBar);
 
-        lblPageTitle = new ModernTextLabel { Text = S.NavDashboard, Location = new Point(20, 0), Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent };
+        lblPageTitle = new ModernTextLabel { Text = S.NavDashboard, Location = new Point(20, 0), Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent, AutoEllipsis = true };
+        pageTitleDesiredWidth = TextLayout.MeasureOneLine(lblPageTitle.Text, ThemeManager.HeadingMedium).Width;
         headerBar.Controls.Add(lblPageTitle);
         headerBar.Resize += (s, e) => PositionHeaderTitle();
 
         if (AppSettings.UseMockData)
         { lblModeBadge = new ModernTextLabel { Text = $" {S.Demo} ", Font = ThemeManager.Tiny, ForeColor = ThemeManager.Warning, BackColor = Color.FromArgb(30, 191, 144, 0), Padding = new Padding(4, 2, 4, 2), Location = new Point(200, 0) }; headerBar.Controls.Add(lblModeBadge); }
 
-        lblUserInfo = new ModernTextLabel { Text = $"{AuthService.CurrentUser?.FullName ?? S.User}  ·  {AuthService.CurrentUser?.Role ?? ""}", Font = ThemeManager.SmallBold, ForeColor = ThemeManager.TextSecondary, BackColor = Color.Transparent, Location = new Point(20, 0) };
+        lblUserInfo = new ModernTextLabel
+        {
+            Text = $"{AuthService.CurrentUser?.FullName ?? S.User}  ·  {AuthService.CurrentUser?.Role ?? ""}",
+            Font = ThemeManager.SmallBold, ForeColor = ThemeManager.TextSecondary,
+            BackColor = Color.Transparent, Padding = new Padding(6, 2, 6, 2),
+            Location = new Point(20, 0), AutoEllipsis = true,
+        };
         headerBar.Controls.Add(lblUserInfo);
+
+        lblHeaderDate = new ModernTextLabel
+        {
+            Text = ShamsiDate.ToShamsiLong(DateTime.Now),
+            Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted,
+            BackColor = Color.Transparent, AutoEllipsis = true,
+            Size = new Size(220, 22),
+        };
+        headerBar.Controls.Add(lblHeaderDate);
 
         // Fullscreen: one control for every table screen, left of the user info (RTL chrome
         // is pinned right, so the far end of the header bar is the only free space).
-        btnFullscreen = UIFactory.GhostButton(S.Fullscreen, 0, 0, 118, 32);
+        btnFullscreen = UIFactory.GhostButton(S.Fullscreen, 0, 0, 104, 32);
         btnFullscreen.Font = ThemeManager.SmallBold;
         btnFullscreen.Radius = btnFullscreen.Height / 2;   // pill
         btnFullscreen.Click += (s, e) => ToggleFullscreen();
@@ -290,17 +333,57 @@ public class MainForm : Form
 
     private void PositionHeaderTitle()
     {
+        if (headerBar is null || lblPageTitle is null) return;
+        int desiredWidth = pageTitleDesiredWidth > 0
+            ? pageTitleDesiredWidth
+            : TextLayout.MeasureOneLine(lblPageTitle.Text, ThemeManager.HeadingMedium).Width;
+        int titleWidth = Math.Min(desiredWidth, Math.Max(120, headerBar.Width - 500));
+        lblPageTitle.Size = new Size(titleWidth, 28);
         int midY = (headerBar.Height - lblPageTitle.Height) / 2;
         lblPageTitle.Location = new Point(headerBar.Width - lblPageTitle.Width - 20, midY);
-        if (lblModeBadge != null) lblModeBadge.Location = new Point(lblPageTitle.Left - lblModeBadge.Width - 12, (headerBar.Height - lblModeBadge.Height) / 2);
 
+        int rightCursor = lblPageTitle.Left - 12;
+        if (lblModeBadge is not null)
+        {
+            lblModeBadge.Visible = rightCursor - lblModeBadge.Width >= 300;
+            if (lblModeBadge.Visible)
+            {
+                lblModeBadge.Location = new Point(rightCursor - lblModeBadge.Width, (headerBar.Height - lblModeBadge.Height) / 2);
+                rightCursor = lblModeBadge.Left - 12;
+            }
+        }
+
+        int leftCursor = 16;
         bool allowed = CanFullscreen(currentView);
-        btnFullscreen.Visible = allowed;
-        btnFullscreen.Location = new Point(16, (headerBar.Height - btnFullscreen.Height) / 2);
-        btnFullscreen.BorderColor = allowed ? ThemeManager.InputBorder : ThemeManager.Border;
-        btnFullscreen.TextColor = allowed ? ThemeManager.TextSecondary : ThemeManager.TextMuted;
+        if (btnFullscreen is not null)
+        {
+            btnFullscreen.Visible = allowed && headerBar.Width >= 480;
+            if (btnFullscreen.Visible)
+            {
+                btnFullscreen.Location = new Point(leftCursor, (headerBar.Height - btnFullscreen.Height) / 2);
+                leftCursor += btnFullscreen.Width + 12;
+            }
+            btnFullscreen.BorderColor = allowed ? ThemeManager.InputBorder : ThemeManager.Border;
+            btnFullscreen.TextColor = allowed ? ThemeManager.TextSecondary : ThemeManager.TextMuted;
+        }
 
-        lblUserInfo.Location = new Point(16 + (allowed ? btnFullscreen.Width + 12 : 0), (headerBar.Height - lblUserInfo.Height) / 2);
+        if (lblUserInfo is not null)
+        {
+            lblUserInfo.Visible = headerBar.Width >= 560;
+            if (lblUserInfo.Visible)
+            {
+                lblUserInfo.Location = new Point(leftCursor, (headerBar.Height - lblUserInfo.Height) / 2);
+                leftCursor += lblUserInfo.Width + 12;
+            }
+        }
+
+        if (lblHeaderDate is not null)
+        {
+            int available = rightCursor - leftCursor - 12;
+            lblHeaderDate.Visible = headerBar.Width >= 850 && available >= lblHeaderDate.Width;
+            if (lblHeaderDate.Visible)
+                lblHeaderDate.Location = new Point(rightCursor - lblHeaderDate.Width, (headerBar.Height - lblHeaderDate.Height) / 2);
+        }
     }
 
     private int currentView;
@@ -364,8 +447,12 @@ public class MainForm : Form
         PositionExitChip();
         if (sideBar is not null && navButtons is not null)
         {
-            int desiredSidebar = ClientSize.Width < 1120 ? 208 : 240;
-            if (sideBar.Width != desiredSidebar) sideBar.Width = desiredSidebar;
+            int desiredSidebar = ClientSize.Width < 800 ? 140 : ClientSize.Width < 1100 ? 156 : 174;
+            if (sideBar.Width != desiredSidebar)
+            {
+                sideBar.Width = desiredSidebar;
+                LayoutNavButtons();
+            }
         }
     }
 
@@ -410,25 +497,35 @@ public class MainForm : Form
     }
 
     /// <summary>
-    /// Fits every visible destination into the sidebar's actual height — no scrollbar,
-    /// horizontal or vertical, at any window size. Buttons take the standard height
-    /// when there is room and shrink evenly (down to a readable floor) when there is
-    /// not; widths always follow the panel, so nothing can stick out sideways either.
+    /// Keeps navigation buttons at a readable height. On a short screen the sidebar scrolls
+    /// instead of shrinking every destination into a tiny, difficult-to-click target.
     /// </summary>
     private void LayoutNavButtons()
     {
         if (navPanel is null) return;
+        const int navHeight = 34;
+        const int navGap = 6;
+        const int navPad = 8;
         var visible = navButtons.Where(b => b.Visible).ToList();
-        if (visible.Count == 0) return;
-        int availH = navPanel.ClientSize.Height - FormKit.RowGapSm * 2;
+        int availH = navPanel.ClientSize.Height - navPad * 2;
         int availW = navPanel.ClientSize.Width;
-        if (availH <= 0 || availW <= 0) return;
-        int pitch = Math.Max(24, availH / visible.Count);
-        int gap = Math.Clamp(pitch / 6, 2, FormKit.ItemGap);
-        int btnH = Math.Clamp(pitch - gap, 22, FormKit.ControlH);
+
+        if (btnLogout is not null && bottom is not null)
+        {
+            btnLogout.Location = new Point(10, 10);
+            btnLogout.Size = new Size(Math.Max(80, bottom.Width - 20), 34);
+        }
+        if (visible.Count == 0 || availH <= 0 || availW <= 0) return;
+
+        int fullHeight = visible.Count * navHeight + (visible.Count - 1) * navGap;
+        bool fits = fullHeight <= availH;
+        int btnH = fits ? navHeight : 30;
+        int gap = fits ? navGap : 4;
         int total = visible.Count * btnH + (visible.Count - 1) * gap;
-        int y = Math.Max(FormKit.RowGapSm, (navPanel.ClientSize.Height - total) / 2);
-        int w = Math.Max(110, availW - 20);
+        navPanel.AutoScrollMinSize = new Size(0, Math.Max(0, total + navPad * 2));
+
+        int y = fits ? Math.Max(navPad, (navPanel.ClientSize.Height - total) / 2) : navPad;
+        int w = Math.Max(90, availW - 16);
         int x = Math.Max(0, (availW - w) / 2);
         foreach (var button in visible)
         {
@@ -448,6 +545,8 @@ public class MainForm : Form
         currentView = index;
         foreach (var nb in navButtons) nb.IsActive = nb.Index == index;
         lblPageTitle.Text = navButtons.FirstOrDefault(button => button.Index == index)?.PageTitle ?? S.NavImportCorrections;
+        pageTitleDesiredWidth = TextLayout.MeasureOneLine(lblPageTitle.Text, ThemeManager.HeadingMedium).Width;
+        if (lblHeaderDate is not null) lblHeaderDate.Text = ShamsiDate.ToShamsiLong(DateTime.Now);
         PositionHeaderTitle();
         contentArea.Controls.Clear();
         if (index == 11 && v11 is not null) v11.RefreshQueue();
@@ -507,6 +606,12 @@ public class NavButton : Control
     }
 
     private bool PressedVisual => _keyboardPressed || (_isPressed && _isHovered);
+    private bool DarkSurface => _background.GetBrightness() < 0.45F;
+    private string IconGlyph => Index switch
+    {
+        0 => "⌂", 1 => "♟", 2 => "▦", 3 => "✎", 4 => "▤", 5 => "◷",
+        6 => "⇩", 7 => "▦", 8 => "↻", 9 => "⚙", 10 => "♲", _ => "•",
+    };
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
@@ -530,11 +635,23 @@ public class NavButton : Control
             float height = Math.Max(1F, ClientSize.Height);
             float radius = Math.Min(FormKit.Radius + 2F, Math.Min(width, height) / 2F);
             bool pressed = PressedVisual;
-            Color fill = _isActive
-                ? pressed ? ThemeManager.ButtonSecondaryPressed : ThemeManager.ButtonSelected
-                : pressed ? ThemeManager.ButtonSecondaryPressed
-                : _isHovered ? ThemeManager.ButtonSecondaryHover
-                : Color.Transparent;
+            Color fill;
+            if (DarkSurface)
+            {
+                fill = _isActive
+                    ? pressed ? ThemeManager.AccentHover : ThemeManager.Accent
+                    : pressed ? ThemeManager.SidebarPressed
+                    : _isHovered ? ThemeManager.SidebarHover
+                    : Color.Transparent;
+            }
+            else
+            {
+                fill = _isActive
+                    ? pressed ? ThemeManager.ButtonSecondaryPressed : ThemeManager.ButtonSelected
+                    : pressed ? ThemeManager.ButtonSecondaryPressed
+                    : _isHovered ? ThemeManager.ButtonSecondaryHover
+                    : Color.Transparent;
+            }
 
             if (fill.A != 0)
             {
@@ -544,10 +661,15 @@ public class NavButton : Control
             }
 
             Color? border = !Enabled
-                ? ThemeManager.Border
-                : _isActive || Focused ? ThemeManager.InputFocusBorder
-                : pressed ? ThemeManager.ButtonSecondaryPressedBorder
-                : _isHovered ? ThemeManager.ButtonSecondaryHoverBorder
+                ? DarkSurface ? ThemeManager.SidebarBorder : ThemeManager.Border
+                : _isActive
+                    ? DarkSurface ? ThemeManager.Accent : ThemeManager.AccentSoft
+                : Focused
+                    ? DarkSurface ? ThemeManager.Accent : ThemeManager.InputFocusBorder
+                : pressed
+                    ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.ButtonSecondaryPressedBorder
+                : _isHovered
+                    ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.ButtonSecondaryHoverBorder
                 : null;
             if (border is { } outlineColor)
             {
@@ -563,7 +685,7 @@ public class NavButton : Control
             {
                 float x = Math.Max(FormKit.BorderInset + 1F, width - FormKit.BorderInset - 2F);
                 float insetY = Math.Min(radius + 2F, Math.Max(4F, height / 3F));
-                using var activeRule = new Pen(ThemeManager.Accent, 3F)
+                using var activeRule = new Pen(DarkSurface ? Color.FromArgb(219, 234, 254) : ThemeManager.Accent, 3F)
                 {
                     StartCap = LineCap.Round,
                     EndCap = LineCap.Round,
@@ -571,18 +693,32 @@ public class NavButton : Control
                 g.DrawLine(activeRule, x, insetY, x, Math.Max(insetY, height - insetY));
             }
 
-            Color textColor = !Enabled ? ThemeManager.TextMuted
-                : _isActive ? ThemeManager.AccentDeep
-                : _isHovered ? ThemeManager.TextPrimary
-                : ThemeManager.TextSecondary;
+            Color textColor = !Enabled
+                ? DarkSurface ? ThemeManager.SidebarMuted : ThemeManager.TextMuted
+                : _isActive
+                    ? DarkSurface ? Color.White : ThemeManager.AccentDeep
+                : _isHovered
+                    ? DarkSurface ? Color.White : ThemeManager.TextPrimary
+                : DarkSurface ? ThemeManager.SidebarText : ThemeManager.TextSecondary;
             TextLayout.DrawCentered(g, Text, _isActive ? ThemeManager.BodyBold : ThemeManager.Body,
-                textColor, new Rectangle(0, 0, Math.Max(1, Width - 20), Height), TextFormatFlags.Right);
+                textColor, new Rectangle(8, 0, Math.Max(1, Width - 50), Height), TextFormatFlags.Right);
+            DrawNavIcon(g, textColor);
         }
         finally
         {
             g.SmoothingMode = oldSmoothing;
             g.PixelOffsetMode = oldPixelOffset;
         }
+    }
+
+    private void DrawNavIcon(Graphics g, Color color)
+    {
+        const int size = 24;
+        var icon = new Rectangle(Width - size - 10, (Height - size) / 2, size, size);
+        using (var path = ThemeManager.RoundRect(icon, 7F))
+        using (var brush = new SolidBrush(_isActive ? ThemeManager.AccentSoft : ThemeManager.BackSurface))
+            g.FillPath(brush, path);
+        TextLayout.DrawCentered(g, IconGlyph, ThemeManager.IconFont, color, icon);
     }
 
     protected override void OnMouseEnter(EventArgs e)

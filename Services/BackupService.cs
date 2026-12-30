@@ -52,7 +52,7 @@ public static class BackupService
         var builder = new SqlConnectionStringBuilder(DatabaseHelper.ConnectionString);
         string database = builder.InitialCatalog.Replace("]", "]]", StringComparison.Ordinal);
         builder.InitialCatalog = "master";
-        using var conn = new SqlConnection(builder.ConnectionString);
+        using var conn = DatabaseHelper.GetConnection(builder.ConnectionString);
         conn.Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandTimeout = 300;

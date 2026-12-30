@@ -134,7 +134,7 @@ public static class ExcelBackupService
         for (int i = 0; i < headers.Length; i++)
         {
             var cell = sheet.Cell(1, i + 1);
-            cell.Value = headers[i];
+            cell.SetSafeText(headers[i]);
             cell.Style.Font.Bold = true;
             cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#3778DC");
             cell.Style.Font.FontColor = XLColor.White;
@@ -163,28 +163,28 @@ public static class ExcelBackupService
         {
             int col = 1;
             sheet.Cell(row, col++).Value = e.EmployeeNumber;
-            sheet.Cell(row, col++).Value = e.FirstName;
-            sheet.Cell(row, col++).Value = e.LastName;
-            sheet.Cell(row, col++).Value = e.FatherName;
-            sheet.Cell(row, col++).Value = e.NationalCode;
-            sheet.Cell(row, col++).Value = e.PassportNumber;
-            sheet.Cell(row, col++).Value = ShamsiDate.ToShamsi(e.BirthDate);
-            sheet.Cell(row, col++).Value = e.Phone;
-            sheet.Cell(row, col++).Value = e.Email;
-            sheet.Cell(row, col++).Value = e.Address;
-            sheet.Cell(row, col++).Value = e.Department;
-            sheet.Cell(row, col++).Value = e.Position;
-            sheet.Cell(row, col++).Value = e.CompanyCode;
-            sheet.Cell(row, col++).Value = e.BankAccount;
-            sheet.Cell(row, col++).Value = ShamsiDate.ToShamsi(e.HireDate, "");
-            sheet.Cell(row, col++).Value = ShamsiDate.ToShamsi(e.ExitDate, "");
-            sheet.Cell(row, col++).Value = e.Education;
-            sheet.Cell(row, col++).Value = e.AcademicDegree;
-            sheet.Cell(row, col++).Value = e.MilitaryServiceStatus;
-            sheet.Cell(row, col++).Value = e.MilitaryExemptionType;
-            sheet.Cell(row, col++).Value = ShamsiDate.ToShamsi(e.MilitaryServiceEndDate, "");
-            sheet.Cell(row, col++).Value = e.IsActive ? S.Active : S.Inactive;
-            if (includeDeletedAt) sheet.Cell(row, col).Value = ShamsiDate.ToShamsi(e.DeletedAt, "");
+            sheet.Cell(row, col++).SetSafeText(e.FirstName);
+            sheet.Cell(row, col++).SetSafeText(e.LastName);
+            sheet.Cell(row, col++).SetSafeText(e.FatherName);
+            sheet.Cell(row, col++).SetSafeText(e.NationalCode);
+            sheet.Cell(row, col++).SetSafeText(e.PassportNumber);
+            sheet.Cell(row, col++).SetSafeText(ShamsiDate.ToShamsi(e.BirthDate));
+            sheet.Cell(row, col++).SetSafeText(e.Phone);
+            sheet.Cell(row, col++).SetSafeText(e.Email);
+            sheet.Cell(row, col++).SetSafeText(e.Address);
+            sheet.Cell(row, col++).SetSafeText(e.Department);
+            sheet.Cell(row, col++).SetSafeText(e.Position);
+            sheet.Cell(row, col++).SetSafeText(e.CompanyCode);
+            sheet.Cell(row, col++).SetSafeText(e.BankAccount);
+            sheet.Cell(row, col++).SetSafeText(ShamsiDate.ToShamsi(e.HireDate, ""));
+            sheet.Cell(row, col++).SetSafeText(ShamsiDate.ToShamsi(e.ExitDate, ""));
+            sheet.Cell(row, col++).SetSafeText(e.Education);
+            sheet.Cell(row, col++).SetSafeText(e.AcademicDegree);
+            sheet.Cell(row, col++).SetSafeText(e.MilitaryServiceStatus);
+            sheet.Cell(row, col++).SetSafeText(e.MilitaryExemptionType);
+            sheet.Cell(row, col++).SetSafeText(ShamsiDate.ToShamsi(e.MilitaryServiceEndDate, ""));
+            sheet.Cell(row, col++).SetSafeText(e.IsActive ? S.Active : S.Inactive);
+            if (includeDeletedAt) sheet.Cell(row, col).SetSafeText(ShamsiDate.ToShamsi(e.DeletedAt, ""));
             row++;
         }
         FinishSheet(sheet);
@@ -196,11 +196,11 @@ public static class ExcelBackupService
         int row = 2;
         foreach (var d in departments)
         {
-            sheet.Cell(row, 1).Value = d.Name;
-            sheet.Cell(row, 2).Value = d.ColorHex;
-            sheet.Cell(row, 3).Value = d.HeadName;
-            sheet.Cell(row, 4).Value = d.DeputyName;
-            sheet.Cell(row, 5).Value = d.ManagerName;
+            sheet.Cell(row, 1).SetSafeText(d.Name);
+            sheet.Cell(row, 2).SetSafeText(d.ColorHex);
+            sheet.Cell(row, 3).SetSafeText(d.HeadName);
+            sheet.Cell(row, 4).SetSafeText(d.DeputyName);
+            sheet.Cell(row, 5).SetSafeText(d.ManagerName);
             sheet.Cell(row, 6).Value = d.EmployeeCount;
             row++;
         }
@@ -216,17 +216,17 @@ public static class ExcelBackupService
         foreach (var o in orders)
         {
             sheet.Cell(row, 1).Value = o.Id;
-            sheet.Cell(row, 2).Value = o.EmployeeName;
-            sheet.Cell(row, 3).Value = o.EmployeeNationalCode;
-            sheet.Cell(row, 4).Value = o.EmployeeDepartment;
-            sheet.Cell(row, 5).Value = o.EmployeePosition;
-            sheet.Cell(row, 6).Value = o.OrderType;
-            sheet.Cell(row, 7).Value = o.Title;
-            sheet.Cell(row, 8).Value = o.Description;
-            sheet.Cell(row, 9).Value = o.Priority;
-            sheet.Cell(row, 10).Value = o.Status;
-            sheet.Cell(row, 11).Value = ShamsiDate.ToShamsiDateTime(o.CreatedAt);
-            sheet.Cell(row, 12).Value = ShamsiDate.ToShamsi(o.DueDate, "");
+            sheet.Cell(row, 2).SetSafeText(o.EmployeeName);
+            sheet.Cell(row, 3).SetSafeText(o.EmployeeNationalCode);
+            sheet.Cell(row, 4).SetSafeText(o.EmployeeDepartment);
+            sheet.Cell(row, 5).SetSafeText(o.EmployeePosition);
+            sheet.Cell(row, 6).SetSafeText(o.OrderType);
+            sheet.Cell(row, 7).SetSafeText(o.Title);
+            sheet.Cell(row, 8).SetSafeText(o.Description);
+            sheet.Cell(row, 9).SetSafeText(o.Priority);
+            sheet.Cell(row, 10).SetSafeText(o.Status);
+            sheet.Cell(row, 11).SetSafeText(ShamsiDate.ToShamsiDateTime(o.CreatedAt));
+            sheet.Cell(row, 12).SetSafeText(ShamsiDate.ToShamsi(o.DueDate, ""));
             row++;
         }
         FinishSheet(sheet);
@@ -239,12 +239,12 @@ public static class ExcelBackupService
         foreach (var r in records)
         {
             sheet.Cell(row, 1).Value = r.Id;
-            sheet.Cell(row, 2).Value = r.EmployeeName;
-            sheet.Cell(row, 3).Value = r.EmployeeDepartment;
-            sheet.Cell(row, 4).Value = r.Category;
-            sheet.Cell(row, 5).Value = ShamsiDate.ToShamsi(r.RecordDate);
+            sheet.Cell(row, 2).SetSafeText(r.EmployeeName);
+            sheet.Cell(row, 3).SetSafeText(r.EmployeeDepartment);
+            sheet.Cell(row, 4).SetSafeText(r.Category);
+            sheet.Cell(row, 5).SetSafeText(ShamsiDate.ToShamsi(r.RecordDate));
             sheet.Cell(row, 6).Value = r.Days;
-            sheet.Cell(row, 7).Value = r.Notes;
+            sheet.Cell(row, 7).SetSafeText(r.Notes);
             row++;
         }
         FinishSheet(sheet);
@@ -257,10 +257,10 @@ public static class ExcelBackupService
         int row = 2;
         foreach (var u in users)
         {
-            sheet.Cell(row, 1).Value = u.Username;
-            sheet.Cell(row, 2).Value = u.FullName;
-            sheet.Cell(row, 3).Value = u.Role;
-            sheet.Cell(row, 4).Value = u.CreatedAt == default ? "" : ShamsiDate.ToShamsi(u.CreatedAt);
+            sheet.Cell(row, 1).SetSafeText(u.Username);
+            sheet.Cell(row, 2).SetSafeText(u.FullName);
+            sheet.Cell(row, 3).SetSafeText(u.Role);
+            sheet.Cell(row, 4).SetSafeText(u.CreatedAt == default ? "" : ShamsiDate.ToShamsi(u.CreatedAt));
             row++;
         }
         FinishSheet(sheet);

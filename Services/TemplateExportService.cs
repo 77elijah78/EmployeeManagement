@@ -456,7 +456,7 @@ public static class TemplateExportService
             int row = dataStart + r;
             foreach (var (col, header) in columnMap)
             {
-                ws.Cell(row, col).Value = GetFieldValue(emp, header);
+                ws.Cell(row, col).SetSafeText(GetFieldValue(emp, header));
             }
         }
 
@@ -498,7 +498,7 @@ public static class TemplateExportService
             foreach (var (col, header) in columnMap)
             {
                 string field = NormalizeTemplateField(header);
-                ws.Cell(row, col).Value = field switch
+                ws.Cell(row, col).SetSafeText(field switch
                 {
                     "Employee" or "EmployeeName" => rec.EmployeeName,
                     "Department" or "EmployeeDepartment" => rec.EmployeeDepartment,
@@ -507,21 +507,21 @@ public static class TemplateExportService
                     "Days" => rec.Days.ToString("N1"),
                     "Notes" => rec.Notes,
                     _ => "",
-                };
+                });
             }
         }
 
         // Add totals after data
         int totalRow = dataStart + records.Count + 1;
-        var remoteDays = records.Where(r => r.Category == "Remote").Sum(r => r.Days);
-        var inCompanyDays = records.Where(r => r.Category == "InCompany").Sum(r => r.Days);
-        ws.Cell(totalRow, 1).Value = "Remote Days:"; ws.Cell(totalRow, 1).Style.Font.Bold = true;
+        var remoteDays = records.Where(r => TimeRecordService.IsRemoteCategory(r.Category)).Sum(r => r.Days);
+        var inCompanyDays = records.Where(r => TimeRecordService.IsInCompanyCategory(r.Category)).Sum(r => r.Days);
+        ws.Cell(totalRow, 1).SetSafeText("Remote Days:"); ws.Cell(totalRow, 1).Style.Font.Bold = true;
         ws.Cell(totalRow, 2).Value = remoteDays;
         totalRow++;
-        ws.Cell(totalRow, 1).Value = "In-Company Days:"; ws.Cell(totalRow, 1).Style.Font.Bold = true;
+        ws.Cell(totalRow, 1).SetSafeText("In-Company Days:"); ws.Cell(totalRow, 1).Style.Font.Bold = true;
         ws.Cell(totalRow, 2).Value = inCompanyDays;
         totalRow++;
-        ws.Cell(totalRow, 1).Value = "TOTAL:"; ws.Cell(totalRow, 1).Style.Font.Bold = true;
+        ws.Cell(totalRow, 1).SetSafeText("TOTAL:"); ws.Cell(totalRow, 1).Style.Font.Bold = true;
         ws.Cell(totalRow, 2).Value = remoteDays + inCompanyDays; ws.Cell(totalRow, 2).Style.Font.Bold = true;
 
         ExcelOutputLayout.ApplyPersianLayout(wb);
@@ -619,7 +619,7 @@ public static class TemplateExportService
         {
             // Map English field names to Persian labels
             var label = MapFieldToPersian(headers[i]);
-            ws.Cell(1, i + 1).Value = label;
+            ws.Cell(1, i + 1).SetSafeText(label);
             ws.Cell(1, i + 1).Style.Font.Bold = true;
             ws.Cell(1, i + 1).Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             ws.Cell(1, i + 1).Style.Font.FontColor = XLColor.White;
@@ -876,7 +876,7 @@ public static class TemplateExportService
         {
             var column = S.ImportTemplateColumns[i];
             var header = ws.Cell(1, i + 1);
-            header.Value = column.Label;
+            header.SetSafeText(column.Label);
             header.Style.Font.Bold = true;
             header.Style.Fill.BackgroundColor = XLColor.FromArgb(55, 120, 220);
             header.Style.Font.FontColor = XLColor.White;
@@ -884,7 +884,7 @@ public static class TemplateExportService
             header.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
 
             var placeholder = ws.Cell(2, i + 1);
-            placeholder.Value = column.Placeholder;
+            placeholder.SetSafeText(column.Placeholder);
             placeholder.Style.Font.FontColor = XLColor.FromArgb(70, 130, 220);
             placeholder.Style.Font.Italic = true;
             placeholder.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;

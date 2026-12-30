@@ -69,7 +69,9 @@ public static class ImportValidationService
 
     /// <summary>
     /// Normalises a national code for comparison: Persian and Arabic digits become ASCII,
-    /// spaces and separators are dropped. So "۰۱۲۳ ۴۵۶۷۸۹" and "0123456789" are one code.
+    /// spaces and hyphens are dropped. Other characters are preserved so validation can
+    /// reject them instead of silently turning an invalid value into a valid-looking code.
+    /// So "۰۱۲۳ ۴۵۶۷۸۹" and "0123456789" are one code.
     /// </summary>
     public static string NormalizeNationalCode(string? raw)
     {
@@ -79,14 +81,52 @@ public static class ImportValidationService
         {
             int d = c switch
             {
+                >= '0' and <= '9' => c - '0',
                 >= '۰' and <= '۹' => c - '۰',              // Persian ۰-۹
                 >= '٠' and <= '٩' => c - '٠',              // Arabic ٠-٩
-                _ => char.IsDigit(c) ? c - '0' : -1,
+                _ => -1,
             };
             if (d >= 0) sb.Append((char)('0' + d));
+            else if (c is not (' ' or '-' or '\t')) sb.Append(c);
         }
         return sb.ToString();
     }
+
+    /// <summary>The single canonical validity rule used by every employee write path.</summary>
+    public static bool IsValidNationalCode(string? raw)
+    {
+        string normalized = NormalizeNationalCode(raw);
+        return normalized.Length == 10 && IsAsciiDigits(normalized);
+    }
+
+    /// <summary>Normalizes a phone for validation without changing the value shown to the user.</summary>
+    public static string NormalizePhone(string? value) => StripSeparators(value?.Trim() ?? string.Empty);
+
+    /// <summary>Validates a phone when supplied; a blank manual-entry phone remains allowed.</summary>
+    public static bool IsValidPhone(string? value)
+    {
+        string normalized = NormalizePhone(value);
+        return normalized.Length == 0 || (normalized.Length >= 8 && IsAsciiDigits(normalized));
+    }
+
+    /// <summary>Normalizes a bank account for the 24-digit format check.</summary>
+    public static string NormalizeBankAccount(string? value) => StripSeparators((value ?? string.Empty).Trim());
+
+    /// <summary>Validates a bank account when supplied; blank is allowed for manual entry.</summary>
+    public static bool IsValidBankAccount(string? value)
+    {
+        string normalized = NormalizeBankAccount(value);
+        return normalized.Length == 0 || (normalized.Length == 24 && IsAsciiDigits(normalized));
+    }
+
+    /// <summary>Company codes are nonempty ASCII decimal numbers after keyboard digit conversion.</summary>
+    public static bool IsValidCompanyCode(string? value)
+    {
+        string normalized = PersianDigits.ToLatin(value?.Trim());
+        return normalized.Length > 0 && IsAsciiDigits(normalized);
+    }
+
+    private static bool IsAsciiDigits(string value) => value.All(c => c is >= '0' and <= '9');
 
     /// <summary>
     /// Backward-compatible validation entry point for a single worksheet/list source.
@@ -109,15 +149,13 @@ public static class ImportValidationService
         // National codes already in the system. Use an unrestricted internal read so a scoped
         // operator cannot accidentally add a second national code that exists in another unit.
         var systemByNC = new Dictionary<string, Employee>(StringComparer.Ordinal);
-        try
+        // Do not turn a failed database read into an empty duplicate map. Callers already
+        // surface validation exceptions; continuing here could approve a duplicate row.
+        foreach (var e in EmployeeService.GetAllForImportValidation())
         {
-            foreach (var e in EmployeeService.GetAllForImportValidation())
-            {
-                var nc = NormalizeNationalCode(e.NationalCode);
-                if (nc.Length > 0 && !systemByNC.ContainsKey(nc)) systemByNC[nc] = e;
-            }
+            var nc = NormalizeNationalCode(e.NationalCode);
+            if (nc.Length > 0 && !systemByNC.ContainsKey(nc)) systemByNC[nc] = e;
         }
-        catch { }
 
         // National codes seen earlier in this workbook.
         var fileNCs = new Dictionary<string, (int RowNumber, string WorksheetName, Employee Employee)>(StringComparer.Ordinal);
@@ -147,8 +185,8 @@ public static class ImportValidationService
             if (string.IsNullOrWhiteSpace(emp.FatherName))
                 row.Errors.Add(S.LabelValue(S.FatherName, S.RequiredField));
 
-            var phone = emp.Phone?.Trim() ?? "";
-            if (string.IsNullOrWhiteSpace(phone))
+            var ph = NormalizePhone(emp.Phone);
+            if (ph.Length == 0)
                 row.Errors.Add(S.LabelValue(S.Phone, S.RequiredField));
 
             var bankAcc = NormalizeBankAccount(emp.BankAccount);
@@ -158,14 +196,14 @@ public static class ImportValidationService
             var companyCode = PersianDigits.ToLatin(emp.CompanyCode?.Trim());
             if (string.IsNullOrWhiteSpace(companyCode))
                 row.Errors.Add(S.LabelValue(S.CompanyCode, S.RequiredField));
-            else if (!companyCode.All(char.IsDigit))
+            else if (!IsValidCompanyCode(companyCode))
                 row.Errors.Add(S.LabelValue(S.CompanyCode, S.CompanyCodeNumeric));
 
             // ── National code: the one and only duplicate key ──
             var nc = NormalizeNationalCode(emp.NationalCode);
             if (nc.Length == 0)
                 row.Errors.Add(S.LabelValue(S.NationalCode, S.RequiredField));
-            else if (nc.Length != 10)
+            else if (!IsValidNationalCode(nc))
                 row.Errors.Add(S.LabelValue(S.NationalCode, S.NC10Digits));
             else if (systemByNC.TryGetValue(nc, out var systemEmployee))
             {
@@ -193,12 +231,11 @@ public static class ImportValidationService
             // ── Bank account format ──
             // Optional since now: blank is fine, but a provided account (Excel import)
             // must be exactly 24 digits — anything else is a correction task.
-            if (bankAcc.Length > 0 && (bankAcc.Length != 24 || !bankAcc.All(char.IsDigit)))
+            if (bankAcc.Length > 0 && !IsValidBankAccount(bankAcc))
                 row.Errors.Add(S.LabelValue(S.BankAccount, S.BankAccount24Digits));
 
             // ── Phone format ──
-            var ph = StripSeparators(phone);
-            if (ph.Length > 0 && (ph.Length < 8 || !ph.All(char.IsDigit)))
+            if (ph.Length > 0 && !IsValidPhone(ph))
                 row.Errors.Add(S.LabelValue(S.Phone, S.PhoneInvalid));
 
             // ── Dates ──
@@ -238,7 +275,6 @@ public static class ImportValidationService
     }
 
     private static string StripSeparators(string value)
-        => value.Replace(" ", "").Replace("-", "").Replace("+", "").Replace("(", "").Replace(")", "");
-
-    private static string NormalizeBankAccount(string? value) => StripSeparators((value ?? "").Trim());
+        => PersianDigits.ToLatin(value)
+            .Replace(" ", "").Replace("-", "").Replace("+", "").Replace("(", "").Replace(")", "");
 }

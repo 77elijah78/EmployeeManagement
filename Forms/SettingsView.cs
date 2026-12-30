@@ -168,21 +168,37 @@ public class SettingsView : UserControl
             ThemeManager.Body, AppSettings.UseMockData ? ThemeManager.Warning : ThemeManager.Success);
 
         txtConnString = d.Field(S.ConnectionString, UIFactory.ModernTextBox(0, 0, 780, rtl: false, usePersianDigits: false), 780, FormKit.CardPad);
-        txtConnString.Text = DatabaseHelper.ConnectionString;
+        txtConnString.Text = DatabaseHelper.ConnectionStringForDisplay;
         txtConnString.Enabled = !AppSettings.UseMockData;
+        // Never let a user edit a masked value and accidentally persist the mask as a password.
+        // Configuration is changed through the local-instance picker or the environment variable.
+        txtConnString.ReadOnly = true;
+        d.Line(S.ConnectionStringHint, ThemeManager.Tiny, ThemeManager.TextMuted);
 
         var btnTestConn = UIFactory.AccentButton(S.TestConnection, 0, 0, 170, FormKit.ControlH);
         btnTestConn.Click += (s2, e) =>
         {
-            // A malformed string must show as a failed test, not crash the settings screen
-            // (and must not replace the working connection string).
-            if (!DatabaseHelper.TryApplyConnectionString(txtConnString.Text.Trim(), out var applyError))
+            string entered = txtConnString.Text.Trim();
+            string? err;
+            if (string.Equals(entered, DatabaseHelper.ConnectionStringForDisplay, StringComparison.Ordinal))
             {
-                lblStatus.ForeColor = ThemeManager.Danger;
-                lblStatus.Text = S.LabelValue(S.FailedPrefix, applyError);
-                return;
+                // The displayed value is masked. Test the existing in-memory connection
+                // rather than trying to authenticate with the mask as a password.
+                err = DatabaseHelper.ConfigurationError ?? DatabaseHelper.TestConnection();
             }
-            var err = DatabaseHelper.TestConnection();
+            else
+            {
+                // A malformed string must show as a failed test, not crash the settings
+                // screen (and must not replace the working connection string).
+                if (!DatabaseHelper.TryApplyConnectionString(entered, out var applyError))
+                {
+                    lblStatus.ForeColor = ThemeManager.Danger;
+                    lblStatus.Text = S.LabelValue(S.FailedPrefix, applyError);
+                    return;
+                }
+                txtConnString.Text = DatabaseHelper.ConnectionStringForDisplay;
+                err = DatabaseHelper.ConfigurationError ?? DatabaseHelper.TestConnection();
+            }
             lblStatus.ForeColor = err == null ? ThemeManager.Success : ThemeManager.Danger;
             lblStatus.Text = err == null ? S.ConnectionSuccess : S.LabelValue(S.FailedPrefix, err);
         };
@@ -242,6 +258,28 @@ public class SettingsView : UserControl
         var txtPassword = flow.RowField(S.Password,
             UIFactory.ModernTextBox(0, 0, fieldWidth, isPassword: true, rtl: false, usePersianDigits: false), fieldWidth, columns[2], required: true);
         flow.EndFieldRow();
+
+        // Live validation for the new-user form: required fields, username rules and
+        // password strength are flagged while typing (same rules the service enforces).
+        LiveValidation.Attach(txtFullName, () =>
+            string.IsNullOrWhiteSpace(txtFullName.Text) ? S.LabelValue(S.UserFullName, S.RequiredField) : null);
+        LiveValidation.Attach(txtUsername, () =>
+        {
+            string u = txtUsername.Text.Trim();
+            if (u.Length == 0) return S.LabelValue(S.Username, S.RequiredField);
+            if (u.Length < 3 || u.Length > 100) return S.LabelValue(S.Username, S.UsernameTooShort);
+            if (!u.All(c => char.IsLetterOrDigit(c) || c is '_' or '.' or '-'))
+                return S.LabelValue(S.Username, S.UsernameInvalidChars);
+            if (string.Equals(u, "admin", StringComparison.OrdinalIgnoreCase))
+                return S.LabelValue(S.Username, S.AlreadyExists);
+            return null;
+        });
+        LiveValidation.Attach(txtPassword, () =>
+        {
+            string p = txtPassword.Text;
+            if (p.Length == 0) return S.LabelValue(S.Password, S.RequiredField);
+            return AuthService.IsPasswordValid(p) ? null : S.LabelValue(S.Password, S.PasswordPolicy);
+        });
 
         var cmbRole = flow.Field(S.UserRole, UIFactory.ModernCombo(0, 0, 200), 200);
         cmbRole.Items.AddRange([S.RestrictedAdmin, S.RegularUser]);
@@ -316,6 +354,26 @@ public class SettingsView : UserControl
             }
             catch { }
         }
+
+        var btnEditUser = UIFactory.AccentButton(S.EditUser, 0, 0, 170, FormKit.ControlH);
+        var editUserRow = new FormKit.Row(card, FormKit.CardPad, flow.Y, FormKit.ControlH);
+        editUserRow.Add(btnEditUser);
+        flow.Gap(FormKit.ControlH + FormKit.RowGap);
+        btnEditUser.Click += (sender, args) =>
+        {
+            if (users.SelectedIndex < 0 || users.SelectedIndex >= shownUsers.Count) return;
+            AppUser target = shownUsers[users.SelectedIndex];
+            if (AuthorizationService.IsRoot(target)
+                || string.Equals(target.Username, "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Danger; lblStatus.Text = S.RootCannotEdit; }
+                return;
+            }
+            using var editor = new UserEditorDialog(target);
+            if (editor.ShowDialog(FindForm()) != DialogResult.OK || !editor.Saved) return;
+            RefreshUsers();
+            if (lblStatus is not null) { lblStatus.ForeColor = ThemeManager.Success; lblStatus.Text = S.UserUpdated; }
+        };
 
         var btnDeleteUser = UIFactory.DangerButton(S.DeleteUser, 0, 0, 190, FormKit.ControlH);
         var deleteUserRow = new FormKit.Row(card, FormKit.CardPad, flow.Y, FormKit.ControlH);

@@ -106,6 +106,9 @@ public class CreateOrderView : UserControl
         f.Section(S.SectionOrderDetails, cw);
 
         txtTitle = f.Field(S.OrderTitle, UIFactory.ModernTextBox(0, 0, 410), 410, FormKit.CardPad, required: true);
+        // Live validation: a missing title is flagged while typing.
+        LiveValidation.Attach(txtTitle, () =>
+            string.IsNullOrWhiteSpace(txtTitle.Text) ? S.EnterTitle : null);
 
         cmbPriority = UIFactory.ModernCombo(0, 0, 130);
         cmbPriority.Items.AddRange([S.PriorityLow, S.PriorityNormal, S.PriorityHigh, S.PriorityUrgent]);
@@ -285,11 +288,31 @@ public class CreateOrderView : UserControl
         Priority = cmbPriority.Text, DueDate = chkHasDue.Checked ? UIFactory.GetShamsiDate(dtpDue) : null, CreatedAt = DateTime.Now,
     };
 
+    private bool ValidateOrderInput()
+    {
+        if (string.IsNullOrWhiteSpace(txtTitle.Text))
+        {
+            lblError.Text = S.EnterTitle;
+            LiveValidation.SetError(txtTitle, S.EnterTitle);
+            txtTitle.Focus();
+            return false;
+        }
+        if (chkHasDue.Checked && !UIFactory.TryGetShamsiDate(dtpDue, out _))
+        {
+            lblError.Text = S.EnterDate;
+            LiveValidation.SetError(dtpDue, S.EnterDate);
+            dtpDue.Focus();
+            return false;
+        }
+        return true;
+    }
+
     private void QuickExportSingle(string tplPath, string tplName)
     {
         AuthorizationService.Demand(AppPermission.ExportData);
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
+        if (!ValidateOrderInput()) return;
         var order = MakeOrder();
         string extension = ReportTemplateService.GetOutputExtension(tplPath);
         if (selected.Count == 1)
@@ -323,12 +346,12 @@ public class CreateOrderView : UserControl
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
-        if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
+        if (!ValidateOrderInput()) return;
         int created = 0;
         string? firstError = null;
         foreach (var emp in selected)
         {
-            var order = MakeOrder(); order.EmployeeId = emp.Id; order.Status = "Pending"; order.CreatedByUserId = AuthService.CurrentUser?.Id ?? 1;
+            var order = MakeOrder(); order.EmployeeId = emp.Id; order.Status = "Pending";
             // Never report full success when SQL Server rejected some orders: surface the
             // first real error so a production-only failure is visible instead of silent.
             try { OrderService.Create(order); created++; } catch (Exception ex) { firstError ??= ex.Message; }
@@ -343,9 +366,9 @@ public class CreateOrderView : UserControl
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
-        if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
+        if (!ValidateOrderInput()) return;
         string? firstOrderError = null;
-        foreach (var emp in selected) { var o = MakeOrder(); o.EmployeeId = emp.Id; o.Status = "Pending"; o.CreatedByUserId = AuthService.CurrentUser?.Id ?? 1; try { OrderService.Create(o); } catch (Exception ex) { firstOrderError ??= ex.Message; } }
+        foreach (var emp in selected) { var o = MakeOrder(); o.EmployeeId = emp.Id; o.Status = "Pending"; try { OrderService.Create(o); } catch (Exception ex) { firstOrderError ??= ex.Message; } }
         if (firstOrderError != null) { lblError.Text = S.LabelValue(S.Error, firstOrderError); return; }
         var tpls = AppSettings.GetWordTemplates();
         if (tpls.Length == 0) { lblSuccess.Text = $"{S.OrderCreated}. {S.NoTemplates}"; return; }
@@ -385,7 +408,7 @@ public class CreateOrderView : UserControl
         lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
-        if (string.IsNullOrWhiteSpace(txtTitle.Text)) { lblError.Text = S.EnterTitle; return; }
+        if (!ValidateOrderInput()) return;
 
         var order = MakeOrder();
         order.Status = "Pending";
@@ -423,6 +446,7 @@ public class CreateOrderView : UserControl
         lblError.Text = ""; lblSuccess.Text = "";
         var selected = GetSelectedEmployees();
         if (selected.Count == 0) { lblError.Text = S.SelectEmployee; return; }
+        if (!ValidateOrderInput()) return;
         var tpls = AppSettings.GetWordTemplates();
         if (tpls.Length == 0) { lblError.Text = S.NoTemplates; return; }
         using var picker = new TemplatePicker(S.SelectTemplate, tpls);

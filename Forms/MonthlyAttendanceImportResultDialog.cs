@@ -64,6 +64,9 @@ public sealed class MonthlyAttendanceImportResultDialog : Form
         FormKit.Right(this, close, FormKit.CardPad, y);
         y += close.Height + FormKit.CardPad;
 
-        ClientSize = new Size(ContentW + FormKit.CardPad * 2, y);
+        int designWidth = ContentW + FormKit.CardPad * 2;
+        int designHeight = y;
+        ClientSize = new Size(designWidth, designHeight);
+        ResponsiveDialog.Fit(this, designWidth, designHeight);
     }
 }

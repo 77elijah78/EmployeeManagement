@@ -398,7 +398,7 @@ public static class ReportTemplateService
         {
             var values = index < records.Count ? records[index] : EmptyValues();
             foreach (var binding in bindings)
-                sheet.Cell(startRow + index, binding.Column).Value = binding.Render(values);
+                sheet.Cell(startRow + index, binding.Column).SetSafeText(binding.Render(values));
         }
 
         ReplaceGeneralTokens(sheet, totalRecords);
@@ -640,11 +640,13 @@ public static class ReportTemplateService
             for (int column = 1; column <= lastColumn; column++)
             {
                 var cell = sheet.Cell(row, column);
-                if (cell.DataType != XLDataType.Text) continue;
+                // A formula can have a text cached result. Never replace an authored formula
+                // while replacing general tokens; only literal text cells are token targets.
+                if (cell.HasFormula || cell.DataType != XLDataType.Text) continue;
                 string text = cell.GetString();
                 foreach (var (token, replacement) in values)
                     text = text.Replace(token, replacement, StringComparison.OrdinalIgnoreCase);
-                cell.Value = text;
+                cell.SetSafeText(text);
             }
         }
     }
@@ -768,8 +770,8 @@ public static class ReportTemplateService
             ["EmployeeName"] = record.EmployeeName,
             ["Department"] = record.EmployeeDepartment,
             ["EmployeeDepartment"] = record.EmployeeDepartment,
-            ["Type"] = record.Category == "Remote" ? S.Remote : S.InCompany,
-            ["Category"] = record.Category == "Remote" ? S.Remote : S.InCompany,
+            ["Type"] = TimeRecordService.IsRemoteCategory(record.Category) ? S.Remote : S.InCompany,
+            ["Category"] = TimeRecordService.IsRemoteCategory(record.Category) ? S.Remote : S.InCompany,
             ["Date"] = ShamsiDate.ToShamsi(record.RecordDate),
             ["RecordDate"] = ShamsiDate.ToShamsi(record.RecordDate),
             ["Days"] = PersianDigits.ToPersian(record.Days.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)),

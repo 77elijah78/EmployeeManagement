@@ -1,41 +1,50 @@
-using System.Drawing.Drawing2D;
 using EmployeeManagement.Helpers;
-using EmployeeManagement.Services;
 using EmployeeManagement.Models;
+using EmployeeManagement.Services;
 
 namespace EmployeeManagement.Forms;
 
+/// <summary>
+/// A light, RTL HR dashboard modelled on the reference screen: a row of people metrics,
+/// three analytical cards, compact operational metrics, and three supporting lists.
+/// All values come from the existing services; this view never writes to the database.
+/// </summary>
 public class DashboardView : UserControl
 {
-    // Cards are tracked by reference rather than by their index in Controls: this screen used
-    // to address them as Controls[2]..Controls[8], which shifts by one the moment anything is
-    // added to the tree and silently misplaces the whole grid instead of failing.
     private readonly List<Control> _kpiCards = [];
-    private readonly List<Control> _deptCards = [];
-    private Panel _welcome = null!;
-    private Panel _secKpi = null!, _secDept = null!;
-    private int _kpiTop, _deptTop;
-    private int _builtFor = -1;
-    private bool _built, _building;
+    private readonly List<Control> _analyticsCards = [];
+    private readonly List<Control> _miniCards = [];
+    private readonly List<Control> _bottomCards = [];
 
-    /// <summary>Loaded once and reused: a width change re-lays out the cards, it does not
-    /// re-query the dashboard.</summary>
+    private DashboardListCard? _quickCard;
+    private DashboardListCard? _birthdayCard;
+    private DashboardListCard? _serviceCard;
+
     private DashboardStats _stats = new();
     private List<Department> _depts = [];
+    private List<Employee> _employees = [];
+    private bool _dataLoaded;
+    private bool _employeeDataLoaded;
+    private bool _built;
+    private bool _building;
 
-    // Built once the control has a real size: this view is constructed before it is added to
-    // the content area, so its width is still the 150px placeholder at construction time.
+    private static readonly Color[] DashboardColors =
+    [
+        ThemeManager.CatBlue, ThemeManager.CatPurple, ThemeManager.CatGreen,
+        ThemeManager.CatOrange, ThemeManager.CatPink, ThemeManager.CatCyan,
+    ];
+
     public DashboardView()
     {
         DoubleBuffered = true;
-        BackColor = ThemeManager.BackDark;
+        BackColor = ThemeManager.BackSurface;
+        RightToLeft = RightToLeft.Yes;
         AutoScroll = true;
-        // Resize only re-lays out the existing cards. It used to rebuild the whole
-        // screen, and a rebuild re-entered itself when the scrollbar appeared or
-        // disappeared mid-build — the outer build then added a second copy of every
-        // card on top of the inner one, which is why departments showed up twice
-        // after the window grew.
-        Resize += (s, e) => { if (!_built) EnsureBuilt(); else LayoutCards(); };
+        Resize += (s, e) =>
+        {
+            if (_building) return;
+            if (!_built) EnsureBuilt(); else LayoutDashboard();
+        };
         DepartmentService.DepartmentsChanged += OnDepartmentsChanged;
     }
 
@@ -52,18 +61,27 @@ public class DashboardView : UserControl
         base.Dispose(disposing);
     }
 
-    /// <summary>Reloads stats/departments and rebuilds, e.g. after an import created departments.</summary>
+    /// <summary>Reloads the existing read models and rebuilds only the presentation.</summary>
     public void RefreshDashboardData()
     {
-        try { _stats = OrderService.GetDashboardStats(); _depts = EmployeeService.GetDepartments(); }
-        catch { }
-        if (_built)
+        LoadData();
+        if (!_built)
         {
-            while (Controls.Count > 0) { var c = Controls[0]; Controls.RemoveAt(0); c.Dispose(); }
-            _kpiCards.Clear();
-            _deptCards.Clear();
-            _built = false;
+            EnsureBuilt();
+            return;
         }
+
+        while (Controls.Count > 0)
+        {
+            var control = Controls[0];
+            Controls.RemoveAt(0);
+            control.Dispose();
+        }
+        _kpiCards.Clear();
+        _analyticsCards.Clear();
+        _miniCards.Clear();
+        _bottomCards.Clear();
+        _built = false;
         EnsureBuilt();
     }
 
@@ -73,192 +91,382 @@ public class DashboardView : UserControl
         EnsureBuilt();
     }
 
+    private void LoadData()
+    {
+        try { _stats = OrderService.GetDashboardStats(); }
+        catch { _stats = new(); }
+
+        try { _depts = EmployeeService.GetDepartments(); }
+        catch { _depts = []; }
+
+        _employees = [];
+        _employeeDataLoaded = false;
+        if (AuthorizationService.Can(AppPermission.ViewEmployees))
+        {
+            try
+            {
+                _employees = EmployeeService.GetAll();
+                _employeeDataLoaded = true;
+            }
+            catch { }
+        }
+        _dataLoaded = true;
+    }
+
     private void EnsureBuilt()
     {
         if (_built || _building) return;
-        if (ClientSize.Width < FormKit.MinContentW) return; // still at placeholder size
+        if (ClientSize.Width < FormKit.MinContentW) return;
         _building = true;
         try
         {
-            _builtFor = FormKit.FullContentWidth(this);
             BuildUI();
             _built = true;
-            LayoutCards();
+            LayoutDashboard();
         }
         finally { _building = false; }
     }
 
     private void BuildUI()
     {
-        if (_stats.TotalEmployees == 0)
-        {
-            try { _stats = OrderService.GetDashboardStats(); _depts = EmployeeService.GetDepartments(); }
-            catch { _stats = new(); _depts = []; }
-        }
+        if (!_dataLoaded) LoadData();
 
-        int cw = _builtFor;
+        Action? employeeAction = null;
+        Action? orderAction = null;
+        Action? attendanceAction = null;
+        Action? departmentAction = null;
+        if (AuthorizationService.Can(AppPermission.ViewEmployees)) employeeAction = () => GoTo(1);
+        if (AuthorizationService.Can(AppPermission.ViewOrders)) orderAction = () => GoTo(4);
+        if (AuthorizationService.Can(AppPermission.ManageAttendance)) attendanceAction = () => GoTo(5);
+        if (AuthorizationService.Can(AppPermission.ViewDepartments)) departmentAction = () => GoTo(2);
 
-        _welcome = new DoubleBufferedPanel { Size = new Size(cw, 76), BackColor = Color.Transparent };
-        // Real labels (measured and fitted by ModernTextLabel) instead of hand-painted
-        // strings: painted text had no fitting, so greetings and dates clipped or sat
-        // on the wrong baseline depending on the font the machine actually loaded.
-        var greet = DateTime.Now.Hour < 12 ? S.GoodMorning : DateTime.Now.Hour < 17 ? S.GoodAfternoon : S.GoodEvening;
-        var lblGreet = new ModernTextLabel
+        int total = _employeeDataLoaded ? _employees.Count(e => !e.IsDeleted) : _stats.TotalEmployees;
+        int active = _employeeDataLoaded ? _employees.Count(e => e.IsActive && !e.IsDeleted) : _stats.TotalEmployees;
+        int newThisMonth = _employeeDataLoaded ? _employees.Count(e => IsCurrentShamsiMonth(e.HireDate)) : 0;
+        string newValue = _employeeDataLoaded ? newThisMonth.ToString() : "—";
+        string ageValue = FormatNullable(AverageAge(_employees));
+        string serviceValue = FormatNullable(AverageService(_employees));
+
+        // The five people cards mirror the reference hierarchy: total, active, new,
+        // average age, and average service. Missing source dates stay blank as an em dash.
+        AddMetric(_kpiCards, S.TotalEmployees, total.ToString(), S.EmployeeCount, S.Employees,
+            ThemeManager.CatPurple, "♟", employeeAction);
+        AddMetric(_kpiCards, S.Active, active.ToString(), S.EmployeeCount, S.Active,
+            ThemeManager.CatGreen, "✓", employeeAction);
+        AddMetric(_kpiCards, S.NewEmployeesThisMonth, newValue, S.EmployeeCount, S.ThisMonth,
+            ThemeManager.CatBlue, "＋", employeeAction);
+        AddMetric(_kpiCards, S.AverageAge, ageValue, S.Year, "—",
+            ThemeManager.CatOrange, "◷", employeeAction);
+        AddMetric(_kpiCards, S.AverageService, serviceValue, S.Year, "—",
+            ThemeManager.CatPink, "▤", employeeAction);
+
+        var departmentSlices = BuildDepartmentSlices();
+        double departmentTotal = departmentSlices.Sum(s => s.Value);
+        double attendanceTotal = _stats.RemoteDaysThisMonth + _stats.InCompanyDaysThisMonth;
+        double attendanceRate = attendanceTotal > 0
+            ? _stats.InCompanyDaysThisMonth / attendanceTotal * 100D : 0D;
+
+        // In RTL the first card is the rightmost one: attendance, trend, departments.
+        var attendanceChart = new DashboardDonutCard
         {
-            Text = $"{greet}، {AuthService.CurrentUser?.FullName ?? S.User}",
-            Font = ThemeManager.HeadingMedium, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Title = S.AttendanceOverview,
+            CenterTitle = S.AttendanceRate,
+            CenterValue = attendanceTotal > 0 ? $"{attendanceRate:0}٪" : "—",
+            Unit = S.Day,
+            Slices =
+            [
+                new DashboardSlice(S.InCompany, _stats.InCompanyDaysThisMonth, ThemeManager.Accent),
+                new DashboardSlice(S.Remote, _stats.RemoteDaysThisMonth, ThemeManager.CatOrange),
+            ],
         };
-        lblGreet.Location = new Point(Math.Max(0, cw - FormKit.PagePad - lblGreet.Width), 10);
-        _welcome.Controls.Add(lblGreet);
-        var lblDate = new ModernTextLabel
+        _analyticsCards.Add(attendanceChart);
+        Controls.Add(attendanceChart);
+
+        var trendChart = new DashboardLineCard
         {
-            Text = ShamsiDate.ToShamsiLong(DateTime.Now),
-            Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Title = S.EmployeeTrend,
+            RangeText = S.Last6Months,
+            Points = BuildEmployeeTrend(),
         };
-        lblDate.Location = new Point(Math.Max(0, cw - FormKit.PagePad - lblDate.Width), 44);
-        _welcome.Controls.Add(lblDate);
-        Controls.Add(_welcome);
+        _analyticsCards.Add(trendChart);
+        Controls.Add(trendChart);
 
-        // Banner → section header → cards, every gap from the scale.
-        _kpiTop = FormKit.PagePad + _welcome.Height + FormKit.CardGap;
-        _secKpi = UIFactory.SectionHeader(S.KeyMetrics, 0, _kpiTop, cw);
-        Controls.Add(_secKpi);
-        int y = _kpiTop + _secKpi.Height + FormKit.RowGapSm;
-
-        var kpis = new (string t, string v, Color c)[] {
-            (S.TotalEmployees, _stats.TotalEmployees.ToString(), ThemeManager.CatBlue),
-            (S.ActiveOrders, _stats.ActiveOrders.ToString(), ThemeManager.CatOrange),
-            (S.CompletedOrders, _stats.CompletedOrders.ToString(), ThemeManager.CatGreen),
-            (S.RemoteDays, _stats.RemoteDaysThisMonth.ToString("N1"), ThemeManager.CatPurple),
-            (S.InCompanyDays, _stats.InCompanyDaysThisMonth.ToString("N1"), ThemeManager.CatCyan),
-            (S.Departments, _stats.DepartmentCount.ToString(), ThemeManager.CatPink),
+        var departmentChart = new DashboardDonutCard
+        {
+            Title = S.DepartmentDistribution,
+            CenterTitle = S.TotalEmployees,
+            CenterValue = departmentSlices.Any(s => s.Value > 0) ? departmentTotal.ToString("0") : "—",
+            Unit = S.EmployeeCount,
+            Slices = departmentSlices.Take(6).ToList(),
         };
-        const int KpiW = 196, KpiH = 108;
-        for (int i = 0; i < kpis.Length; i++)
+        _analyticsCards.Add(departmentChart);
+        Controls.Add(departmentChart);
+
+        int departmentCount = _depts.Count > 0 ? _depts.Count : _stats.DepartmentCount;
+        AddMetric(_miniCards, S.ActiveOrders, _stats.ActiveOrders.ToString(), S.OrderUnit, S.PendingInProgress,
+            ThemeManager.CatOrange, "▤", orderAction);
+        AddMetric(_miniCards, S.CompletedOrders, _stats.CompletedOrders.ToString(), S.OrderUnit, S.Fulfilled,
+            ThemeManager.CatGreen, "✓", orderAction);
+        AddMetric(_miniCards, S.RemoteDays, FormatNumber(_stats.RemoteDaysThisMonth), S.Day, S.ThisMonth,
+            ThemeManager.CatPurple, "◷", attendanceAction);
+        AddMetric(_miniCards, S.InCompanyDays, FormatNumber(_stats.InCompanyDaysThisMonth), S.Day, S.ThisMonth,
+            ThemeManager.CatCyan, "▣", attendanceAction);
+        AddMetric(_miniCards, S.Departments, departmentCount.ToString(), S.DepartmentUnit, S.OrgUnits,
+            ThemeManager.CatPink, "▦", departmentAction);
+        AddMetric(_miniCards, S.TotalDays, FormatNumber(_stats.RemoteDaysThisMonth + _stats.InCompanyDaysThisMonth), S.Day, S.ThisMonth,
+            ThemeManager.CatBlue, "▣", attendanceAction);
+
+        _quickCard = new DashboardListCard
         {
-            var (t, v, c) = kpis[i];
-            var lc = c;
-            var card = new DoubleBufferedPanel { Size = new Size(KpiW, KpiH), BackColor = Color.Transparent };
-            card.Paint += (s, e) =>
-            {
-                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg);
-                using (var fill = new SolidBrush(ThemeManager.BackCard)) g.FillPath(fill, path);
-                using (var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth)) g.DrawPath(pen, path);
-                using var ab = new SolidBrush(lc); g.FillRectangle(ab, card.Width - 46, 12, 30, 4);
-            };
-            var lblTitle = new ModernTextLabel
-            {
-                Text = t, Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            };
-            lblTitle.Location = new Point(Math.Max(0, KpiW - 16 - lblTitle.Width), 24);
-            card.Controls.Add(lblTitle);
-            var lblValue = new ModernTextLabel
-            {
-                Text = PersianDigits.ToPersian(v), Font = ThemeManager.CreateFont(22, FontStyle.Bold),
-                ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            };
-            lblValue.Location = new Point(Math.Max(0, KpiW - 16 - lblValue.Width), 52);
-            card.Controls.Add(lblValue);
-            _kpiCards.Add(card);
-            Controls.Add(card);
-        }
-
-        // Departments section starts below the tallest the KPI row can get, so the two
-        // sections never overlap no matter how many cards wrap onto a second line.
-        int maxKpiLines = Lines(_kpiCards, KpiW, cw);
-        _deptTop = y + maxKpiLines * KpiH + (maxKpiLines - 1) * FormKit.ItemGap + FormKit.CardGap;
-
-        _secDept = UIFactory.SectionHeader(S.Departments, 0, _deptTop, cw);
-        Controls.Add(_secDept);
-
-        Color[] dc = [ThemeManager.CatBlue, ThemeManager.CatPurple, ThemeManager.CatGreen, ThemeManager.CatOrange, ThemeManager.CatPink, ThemeManager.CatCyan];
-        for (int i = 0; i < _depts.Count; i++)
+            Title = S.RemindersAndUpdates,
+            Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Reminders,
+            Rows =
+            [
+                new DashboardListRow(S.ActiveOrders, S.PendingInProgress, _stats.ActiveOrders.ToString(), ThemeManager.CatOrange),
+                new DashboardListRow(S.RemoteDays, S.ThisMonth, FormatNumber(_stats.RemoteDaysThisMonth), ThemeManager.CatPurple),
+                new DashboardListRow(S.Departments, S.OrgUnits, departmentCount.ToString(), ThemeManager.CatGreen),
+            ],
+        };
+        _quickCard.RowActivated += index =>
         {
-            var d = _depts[i]; var color = dc[i % dc.Length];
-            var lc = color;
-            var card = new DoubleBufferedPanel { Size = new Size(232, 76), BackColor = Color.Transparent };
-            card.Paint += (s, e) =>
-            {
-                var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = ThemeManager.RoundRect(new RectangleF(0, 0, card.Width, card.Height), FormKit.RadiusLg);
-                using (var fill = new SolidBrush(ThemeManager.BackCard)) g.FillPath(fill, path);
-                using (var pen = new Pen(ThemeManager.BorderLight, FormKit.BorderWidth)) g.DrawPath(pen, path);
-                using var dot = new SolidBrush(lc); g.FillEllipse(dot, card.Width - 26, 16, 10, 10);
-            };
-            var lblName = new ModernTextLabel
-            {
-                Text = d.Name, Font = ThemeManager.BodyBold, ForeColor = ThemeManager.TextPrimary, BackColor = Color.Transparent,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right, MaximumSize = new Size(180, FormKit.CaptionH * 2 + 4),
-            };
-            lblName.Location = new Point(Math.Max(0, 232 - 44 - lblName.Width), 12);
-            card.Controls.Add(lblName);
-            var lblCount = new ModernTextLabel
-            {
-                Text = $"{PersianDigits.ToPersian(d.EmployeeCount.ToString())} {S.EmployeeCount}",
-                Font = ThemeManager.Small, ForeColor = ThemeManager.TextMuted, BackColor = Color.Transparent,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            };
-            lblCount.Location = new Point(Math.Max(0, 232 - 44 - lblCount.Width), 44);
-            card.Controls.Add(lblCount);
-            _deptCards.Add(card);
-            Controls.Add(card);
-        }
+            if (index == 0) GoTo(4);
+            else if (index == 1) GoTo(5);
+            else if (index == 2) GoTo(2);
+        };
+        _bottomCards.Add(_quickCard);
+        Controls.Add(_quickCard);
 
+        _birthdayCard = new DashboardListCard
+        {
+            Title = S.BirthdaysThisMonth,
+            Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Birthdays,
+            Rows = BuildBirthdayRows(),
+        };
+        _birthdayCard.RowActivated += _ => GoTo(1);
+        _bottomCards.Add(_birthdayCard);
+        Controls.Add(_birthdayCard);
+
+        _serviceCard = new DashboardListCard
+        {
+            Title = S.LongestService,
+            Footer = S.ViewAll,
+            Presentation = DashboardListPresentation.Service,
+            Rows = BuildServiceRows(),
+        };
+        _serviceCard.RowActivated += _ => GoTo(1);
+        _bottomCards.Add(_serviceCard);
+        Controls.Add(_serviceCard);
     }
 
-    /// <summary>How many lines <paramref name="cards"/> need at the current content width.</summary>
-    private int Lines(List<Control> cards, int cardW, int contentW)
+    private void AddMetric(List<Control> destination, string title, string value, string unit,
+        string hint, Color color, string icon, Action? action, bool showHint = true)
     {
-        if (cards.Count == 0) return 0;
-        int perLine = Math.Max(1, (contentW + FormKit.ItemGap) / (cardW + FormKit.ItemGap));
-        return (cards.Count + perLine - 1) / perLine;
+        var card = new DashboardMetricCard
+        {
+            Title = title, Value = value, Unit = unit, Hint = hint, Accent = color,
+            Icon = icon, ShowHint = showHint,
+            AccessibleName = $"{title} {value} {unit}", AccessibleDescription = hint,
+            Cursor = action is null ? Cursors.Default : Cursors.Hand,
+        };
+        if (action is not null) card.Click += (s, e) => action();
+        destination.Add(card);
+        Controls.Add(card);
     }
 
-    /// <summary>
-    /// Flows a set of cards right to left inside the content column, wrapping onto a new line
-    /// when the next card would cross the left inset. Both card rows share this, so they wrap
-    /// under the same rule and share the same gap.
-    /// </summary>
-    private void Flow(List<Control> cards, int top, int contentW, int right)
+    private void GoTo(int index) => (FindForm() as MainForm)?.NavigateTo(index);
+
+    private static string FormatNumber(double value) => value.ToString("0.##");
+    private static string FormatNullable(double? value) => value.HasValue ? value.Value.ToString("0.0") : "—";
+
+    private static bool IsCurrentShamsiMonth(DateTime? value)
     {
+        if (!value.HasValue || value.Value.Year < 622) return false;
+        try
+        {
+            var current = ShamsiDate.GetParts(DateTime.Today);
+            var source = ShamsiDate.GetParts(value.Value);
+            return current.Year == source.Year && current.Month == source.Month;
+        }
+        catch { return false; }
+    }
+
+    private static double? AverageAge(IEnumerable<Employee> employees)
+    {
+        var values = employees.Where(e => !e.IsDeleted && e.BirthDate.Year >= 622 && e.BirthDate < DateTime.Today)
+            .Select(e => (DateTime.Today - e.BirthDate).TotalDays / 365.25D).ToList();
+        return values.Count == 0 ? null : values.Average();
+    }
+
+    private static double? AverageService(IEnumerable<Employee> employees)
+    {
+        var values = employees.Where(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Year >= 622 && e.HireDate.Value <= DateTime.Today)
+            .Select(e => (DateTime.Today - e.HireDate!.Value).TotalDays / 365.25D).ToList();
+        return values.Count == 0 ? null : values.Average();
+    }
+
+    private static int CalculateAge(DateTime birthDate)
+    {
+        int age = DateTime.Today.Year - birthDate.Year;
+        if (birthDate.Date > DateTime.Today.AddYears(-age)) age--;
+        return Math.Max(0, age);
+    }
+
+    private List<DashboardSlice> BuildDepartmentSlices()
+    {
+        var counts = _employeeDataLoaded
+            ? _employees.Where(e => !e.IsDeleted)
+                .GroupBy(e => e.Department?.Trim() ?? string.Empty)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        var result = _depts.Select((department, index) =>
+        {
+            string name = department.Name?.Trim() ?? string.Empty;
+            int count = counts.TryGetValue(name, out int employeeCount) ? employeeCount : department.EmployeeCount;
+            return new DashboardSlice(name, count, DepartmentColor(department, index));
+        }).OrderByDescending(s => s.Value).ToList();
+
+        // If departments have not been defined yet, still show the real employee groups.
+        if (result.Count == 0 && _employeeDataLoaded)
+        {
+            int index = 0;
+            foreach (var group in _employees.Where(e => !e.IsDeleted).GroupBy(e => e.Department?.Trim() ?? string.Empty))
+                result.Add(new DashboardSlice(group.Key, group.Count(), DashboardColors[index++ % DashboardColors.Length]));
+        }
+        return result.OrderByDescending(s => s.Value).ToList();
+    }
+
+    private static Color DepartmentColor(Department department, int index)
+    {
+        try
+        {
+            var color = ColorTranslator.FromHtml(department.ColorHex);
+            if (!color.IsEmpty) return color;
+        }
+        catch { }
+        return DashboardColors[index % DashboardColors.Length];
+    }
+
+    private List<DashboardLinePoint> BuildEmployeeTrend()
+    {
+        if (!_employeeDataLoaded || !_employees.Any(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Year >= 622))
+            return [];
+        var points = new List<DashboardLinePoint>();
+        var months = ShamsiDate.GetSelectableMonths(previousMonths: 5, futureMonths: 0).Reverse().ToList();
+        foreach (var month in months)
+        {
+            var range = ShamsiDate.GetMonthRange(month.Year, month.Month);
+            double count = _employeeDataLoaded
+                ? _employees.Count(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Date <= range.To)
+                : 0D;
+            points.Add(new DashboardLinePoint(ShamsiDate.GetMonthName(month.Month), count));
+        }
+        return points;
+    }
+
+    private List<DashboardListRow> BuildBirthdayRows()
+    {
+        if (!_employeeDataLoaded) return [];
+        int currentMonth = ShamsiDate.GetParts(DateTime.Today).Month;
+        var rows = new List<DashboardListRow>();
+        int index = 0;
+        foreach (var employee in _employees.Where(e => !e.IsDeleted && e.BirthDate.Year >= 622 && e.BirthDate < DateTime.Today)
+                     .Where(e => ShamsiDate.GetParts(e.BirthDate).Month == currentMonth)
+                     .OrderBy(e => ShamsiDate.GetParts(e.BirthDate).Day).Take(5))
+        {
+            rows.Add(new DashboardListRow(employee.FullName, employee.Department,
+                ShamsiDate.ToShamsi(employee.BirthDate), DashboardColors[index++ % DashboardColors.Length],
+                Meta: CalculateAge(employee.BirthDate).ToString()));
+        }
+        return rows;
+    }
+
+    private List<DashboardListRow> BuildServiceRows()
+    {
+        if (!_employeeDataLoaded) return [];
+        var rows = new List<DashboardListRow>();
+        int index = 0;
+        foreach (var employee in _employees.Where(e => !e.IsDeleted && e.HireDate.HasValue && e.HireDate.Value.Year >= 622 && e.HireDate.Value <= DateTime.Today)
+                     .OrderBy(e => e.HireDate).Take(5))
+        {
+            double years = (DateTime.Today - employee.HireDate!.Value).TotalDays / 365.25D;
+            rows.Add(new DashboardListRow(employee.FullName, employee.Department,
+                $"{years:0.0} {S.Year}", DashboardColors[index++ % DashboardColors.Length], years));
+        }
+        return rows;
+    }
+
+    private void LayoutDashboard()
+    {
+        if (!_built || ClientSize.Width <= 0) return;
+        const int pad = 8;
+        const int gap = 8;
+        int width = ClientSize.Width;
+        int contentWidth = Math.Max(FormKit.MinContentW, width - pad * 2);
+        int right = width - pad;
+        int y = pad;
+
+        // The reference uses six tracks for the operational row, but five wider people
+        // cards and a narrow empty reading-edge area. Measure that row separately rather
+        // than making the people cards as narrow as the six operational cards.
+        int kpiColumns = contentWidth >= 1000 ? 6 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
+        y = LayoutKpiFlow(_kpiCards, y, contentWidth, right, kpiColumns, 132, gap) + gap;
+
+        int analyticsColumns = contentWidth >= 900 ? 3 : contentWidth >= 560 ? 2 : 1;
+        y = LayoutFlow(_analyticsCards, y, contentWidth, right, analyticsColumns, 228, gap) + gap;
+
+        int miniColumns = contentWidth >= 1000 ? 6 : contentWidth >= 720 ? 3 : contentWidth >= 480 ? 2 : 1;
+        y = LayoutFlow(_miniCards, y, contentWidth, right, miniColumns, 120, gap) + gap;
+
+        int bottomColumns = contentWidth >= 900 ? 3 : 1;
+        y = LayoutFlow(_bottomCards, y, contentWidth, right, bottomColumns, 219, gap) + pad;
+        AutoScrollMinSize = new Size(0, Math.Max(ClientSize.Height, y));
+    }
+
+    private static int LayoutKpiFlow(IReadOnlyList<Control> cards, int top, int contentWidth,
+        int right, int columns, int cardHeight, int gap)
+    {
+        if (columns != 6 || cards.Count != 5)
+            return LayoutFlow(cards, top, contentWidth, right, columns, cardHeight, gap);
+
+        // At the reference width this leaves about 120px on the reading edge and gives
+        // each people card roughly the same width as the reference's 175px cards.
+        int emptyWidth = Math.Min(120, contentWidth / 8);
+        int cardWidth = Math.Max(1, (contentWidth - emptyWidth - gap * 5) / 5);
+        int x = right - emptyWidth - gap;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            var card = cards[i];
+            card.Anchor = AnchorStyles.None;
+            card.SetBounds(x - cardWidth, top, cardWidth, cardHeight);
+            x -= cardWidth + gap;
+        }
+        return top + cardHeight;
+    }
+
+    /// <summary>Lays out cards from right to left and returns the bottom of the last row.</summary>
+    private static int LayoutFlow(IReadOnlyList<Control> cards, int top, int contentWidth,
+        int right, int columns, int cardHeight, int gap)
+    {
+        if (cards.Count == 0) return top;
+        columns = Math.Max(1, columns);
+        int cardWidth = Math.Max(1, (contentWidth - (columns - 1) * gap) / columns);
         int x = right;
-        int lineY = top;
-        foreach (var card in cards)
+        int rowY = top;
+        for (int i = 0; i < cards.Count; i++)
         {
-            if (x - card.Width < FormKit.PagePad)
+            if (i > 0 && i % columns == 0)
             {
-                lineY += card.Height + FormKit.ItemGap;
+                rowY += cardHeight + gap;
                 x = right;
             }
-            x -= card.Width;
-            card.Location = new Point(x, lineY);
-            card.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            x -= FormKit.ItemGap;
+            var card = cards[i];
+            card.Anchor = AnchorStyles.None;
+            card.SetBounds(x - cardWidth, rowY, cardWidth, cardHeight);
+            x -= cardWidth + gap;
         }
-    }
-
-    private void LayoutCards()
-    {
-        int w = ClientSize.Width;
-        if (w <= 0) return;
-
-        int right = w - FormKit.PagePad;
-        int cw = Math.Min(_builtFor, w - FormKit.PagePad * 2);
-        foreach (var block in new Control[] { _welcome, _secKpi, _secDept })
-        {
-            block.Width = cw;
-            block.Location = new Point(right - cw, block.Top);
-            // Top|Right, not the default Top|Left: a left-anchored block keeps its distance
-            // from the left edge as the window grows and slides away from the cards below it.
-            block.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        }
-
-        Flow(_kpiCards, _kpiTop + _secKpi.Height + FormKit.RowGapSm, cw, right);
-        Flow(_deptCards, _deptTop + _secDept.Height + FormKit.RowGapSm, cw, right);
+        return rowY + cardHeight;
     }
 }

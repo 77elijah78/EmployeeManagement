@@ -204,14 +204,14 @@ private void UpdateTabState()
     }
 
 
-    private (DateTime from, DateTime to) GetDateRange() => activeTab switch
+    private (DateTime from, DateTime to) GetDateRange(DateTime customFrom, DateTime customTo) => activeTab switch
     {
         0 => (DateTime.MinValue, DateTime.MaxValue),
         1 => (DateTime.Today, DateTime.Today.AddDays(1).AddSeconds(-1)),
         2 => (DateTime.Today.AddDays(-(int)DateTime.Today.DayOfWeek), DateTime.Now),
         3 => (new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1), DateTime.Now),
         4 => (new DateTime(DateTime.Now.Year, 1, 1), DateTime.Now),
-        5 => (UIFactory.GetShamsiDate(dtpFrom), UIFactory.GetShamsiDate(dtpTo).AddDays(1).AddSeconds(-1)),
+        5 => (customFrom, customTo.AddDays(1).AddSeconds(-1)),
         _ => (DateTime.MinValue, DateTime.MaxValue),
     };
 
@@ -219,9 +219,42 @@ private void UpdateTabState()
     {
         try
         {
-            var (from, to) = GetDateRange();
+            loadedOrders = [];
+            grid.Rows.Clear();
+            DateTime customFrom = default;
+            DateTime customTo = default;
+            if (activeTab == 5)
+            {
+                if (!UIFactory.TryGetShamsiDate(dtpFrom, out customFrom))
+                {
+                    lblCount.Text = S.EnterDate;
+                    LiveValidation.SetError(dtpFrom, S.EnterDate);
+                    dtpFrom.Focus();
+                    return;
+                }
+                if (!UIFactory.TryGetShamsiDate(dtpTo, out customTo))
+                {
+                    lblCount.Text = S.EnterDate;
+                    LiveValidation.SetError(dtpTo, S.EnterDate);
+                    dtpTo.Focus();
+                    return;
+                }
+                if (customFrom.Date > customTo.Date)
+                {
+                    lblCount.Text = S.InvalidDateRange;
+                    LiveValidation.SetError(dtpFrom, S.InvalidDateRange);
+                    LiveValidation.SetError(dtpTo, S.InvalidDateRange);
+                    return;
+                }
+            }
+
+            var (from, to) = GetDateRange(customFrom, customTo);
             var orders = activeTab == 0 ? OrderService.GetAll() : OrderService.GetByDateRange(from, to);
-            if (cmbStatus.SelectedIndex > 0) orders = orders.Where(o => o.Status == cmbStatus.Text).ToList();
+            if (cmbStatus.SelectedIndex > 0)
+            {
+                string wantedStatus = OrderService.NormalizeStatus(cmbStatus.Text);
+                orders = orders.Where(o => OrderService.NormalizeStatus(o.Status) == wantedStatus).ToList();
+            }
             loadedOrders = orders;
 
             // Build employee number lookup
@@ -232,7 +265,7 @@ private void UpdateTabState()
             foreach (var o in orders)
             {
                 var empNo = empLookup.TryGetValue(o.EmployeeId, out var n) ? n : 0;
-                grid.Rows.Add(empNo, o.EmployeeName, o.Title, o.Priority, o.Status,
+                grid.Rows.Add(empNo, o.EmployeeName, o.Title, OrderService.PriorityLabel(o.Priority), OrderService.StatusLabel(o.Status),
                     ShamsiDate.ToShamsiDateTime(o.CreatedAt), ShamsiDate.ToShamsi(o.DueDate), o.Id);
             }
             lblCount.Text = $"{orders.Count} {S.EmployeeCount}";
@@ -242,12 +275,13 @@ private void UpdateTabState()
 
     private void Grid_CellFormatting(object? s, DataGridViewCellFormattingEventArgs e)
     {
+        if (e.Value is null) return;
         if (grid.Columns[e.ColumnIndex].Name == "Priority")
-            e.CellStyle!.ForeColor = e.Value?.ToString() switch
+            e.CellStyle!.ForeColor = OrderService.NormalizePriority(e.Value?.ToString()) switch
             { "Low" => ThemeManager.CatCyan, "High" => ThemeManager.Warning, "Urgent" => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
         else if (grid.Columns[e.ColumnIndex].Name == "Status")
-            e.CellStyle!.ForeColor = e.Value?.ToString() switch
-            { S.Pending => ThemeManager.Warning, S.InProgress => ThemeManager.CatBlue, S.Completed => ThemeManager.Success, S.Cancelled => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
+            e.CellStyle!.ForeColor = OrderService.NormalizeStatus(e.Value?.ToString()) switch
+            { "Pending" => ThemeManager.Warning, "InProgress" => ThemeManager.CatBlue, "Completed" => ThemeManager.Success, "Cancelled" => ThemeManager.Danger, _ => ThemeManager.TextPrimary };
     }
 
     /// <summary>The row the user means: a full selected row, or the row of the selected

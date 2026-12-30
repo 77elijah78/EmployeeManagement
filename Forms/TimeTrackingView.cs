@@ -383,7 +383,7 @@ public class TimeTrackingView : UserControl
     {
         List<Employee> employees = EmployeeService.GetAll();
         if (cmbDept.SelectedIndex > 0)
-            employees = employees.Where(employee => employee.Department == cmbDept.Text).ToList();
+            employees = employees.Where(employee => string.Equals(employee.Department?.Trim(), cmbDept.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
         string nationalCodeQuery = ImportValidationService.NormalizeNationalCode(txtNationalCodeSearch.Text);
         if (nationalCodeQuery.Length > 0)

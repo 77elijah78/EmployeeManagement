@@ -30,6 +30,13 @@ public class BackupView : UserControl
         // control itself still uses the standard right-aligned, padded input treatment.
         txtFolder = c.Field(S.BackupFolder, UIFactory.ModernTextBox(0, 0, 400, rtl: false, usePersianDigits: false), 400, FormKit.CardPad);
         txtFolder.Text = BackupService.GetBackupFolder();
+        LiveValidation.Attach(txtFolder, () =>
+        {
+            string path = txtFolder.Text.Trim();
+            if (path.Length == 0) return S.LabelValue(S.BackupFolder, S.RequiredField);
+            try { _ = Path.GetFullPath(path); return null; }
+            catch { return S.LabelValue(S.BackupFolder, S.InvalidPath); }
+        });
 
         var btnBrowse = UIFactory.GhostButton(S.Browse, 0, 0, 90, FormKit.ControlH);
         btnBrowse.Click += (s2, e) =>

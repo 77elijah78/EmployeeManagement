@@ -1,5 +1,6 @@
 using Dapper;
 using EmployeeManagement.Data;
+using EmployeeManagement.Helpers;
 using EmployeeManagement.Models;
 
 namespace EmployeeManagement.Services;
@@ -28,8 +29,15 @@ public static class DepartmentService
     public static int Create(string name, string colorHex, string head = "", string deputy = "", string manager = "")
     {
         AuthorizationService.Demand(AppPermission.ManageDepartments);
+        name = (name ?? string.Empty).Trim();
+        colorHex = (colorHex ?? string.Empty).Trim();
+        head = (head ?? string.Empty).Trim();
+        deputy = (deputy ?? string.Empty).Trim();
+        manager = (manager ?? string.Empty).Trim();
+        ValidateDepartmentFields(name, colorHex, head, deputy, manager);
         if (!AuthorizationService.CanAccessDepartment(name))
             throw new UnauthorizedAccessException("برای ساخت این دپارتمان باید در محدوده دپارتمان‌های مجاز باشید.");
+        EnsureDepartmentNameUnique(name, excludeId: null);
         int id = AppSettings.UseMockData ? MockCreate(name, colorHex, head, deputy, manager) : SqlCreate(name, colorHex, head, deputy, manager);
         NotifyChanged();
         return id;
@@ -39,9 +47,42 @@ public static class DepartmentService
     {
         AuthorizationService.Demand(AppPermission.ManageDepartments);
         DemandDepartmentScope(id);
+        name = (name ?? string.Empty).Trim();
+        colorHex = (colorHex ?? string.Empty).Trim();
+        head = (head ?? string.Empty).Trim();
+        deputy = (deputy ?? string.Empty).Trim();
+        manager = (manager ?? string.Empty).Trim();
+        ValidateDepartmentFields(name, colorHex, head, deputy, manager);
         if (!AuthorizationService.CanAccessDepartment(name)) throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
+        EnsureDepartmentNameUnique(name, excludeId: id);
         if (AppSettings.UseMockData) MockUpdate(id, name, colorHex, head, deputy, manager); else SqlUpdate(id, name, colorHex, head, deputy, manager);
         NotifyChanged();
+    }
+
+    private static void ValidateDepartmentFields(string name, string colorHex, string head, string deputy, string manager)
+    {
+        if (name.Length == 0) throw new InvalidOperationException(S.EnterDeptName);
+        if (name.Length > 200 || colorHex.Length > 10
+            || head.Length > 200 || deputy.Length > 200 || manager.Length > 200)
+            throw new InvalidOperationException(S.LabelValue(S.DeptName, S.InvalidLength));
+    }
+
+    /// <summary>
+    /// Department names are unique (UNIQUE constraint in SQL Server). Check here so both
+    /// modes fail with the same clear message — previously only Create checked, so
+    /// renaming a department to an existing name silently created a duplicate in mock
+    /// mode and surfaced a raw SQL constraint error in production. The department being
+    /// updated is excluded: keeping your own name is not a duplicate.
+    /// </summary>
+    private static void EnsureDepartmentNameUnique(string name, int? excludeId)
+    {
+        string trimmed = (name ?? string.Empty).Trim();
+        if (trimmed.Length == 0) throw new InvalidOperationException(S.EnterDeptName);
+        if (trimmed.Length > 200) throw new InvalidOperationException(S.LabelValue(S.DeptName, S.InvalidLength));
+        var all = AppSettings.UseMockData ? MockDataStore.Departments : SqlGetAll();
+        if (all.Any(d => (!excludeId.HasValue || d.Id != excludeId.Value)
+                         && d.Name.Trim().Equals(trimmed, StringComparison.OrdinalIgnoreCase)))
+            throw new Exception($"'{trimmed}' already exists.");
     }
 
     /// <summary>
@@ -75,14 +116,24 @@ public static class DepartmentService
     /// </summary>
     public static bool EnsureExistsForImport(string name)
     {
+        AuthorizationService.Demand(AppPermission.ImportData);
         name = (name ?? string.Empty).Trim();
-        if (name.Length == 0) return false;
+        if (name.Length == 0) throw new InvalidOperationException(S.EnterDeptName);
+        if (name.Length > 200) throw new InvalidOperationException(S.LabelValue(S.DeptName, S.InvalidLength));
+
         bool exists = AppSettings.UseMockData
-            ? MockDataStore.Departments.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            : SqlGetAll().Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            ? MockDataStore.Departments.Any(d => d.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
+            : SqlGetAll().Any(d => d.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
         if (exists) return false;
+
+        // ImportData does not implicitly grant department-management rights. A scoped
+        // importer may only create a department it is already allowed to work with.
+        if (!AuthorizationService.IsRoot() && !AuthorizationService.CanAccessDepartment(name))
+            throw new UnauthorizedAccessException("به این دپارتمان دسترسی ندارید.");
+
         try
         {
+            EnsureDepartmentNameUnique(name, excludeId: null);
             if (AppSettings.UseMockData)
             {
                 MockDataStore.Departments.Add(new Department { Id = _nextId++, Name = name, ColorHex = "#3778DC" });
@@ -95,7 +146,18 @@ public static class DepartmentService
             NotifyChanged();
             return true;
         }
-        catch { return false; } // a parallel import created it first / name already taken
+        catch (UnauthorizedAccessException) { throw; }
+        catch
+        {
+            // A parallel import may have created the department after the first check.
+            // Confirm that state before treating the operation as a harmless no-op; a
+            // connection/permission failure must remain visible to the importer.
+            bool existsAfterConflict = AppSettings.UseMockData
+                ? MockDataStore.Departments.Any(d => d.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
+                : SqlGetAll().Any(d => d.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (existsAfterConflict) return false;
+            throw;
+        }
     }
 
     private static void DemandDepartmentScope(int id)
@@ -111,7 +173,7 @@ public static class DepartmentService
 
     private static int MockCreate(string name, string color, string head, string deputy, string manager)
     {
-        if (MockDataStore.Departments.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        if (MockDataStore.Departments.Any(d => d.Name.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
             throw new Exception($"'{name}' already exists.");
         var id = _nextId++;
         MockDataStore.Departments.Add(new Department { Id = id, Name = name, ColorHex = color, HeadName = head, DeputyName = deputy, ManagerName = manager });
@@ -123,7 +185,7 @@ public static class DepartmentService
         var dept = MockDataStore.Departments.FirstOrDefault(d => d.Id == id) ?? throw new Exception("Not found.");
         var oldName = dept.Name;
         dept.Name = name; dept.ColorHex = color; dept.HeadName = head; dept.DeputyName = deputy; dept.ManagerName = manager;
-        foreach (var emp in MockDataStore.Employees.Where(e => e.Department == oldName)) emp.Department = name;
+        foreach (var emp in MockDataStore.Employees.Where(e => string.Equals(e.Department?.Trim(), oldName?.Trim(), StringComparison.OrdinalIgnoreCase))) emp.Department = name;
     }
 
     private static void MockDelete(int id, bool deleteMembers = false)
@@ -131,7 +193,7 @@ public static class DepartmentService
         var department = MockDataStore.Departments.FirstOrDefault(d => d.Id == id);
         MockDataStore.Departments.RemoveAll(d => d.Id == id);
         if (department is null) return;
-        foreach (var employee in MockDataStore.Employees.Where(e => e.Department == department.Name))
+        foreach (var employee in MockDataStore.Employees.Where(e => string.Equals(e.Department?.Trim(), department.Name?.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             if (deleteMembers) { employee.IsDeleted = true; employee.DeletedAt = DateTime.Now; employee.IsActive = false; }
             else employee.Department = string.Empty;
@@ -173,8 +235,9 @@ public static class DepartmentService
             var oldName = c.ExecuteScalar<string>("SELECT Name FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
             c.Execute("UPDATE dbo.Departments SET Name=@N,ColorHex=@C,HeadName=@H,DeputyName=@D,ManagerName=@M WHERE Id=@Id",
                 new { Id = id, N = Fit(name, 200), C = Fit(color, 10), H = Fit(head, 200), D = Fit(deputy, 200), M = Fit(manager, 200) }, transaction);
-            if (oldName != null && oldName != name)
-                c.Execute("UPDATE dbo.Employees SET Department=@New WHERE Department=@Old", new { New = name, Old = oldName }, transaction);
+            string newName = Fit(name, 200);
+            if (oldName != null && !string.Equals(oldName, newName, StringComparison.Ordinal))
+                c.Execute("UPDATE dbo.Employees SET Department=@New WHERE UPPER(LTRIM(RTRIM(Department)))=UPPER(LTRIM(RTRIM(@Old)))", new { New = newName, Old = oldName }, transaction);
             transaction.Commit();
         }
         catch { transaction.Rollback(); throw; }
@@ -190,9 +253,9 @@ public static class DepartmentService
             if (name != null)
             {
                 if (deleteMembers)
-                    c.Execute("UPDATE dbo.Employees SET IsDeleted=1, DeletedAt=SYSDATETIME(), IsActive=0 WHERE Department=@Name AND IsDeleted=0", new { Name = name }, transaction);
+                    c.Execute("UPDATE dbo.Employees SET IsDeleted=1, DeletedAt=SYSDATETIME(), IsActive=0 WHERE UPPER(LTRIM(RTRIM(Department)))=UPPER(LTRIM(RTRIM(@Name))) AND IsDeleted=0", new { Name = name }, transaction);
                 else
-                    c.Execute("UPDATE dbo.Employees SET Department='' WHERE Department=@Name", new { Name = name }, transaction);
+                    c.Execute("UPDATE dbo.Employees SET Department='' WHERE UPPER(LTRIM(RTRIM(Department)))=UPPER(LTRIM(RTRIM(@Name)))", new { Name = name }, transaction);
             }
             c.Execute("DELETE FROM dbo.Departments WHERE Id=@Id", new { Id = id }, transaction);
             transaction.Commit();

@@ -109,17 +109,17 @@ public static class FormKit
 
     // ── Shape ────────────────────────────────────────────────────────────────
     /// <summary>Corner radius of buttons.</summary>
-    public const int Radius = 6;
+    public const int Radius = 10;
 
     /// <summary>
-    /// Smaller radius used by outlined text fields. It matches the restrained, Material-like
-    /// corners in the reference while keeping the input recognisably separate from buttons.
+    /// Radius used by outlined text fields. A soft rounded field keeps the modern Persian
+    /// interface consistent while remaining distinct from the larger card surfaces.
     /// </summary>
-    public const int InputRadius = 4;
+    public const int InputRadius = 8;
 
     /// <summary>Corner radius of cards. A step larger than a control, so a card reads as the
     /// surface a control sits on rather than as another control.</summary>
-    public const int RadiusLg = 10;
+    public const int RadiusLg = 14;
 
     /// <summary>Width of a square icon-only button.</summary>
     public const int IconBtnW = 44;
@@ -204,6 +204,9 @@ public static class FormKit
     /// </summary>
     public static T Right<T>(Control host, T child, int margin, int top, int width = 0) where T : Control
     {
+        Control layoutHost = ResponsiveDialog.GetLayoutHost(host);
+        if (!ReferenceEquals(layoutHost, host)) return Right(layoutHost, child, margin, top, width);
+
         if (width > 0) child.Width = width;
         child.Location = new Point(Math.Max(0, host.ClientSize.Width - margin - child.Width), top);
         if (child.Dock == DockStyle.None) child.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -214,6 +217,29 @@ public static class FormKit
         list.Add((child, margin));
         Watch(host);
         return child;
+    }
+
+    /// <summary>Moves recorded placements when a dialog is wrapped in a responsive canvas.</summary>
+    internal static void MoveLayoutState(Control source, Control target)
+    {
+        if (Placements.TryGetValue(source, out var placements))
+        {
+            Placements.Remove(source);
+            var targetPlacements = Placements.GetOrCreateValue(target);
+            foreach (var placement in placements)
+            {
+                targetPlacements.RemoveAll(p => ReferenceEquals(p.Child, placement.Child));
+                targetPlacements.Add(placement);
+            }
+        }
+        if (Centers.TryGetValue(source, out var centers))
+        {
+            Centers.Remove(source);
+            var targetCenters = Centers.GetOrCreateValue(target);
+            foreach (Control child in centers)
+                if (!targetCenters.Contains(child)) targetCenters.Add(child);
+        }
+        Watch(target);
     }
 
     /// <summary>Hosts already subscribed, so the resize hook is attached exactly once each.</summary>
@@ -251,6 +277,7 @@ public static class FormKit
     /// <summary>Re-applies every recorded right offset of <paramref name="host"/>.</summary>
     public static void AnchorRight(Control host, int margin = PagePad)
     {
+        host = ResponsiveDialog.GetLayoutHost(host);
         int w = host.ClientSize.Width;
         if (w <= 0) return;
 
@@ -283,6 +310,7 @@ public static class FormKit
     /// <summary>Anchors right now and again on every resize.</summary>
     public static void WatchRight(Control host, int margin = PagePad)
     {
+        host = ResponsiveDialog.GetLayoutHost(host);
         AnchorRight(host, margin);
         host.Resize += (s, e) => AnchorRight(host, margin);
     }
@@ -457,7 +485,8 @@ public static class FormKit
     }
 
     /// <summary>Left edge that a right-anchored block of the given width starts at.</summary>
-    public static int LeftOf(Control host, int margin, int width) => Math.Max(0, host.ClientSize.Width - margin - width);
+    public static int LeftOf(Control host, int margin, int width)
+        => Math.Max(0, ResponsiveDialog.GetLayoutHost(host).ClientSize.Width - margin - width);
 
     /// <summary>
     /// Adds <paramref name="child"/> horizontally centred in <paramref name="host"/>.
@@ -470,6 +499,9 @@ public static class FormKit
     /// </summary>
     public static T Centered<T>(Control host, T child, int? top = null) where T : Control
     {
+        Control layoutHost = ResponsiveDialog.GetLayoutHost(host);
+        if (!ReferenceEquals(layoutHost, host)) return Centered(layoutHost, child, top);
+
         if (top.HasValue) child.Top = top.Value;
         child.Location = new Point((host.ClientSize.Width - child.Width) / 2, child.Top);
         host.Controls.Add(child);
@@ -483,8 +515,14 @@ public static class FormKit
     /// <summary>Re-centres <paramref name="child"/> now and on every resize of its host.</summary>
     public static void WatchCenter(Control host, Control child)
     {
+        host = ResponsiveDialog.GetLayoutHost(host);
         if (!Watched.TryGetValue(host, out _)) { Watch(host); }
-        host.Resize += (s, e) => child.Left = (host.ClientSize.Width - child.Width) / 2;
+        host.Resize += (s, e) =>
+        {
+            Control layoutHost = ResponsiveDialog.GetLayoutHost(host);
+            if (ReferenceEquals(child.Parent, layoutHost))
+                child.Left = (layoutHost.ClientSize.Width - child.Width) / 2;
+        };
     }
 
     /// <summary>
@@ -511,7 +549,7 @@ public static class FormKit
     /// </summary>
     public static int ContentWidth(Control host, int margin = PagePad, int max = 1020)
     {
-        int avail = host.ClientSize.Width - margin * 2;
+        int avail = ResponsiveDialog.GetLayoutHost(host).ClientSize.Width - margin * 2;
         if (avail < MinContentW) return max;
         return Math.Max(MinContentW, Math.Min(max, avail));
     }
@@ -524,7 +562,7 @@ public static class FormKit
     /// </summary>
     public static int FullContentWidth(Control host, int margin = PagePad, int fallback = 1040)
     {
-        int available = host.ClientSize.Width - margin * 2;
+        int available = ResponsiveDialog.GetLayoutHost(host).ClientSize.Width - margin * 2;
         return available < MinContentW ? fallback : Math.Max(MinContentW, available);
     }
 
@@ -535,6 +573,7 @@ public static class FormKit
     /// </summary>
     public static void FitFullWidth(Control host, Control child, int margin = PagePad, int fallback = 1040)
     {
+        host = ResponsiveDialog.GetLayoutHost(host);
         void Apply()
         {
             if (child.IsDisposed || child.Parent != host) return;
@@ -577,8 +616,10 @@ public sealed class Stack
         _host = host; Margin = margin; Y = top;
     }
 
+    private Control Host => ResponsiveDialog.GetLayoutHost(_host);
+
     /// <summary>Width available to the right of <see cref="Margin"/>.</summary>
-    public int Width => Math.Max(0, _host.ClientSize.Width - Margin);
+    public int Width => Math.Max(0, Host.ClientSize.Width - Margin);
 
     /// <summary>Moves the cursor down without drawing anything.</summary>
     public Stack Gap(int px) { Y += px; return this; }
@@ -757,7 +798,7 @@ public sealed class Stack
     /// </para>
     /// </summary>
     private int Clamp(int width, int margin)
-        => Math.Max(FormKit.MinContentW / 2, Math.Min(width, Math.Max(FormKit.MinContentW, _host.ClientSize.Width - margin - FormKit.CardPad)));
+        => Math.Max(FormKit.MinContentW / 2, Math.Min(width, Math.Max(FormKit.MinContentW, Host.ClientSize.Width - margin - FormKit.CardPad)));
 }
 
 /// <summary>

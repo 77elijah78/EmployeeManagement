@@ -63,6 +63,7 @@ public sealed class ExportColumnLayoutDialog : Form
         btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
         var row2 = new FormKit.Row(this, FormKit.CardPad, stack.Y, FormKit.ControlH);
         row2.Add(btnOk); row2.Add(btnCancel);
+        ResponsiveDialog.Fit(this, 480, Math.Max(540, stack.Y + FormKit.ControlH + FormKit.CardPad));
     }
 
     private void TryConfirm()
