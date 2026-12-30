@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 using EmployeeManagement.Helpers;
 
@@ -40,12 +41,19 @@ internal abstract class DashboardPaintControl : Control
 /// <summary>A compact KPI card with a title, value, unit, icon tile, and optional footnote.</summary>
 internal sealed class DashboardMetricCard : DashboardPaintControl
 {
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Title { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Value { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Unit { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Hint { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Icon { get; set; } = "•";
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color Accent { get; set; } = ThemeManager.Accent;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowHint { get; set; } = true;
 
     public DashboardMetricCard()
@@ -101,10 +109,15 @@ internal sealed class DashboardMetricCard : DashboardPaintControl
 /// <summary>A donut chart with a centered total and a compact RTL legend.</summary>
 internal sealed class DashboardDonutCard : DashboardPaintControl
 {
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Title { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string CenterTitle { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string CenterValue { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Unit { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public List<DashboardSlice> Slices { get; set; } = [];
 
     protected override void OnPaint(PaintEventArgs e)
@@ -185,8 +198,11 @@ internal sealed class DashboardDonutCard : DashboardPaintControl
 /// <summary>A lightweight six-month line chart; no external chart dependency is required.</summary>
 internal sealed class DashboardLineCard : DashboardPaintControl
 {
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Title { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string RangeText { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public List<DashboardLinePoint> Points { get; set; } = [];
 
     protected override void OnPaint(PaintEventArgs e)
@@ -271,8 +287,11 @@ internal sealed class DashboardListCard : DashboardPaintControl
     private const int RowTop = 50;
     private const int RowHeight = 30;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Title { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Footer { get; set; } = string.Empty;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public List<DashboardListRow> Rows { get; set; } = [];
     public event Action<int>? RowActivated;
 
